@@ -8,6 +8,8 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 - [레포 구조와 설계 원칙](docs/architecture.md)
 - [데이터와 평가 규약](docs/evaluation.md)
 
+첫 실험을 시작할 때는 [개인 실험과 공통 반영](docs/team-rules.md#개인-실험과-공통-반영)에서 작업 위치와 PR 절차를 확인하고, [공통 기준선과 실험 비교](docs/evaluation.md#공통-기준선과-실험-비교)에서 비교 조건을 맞춥니다.
+
 ## 초기 파일 구조
 
 ```text

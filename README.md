@@ -5,8 +5,26 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 ## 프로젝트 문서
 
 - [팀 협업 규약](docs/team-rules.md)
-- [구조 설계 원칙](docs/architecture.md)
+- [레포 구조와 설계 원칙](docs/architecture.md)
 - [데이터와 평가 규약](docs/evaluation.md)
+
+## 초기 파일 구조
+
+```text
+.
+├── .gitignore
+├── README.md
+├── docs/
+│   ├── architecture.md
+│   ├── evaluation.md
+│   └── team-rules.md
+├── experimentals/
+│   └── .gitkeep
+└── scripts/
+    └── prepare_findart.py
+```
+
+GitHub에서 클론하면 위 구조를 받습니다. `data/findart/`는 [데이터 준비](#데이터-준비) 과정에서 각자 환경에 생성됩니다.
 
 ## 데이터 준비
 

@@ -2,6 +2,12 @@
 
 KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트입니다. [FinDartBench](https://huggingface.co/datasets/davidkim205/FinDartBench)를 사용하며, 팀이 정한 모델은 `Qwen/Qwen3.5-9B` BF16입니다.
 
+## 프로젝트 문서
+
+- [팀 협업 규약](docs/team-rules.md)
+- [구조 설계 원칙](docs/architecture.md)
+- [데이터와 평가 규약](docs/evaluation.md)
+
 ## 데이터 준비
 
 프로젝트 루트에서 아래 명령으로 고정 리비전의 원본 JSONL을 받습니다. Python 3.10 이상에서 외부 파이썬 패키지 없이 분할할 수 있습니다.

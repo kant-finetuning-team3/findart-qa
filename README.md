@@ -26,33 +26,29 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
     └── prepare_findart.py
 ```
 
-GitHub에서 클론하면 위 구조를 받습니다. `data/findart/`는 [데이터 준비](#데이터-준비) 과정에서 각자 환경에 생성됩니다.
+GitHub에서 클론하면 위 구조를 받습니다. 데이터 준비 과정에서 각자 환경에 `data/`가 생성됩니다.
 
 ## 데이터 준비
 
-프로젝트 루트에서 아래 명령으로 고정 리비전의 원본 JSONL을 받습니다. Python 3.10 이상에서 외부 파이썬 패키지 없이 분할할 수 있습니다.
-
-```bash
-mkdir -p data/findart
-curl -fL --retry 3 \
-  https://huggingface.co/datasets/davidkim205/FinDartBench/resolve/a96f39dfa204efbbee692118e7e874203b7f0019/data.jsonl \
-  -o data/findart/data.jsonl
-```
-
-[수업 데이터 준비 가이드](https://app.notion.com/p/4-finance-legal-mrc-KoRAG-FinDart-42316981183880f79e70c50c319c3e90?pvs=24)의 `FinDart_test_doc_ids.json` 토글에서 숫자 배열을 복사해 `data/findart/FinDart_test_doc_ids.json`에 저장한 뒤 실행합니다.
+프로젝트 루트에서 Python 3.10 이상으로 실행합니다. 첫 실행에는 원본을 받을 Hugging Face 접속이 필요합니다.
 
 ```bash
 python3 scripts/prepare_findart.py
 ```
 
-| `data/findart/` 파일 | 내용 |
+스크립트가 고정 버전의 FinDartBench 원본을 내려받아 SHA-256으로 확인합니다. 이후에는 검증된 로컬 원본을 재사용합니다. 이미 받아 둔 동일 버전의 원본은 `data/raw/data.jsonl`로 옮겨 재사용할 수 있습니다.
+
+| 경로 | 역할 |
 | --- | --- |
-| `data.jsonl` | FinDart 원본 14,444문항 |
-| `FinDart_test_doc_ids.json` | 수업에서 제공한 평가 후보 `doc_id` 129개 |
-| `train_dev_candidates.jsonl` | 학습·개발 후보 13,145문항 |
-| `final_eval_candidates.jsonl` | 최종 평가 후보 1,299문항 |
-| `context_overlap.json` | 양쪽에 동일한 지문이 있는 문항 ID |
+| `data/raw/data.jsonl` | 자동으로 내려받는 FinDartBench 원본 14,444문항 |
+| `data/prepared/rag_documents.jsonl` | RAG 검색용 고유 지문 905개와 원본 출처 |
+| `data/prepared/qa_train_dev_candidates.jsonl` | 평가와 동일한 지문을 제외한 학습·개발 후보 12,016문항 |
+| `data/prepared/qa_test_candidates.jsonl` | 수업 기준으로 고른 최종 평가 후보 1,299문항 |
 
-후보에서 실제 학습·개발·최종 평가 문항은 팀이 문서 단위로 고릅니다. `context_overlap.json`으로 평가 후보의 지문이 학습 자료와 겹치는지 점검합니다. RAG에 색인할 때는 공시 본문과 출처만 사용합니다.
+[수업 데이터 준비 가이드](https://app.notion.com/p/4-finance-legal-mrc-KoRAG-FinDart-42316981183880f79e70c50c319c3e90?pvs=24)의 평가 ID 목록은 스크립트가 원본에서 재현합니다. 숫자형 `doc_id`를 정렬한 뒤 시드 0으로 섞어 앞 10%를 고르고, 수업 목록과 같은지 해시로 검증합니다. 발견한 동일 지문 70개, 제외한 학습·개발 후보 1,129문항, 제외 후 겹침 0개를 실행 로그에 남깁니다.
 
-`data/findart/`는 Git에서 제외합니다. 원본 데이터는 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)입니다.
+문서의 `document_id`는 지문 텍스트의 SHA-256입니다. 같은 텍스트를 한 번만 저장하고 `source_references`에 원본 ID, 회사, 공시 유형을 모읍니다. 검색 색인에는 지문과 출처를 넣고 검색 결과에도 `document_id`를 보존합니다.
+
+QA의 `question_id`는 원본 질문 `id`이며, `expected_document_ids`로 근거 문서를 찾습니다. `reference_answers`에는 참고 답변 후보와 모델명을 보존합니다. 실제 학습·개발 자료와 최종 평가 문항을 확정할 때는 [데이터와 평가 규약](docs/evaluation.md#데이터-분할과-근거)을 따릅니다.
+
+`data/`는 Git에서 제외합니다. 원본 데이터는 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)입니다.

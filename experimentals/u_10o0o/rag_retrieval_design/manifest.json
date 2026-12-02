@@ -1,0 +1,113 @@
+{
+  "record_date": "2026-12-02",
+  "dataset_revision": "a96f39dfa204efbbee692118e7e874203b7f0019",
+  "repository_base": "125a04f1dd5e024d45c3c50157476a2987388af1",
+  "scope": "Git 공유본 파일별 SHA-256. 목록 파일 자신은 제외한다.",
+  "files": [
+    {
+      "path": "decision-history.md",
+      "bytes": 9965,
+      "sha256": "0662d103e35f6cd03e868393562a4560ae015d0c6fd56ee601206265c551b897"
+    },
+    {
+      "path": "design.md",
+      "bytes": 13227,
+      "sha256": "ea360efac7212eecec441cba66f673de10264a452a8fb8836ba45eaa6a09a8dc"
+    },
+    {
+      "path": "FinDart_ID_빈도와_출처.xlsx",
+      "bytes": 175372,
+      "sha256": "c2a23eaea82f7e7dff774abdad9741817a0f4f98aae333d1948b705b74bd3e05"
+    },
+    {
+      "path": "implementation.md",
+      "bytes": 8560,
+      "sha256": "35661d1de29837ad80554f4d0ff5543bb432b36f51fb325b5555218981777174"
+    },
+    {
+      "path": "logs/01-multiturn.md",
+      "bytes": 4130,
+      "sha256": "b356947a126304d7f6a7d9ccf5a04044c43845c1b0eead26b3abee1541abf50c"
+    },
+    {
+      "path": "logs/02-findart-retrieval.md",
+      "bytes": 35957,
+      "sha256": "c7da5ee2f817ab15295864c098ec75f4d0e407713d078d0c8f26f1a76e23fbed"
+    },
+    {
+      "path": "logs/catalog-examples-replay.json",
+      "bytes": 1129,
+      "sha256": "bbf7d78d618b2b07000a62815fe85413add6cae4508ba6d753d55d2e82a13306"
+    },
+    {
+      "path": "logs/first-corpus-check.json",
+      "bytes": 525,
+      "sha256": "824375f76aff48c2ec97fada98a32be97eb52d6441d95d1cb1dae828b3b1196d"
+    },
+    {
+      "path": "logs/hmm-token-replay.json",
+      "bytes": 917,
+      "sha256": "fbdb1131deb474471068d70ee6c5bef7381da84bc5eda3001f5696184997f841"
+    },
+    {
+      "path": "logs/replay-checks.json",
+      "bytes": 2056,
+      "sha256": "f552770ac3871c03e47f7528ce29ec38ef29bdd687220989656845f240c382a8"
+    },
+    {
+      "path": "logs/research-runs.json",
+      "bytes": 20055,
+      "sha256": "2d6147eddb3b76a98fd3a1246b17b0d224abeb5fde9eb94eb65f130e1491e93b"
+    },
+    {
+      "path": "logs/scripts/01-id-frequency.py",
+      "bytes": 5699,
+      "sha256": "d45c1b7cf586036a36298aeac967798bc65cae6ddda7bc36bd3828629d407a5e"
+    },
+    {
+      "path": "logs/scripts/02-source-catalog.py",
+      "bytes": 2274,
+      "sha256": "4ac42a1f13623f9a5072050e96cea393054e96dde136f0267ea84ce4377f52c5"
+    },
+    {
+      "path": "logs/scripts/03-table-and-text.py",
+      "bytes": 3982,
+      "sha256": "15bf41a1614c9c4e8121d9ba5876f0307205a5049e9c0a4507a17b020a834314"
+    },
+    {
+      "path": "logs/scripts/04-source-collisions.py",
+      "bytes": 2756,
+      "sha256": "ec6912784d04c532e5474227a2661e014705804adf3d9253fb587668384d6fd3"
+    },
+    {
+      "path": "logs/scripts/05-question-filters.py",
+      "bytes": 5210,
+      "sha256": "5d5275e117f15b372fe365ba62aca6cecd5e15d965c5c74f1cd49fa6645ab95a"
+    },
+    {
+      "path": "logs/scripts/06-hmm-evidence.py",
+      "bytes": 3299,
+      "sha256": "764ff205197787e610fd1d623e78520bcd4a6c8c0b15599cc304723b746ca18e"
+    },
+    {
+      "path": "logs/scripts/07-catalog-examples.py",
+      "bytes": 2261,
+      "sha256": "8801c375e1a5061589f7d7724d7e2f028eaf1c6f7bc4490ba922729c04180ca6"
+    },
+    {
+      "path": "measurements.md",
+      "bytes": 11093,
+      "sha256": "697ca45d22cae95585cca329e730cb1c81ce7b2c6a6342e909fea0e2d37e97a3"
+    },
+    {
+      "path": "references.md",
+      "bytes": 6295,
+      "sha256": "6b335a2ae3fc425220e34763fd78a86b6cf5a9bd2624f6b130decb0606296e9f"
+    },
+    {
+      "path": "report.md",
+      "bytes": 3921,
+      "sha256": "54ee989d92e2f9185a54e730d87e3a46d69139eda304f3ed23c2ccc42215a911"
+    }
+  ]
+}

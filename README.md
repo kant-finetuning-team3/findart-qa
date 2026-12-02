@@ -7,6 +7,7 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 - [팀 협업 규약](docs/team-rules.md)
 - [레포 구조와 설계 원칙](docs/architecture.md)
 - [데이터와 평가 규약](docs/evaluation.md)
+- [공통 채점기 사용법](docs/judge.md)
 
 첫 실험을 시작할 때는 [개인 실험과 공통 반영](docs/team-rules.md#개인-실험과-공통-반영)에서 작업 위치와 PR 절차를 확인하고, [공통 기준선과 실험 비교](docs/evaluation.md#공통-기준선과-실험-비교)에서 비교 조건을 맞춥니다.
 
@@ -19,11 +20,18 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 ├── docs/
 │   ├── architecture.md
 │   ├── evaluation.md
+│   ├── judge.md
 │   └── team-rules.md
 ├── experimentals/
 │   └── .gitkeep
-└── scripts/
-    └── prepare_findart.py
+├── configs/evaluation/v1/
+├── scripts/
+│   ├── evaluate.py
+│   └── prepare_findart.py
+├── src/
+│   ├── evaluation.py
+│   └── evaluation_reports.py
+└── tests/test_evaluation.py
 ```
 
 GitHub에서 클론하면 위 구조를 받습니다. 데이터 준비 과정에서 각자 환경에 `data/`가 생성됩니다.

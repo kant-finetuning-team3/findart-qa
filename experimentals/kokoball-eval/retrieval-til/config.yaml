@@ -1,0 +1,36 @@
+# TIL 기반 오프라인 검색 레버 탐색 설정 (report.md 참고)
+split:
+  seed: 42
+  granularity: document_id
+  explore_ratio: 0.5
+  test_used: false
+
+baseline_F:
+  retriever: bm25
+  tokenizer: strip_bi
+  k1: 1.2
+  b: 0.9
+  index_text: source_line_plus_passage
+  company_filter: true
+
+experiment_A_parent_child:
+  aggregation: max_child_score
+  chunk_sizes: [400, 600, 800]
+  chunk_overlaps: [0, 100]
+  extra_split: section_h2_h3
+  k1: 1.2
+  b: 0.9
+  company_filter: true
+
+experiment_B1_bm25_upper_b:
+  k1_grid: [0.9, 1.2, 1.5]
+  b_grid: [0.9, 0.95, 1.0]
+  company_filter: true
+
+experiment_B2_doc_type_filter:
+  detector: longest_non_ambiguous_match
+  combine_with_company_filter: intersection_with_company_fallback
+
+adoption_gate:
+  metric: val_recall@1
+  min_delta_over_F: 0.010

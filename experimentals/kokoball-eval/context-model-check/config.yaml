@@ -1,0 +1,12 @@
+# 문맥 조립 모델 확인 설정 (report.md 참고). 바꾼 조건은 문맥 조립 방식 하나다.
+common:
+  questions: docs/개발문항-40-목록.json             # 개발 40문항 (레포 밖 파일, ID만 보고서에 인용)
+  retrieval: bm25_bigram_source_line                # ../retrieval-bm25 R3
+  system_prompt: tutor_app_py                       # 1~3차와 같은 시스템 지시
+  generation: {temperature: 0, max_tokens: 256, thinking: false}
+  input_template: "검색 문서:\n[문서 n] 회사 공시유형\n본문…\n\n질문: …"
+  models: [Qwen3-14B(tutor Endpoint qwen3-14b-base), Qwen3.5-9B(Colab L4)]
+  judge: 기준 v1+v1.1+v1.2, AI 전부 판정 후 사람이 미흡·판정 갈린 문항 확인
+runs:
+  C0: {assembly: top1_passage_head_cut, input_limit_tokens: 1792}
+  CH800: {assembly: chunks_800_tokens_by_rank, input_limit_tokens: 1792}

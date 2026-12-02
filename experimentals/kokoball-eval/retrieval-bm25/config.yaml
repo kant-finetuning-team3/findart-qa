@@ -1,0 +1,14 @@
+# 검색 비교 실험 설정 (report.md 참고). 한 실행에서 바꾸는 조건은 하나다.
+common:
+  index: data/prepared/rag_documents.jsonl        # 지문 905개 전체
+  questions: data/prepared/qa_train_dev_candidates.jsonl  # 12,016개, 질문 문장만 사용. Test 질문은 쓰지 않음
+  retriever: langchain_community.retrievers.BM25Retriever  # rank_bm25 BM25Okapi, k1=1.5, b=0.75
+  top_k: 5
+  primary_metric: recall@1
+  adopt_rule: "후보 recall@1 >= 기준 + 2%p, 회사명 있음/없음 부분에서 2%p 넘게 낮아지지 않음"
+runs:
+  B0: {with_source: false, tokenizer: whitespace}   # 기준선
+  R1: {with_source: true, tokenizer: whitespace}    # 가설 1: 출처(회사명·공시유형) 한 줄 추가
+  R1_R2: {with_source: true, tokenizer: bigram}     # 가설 2: R1 채택 시 토큰화만 변경
+  B0_R2: {with_source: false, tokenizer: bigram}    # 가설 2: R1 미채택 시 토큰화만 변경
+  R4: {with_source: true, tokenizer: bigram, company_filter: true}  # 상한 시뮬레이션: 질문의 회사를 안다고 가정(되묻기 흐름의 효과 크기)

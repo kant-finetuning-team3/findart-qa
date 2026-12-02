@@ -1,0 +1,29 @@
+# Threshold 기반 근거 부족 분기 & 오프라인 Query Rewrite 설정 (report.md 참고)
+split:
+  seed: 42
+  granularity: document_id
+  explore_ratio: 0.5
+  test_used: false
+
+baseline_F:
+  retriever: bm25
+  tokenizer: strip_bi
+  k1: 1.2
+  b: 0.9
+  index_text: source_line_plus_passage
+  company_filter: true
+
+part1_threshold:
+  signals: [score1, score1_norm, margin_gap, comp_or_gap]
+  target_abstain_rates: [0.10, 0.20, 0.30, 0.40]
+  simulation_sets: [exp_lead_fw_80, exp_lead_dev3_fw_40]
+
+part2_query_rewrite:
+  candidates: [QR1_boilerplate_strip, QR2_finance_abbr_expand, QR1_plus_QR2]
+  corrective_research:
+    second_stage: parent_child_chunk_800_100
+    margin_gap_thresholds: [0.05, 0.10, 0.15, 0.20, 0.30, 1.0]
+    modes: [switch, rrf_k60]
+  adoption_gate:
+    metric: val_recall@1
+    min_delta_over_F: 0.010

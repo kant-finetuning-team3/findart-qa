@@ -1,0 +1,13 @@
+# 시스템 지시 실험 설정 (report.md 참고). 바꾼 조건은 시스템 지시(P0에 문장 하나 추가)뿐이다.
+common:
+  model: Qwen3-14B (tutor Endpoint qwen3-14b-base)
+  generation: {temperature: 0, top_p: 1, max_tokens: 256, thinking: false, seed: 42}
+  input: 최종 설정(FW)이 만든 사용자 메시지를 글자까지 그대로 사용      # 입력 한도 1,792를 넘으면 문서 끝만 줄임
+  questions: [docs/개발문항-40-목록.json, docs/개발문항-2세트-목록.json]   # 80문항
+  judge: 팀장 기준 findart_base_v1 (정답 지문 기준이 주 결과), 블라인드 AI 판정 후 조건 사이 등급이 갈린 문항 사람 판정
+  adopt_rule: 완전 충족이 max(FW, P0r)+4 이상, 잘림 증가 없음, 악화 <= 개선/2 (동률이면 P2A)
+runs:
+  P0r: {system_suffix: ""}                          # 대조군(FW와 같은 입력·지시 재실행)
+  P2A: {system_suffix: " 모든 수치에는 표의 단위(백만원, %, 천USD 등)와 기준 기간을 반드시 함께 표기하세요."}
+  P2B: {system_suffix: " 풀이 과정이나 부연 설명은 생략하고, 질문한 각 항목의 핵심 결과(수치·단위)만 항목별로 짧게 나열하세요."}
+result: 전부 미채택(FW 유지)

@@ -1,12 +1,16 @@
+from contextlib import redirect_stderr
+import io
 import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
 import unittest
+from unittest.mock import patch
 
 from scripts.evaluate import main
-from src.evaluation import FAIL, FULL, PARTIAL, check_key, corpus, generation_meta, grade, load, packet, save_new, text_hash
+from src.evaluation import (CATALOG, FAIL, FULL, PARTIAL, check_catalog, check_key, corpus, default_ids,
+                            generation_meta, grade, load, packet, save_new, select_key, text_hash)
 from src.evaluation_reports import compare, human_sheet, score
 
 
@@ -54,6 +58,135 @@ class EvaluationTest(unittest.TestCase):
         return {"protocol": p["protocol"], "judge": self.judge,
                 "rows": [{"request_id": c["request_id"], "result": v} for c, v in zip(p["cases"], answers)
                          if v is not None]}
+
+    def test_shipped_catalog_membership_and_414_exception(self):
+        catalog = load(CATALOG)
+        dev, test, calibration = (set(default_ids(s)) for s in ("dev", "test", "calibration"))
+        indexed = {r["question_id"]: r for r in catalog["items"]}
+        self.assertEqual((len(dev), len(test), len(calibration)), (12016, 1299, 57))
+        self.assertTrue(dev.isdisjoint(test))
+        self.assertLessEqual(calibration, dev)
+        self.assertEqual(dev | test, indexed.keys())
+        self.assertEqual(len(catalog["items"]), len(indexed))
+        self.assertIn(414, calibration)
+        official = indexed[414]
+        self.assertTrue(official["facts"][0]["number"]["allow_unit_omission"])
+        source = "2024년 하반기 BDI\n| 월 | 7월 | 8월 | 9월 | 10월 | 11월 | 12월 |\n| BDI | 1925 | 1716 | 1965 | 1667 | 1540 | 1099 |"
+        doc = text_hash(source)
+        item = {**official, "document_id": doc, "evidence_lines": [1, 2, 3]}
+        self.write_rows("qa_train_dev_candidates.jsonl", [
+            {"question_id": 414, "question": official["question"], "expected_document_ids": [doc]}])
+        self.write_rows("rag_documents.jsonl", [{"document_id": doc, "text": source}])
+        for split in ("dev", "calibration"):
+            key = select_key({"version": "fixture", "items": [item]}, self.root, split, [414])
+            for literal, expected in [("1,099", FULL), ("1,099포인트", FULL), ("1,099원", FAIL), ("1,098", FAIL)]:
+                with self.subTest(split=split, literal=literal):
+                    answer = f"2024년 12월 BDI 지수는 {literal}입니다."
+                    row = self.pred(answer, question_id=414, contexts=[{"document_id": doc, "text": source}])
+                    case = self.pack([row], key)["cases"][0]
+                    decision = self.result(answer, literal)
+                    decision["facts"][0]["evidence"]["quote"] = source
+                    if literal == "1,099":
+                        decision["facts"][0]["verdict"] = "unit_missing"
+                        decision["errors"] = ["단위·환산 오류"]
+                    result = grade(case, decision)
+                    self.assertEqual(result["grade"], expected)
+                    if literal == "1,099":
+                        self.assertEqual(result["errors"], [])
+                        self.assertEqual(result["detail"]["errors"], ["단위·환산 오류"])
+
+    def test_catalog_validation_and_split_selection_through_cli(self):
+        source = "Test 전용 지문\n금액 1,000원"
+        other_doc = text_hash(source)
+        other = {**self.item, "document_id": other_doc, "question_id": 3}
+        self.write_rows("rag_documents.jsonl", [{"document_id": self.doc, "text": self.source},
+                                                {"document_id": other_doc, "text": source}])
+        self.write_rows("qa_train_dev_candidates.jsonl", self.qa[:2])
+        self.write_rows("qa_test_candidates.jsonl", [{"question_id": 3, "question": "Test 금액?",
+                                                     "expected_document_ids": [other_doc]}])
+        catalog = {"version": "fixture", "items": [self.item, {**self.item, "question_id": 2}, other]}
+        catalog_path = self.root / "common.json"
+        save_new(catalog_path, catalog)
+        sets = self.root / "sets"
+        sets.mkdir()
+        for name, ids in (("train-dev", [1, 2]), ("test", [3]), ("calibration", [1])):
+            save_new(sets / f"{name}.json", ids)
+        with patch("src.evaluation.CONFIG", self.root), patch("scripts.evaluate.CATALOG", catalog_path):
+            main(["check-key", "--prepared", str(self.root)])
+            with self.assertRaisesRegex(ValueError, "cover both pools"):
+                check_catalog({**catalog, "items": catalog["items"][:-1]}, self.root)
+            keys = {}
+            for split in ("dev", "test", "calibration"):
+                target = self.root / f"{split}.json"
+                main(["select-key", "--prepared", str(self.root), "--split", split, "--out", str(target)])
+                keys[split] = load(target)
+            self.assertEqual([i["question_id"] for i in keys["dev"]["items"]], [1, 2])
+            self.assertEqual(keys["test"]["items"], [other])
+            self.assertEqual(keys["dev"]["items"][0], keys["calibration"]["items"][0])
+            ids = self.root / "ids.json"
+            for bad in ([3], [], [1, 1], [True], [999]):
+                ids.write_text(json.dumps(bad))
+                out = self.root / "invalid.json"
+                with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as failure:
+                    main(["select-key", "--prepared", str(self.root), "--split", "dev",
+                          "--ids", str(ids), "--out", str(out)])
+                self.assertEqual(failure.exception.code, 1)
+                self.assertFalse(out.exists())
+            with self.assertRaisesRegex(ValueError, "outside"):
+                select_key(catalog, self.root, "calibration", [2])
+            self.assertEqual(select_key(catalog, self.root, "dev", [2, 1]), keys["dev"])
+            other["notes"] = "Only an unselected Test rule changed"
+            self.assertEqual(select_key(catalog, self.root, "dev", [1, 2]), keys["dev"])
+            with self.assertRaisesRegex(ValueError, "select-key"):
+                self.pack(key=catalog)
+
+    def test_automatic_completion_and_optional_review(self):
+        self.item["reviewed_by"] = ""
+        p = self.pack()
+        ready = score(p, self.reviews(p, [self.result()]))
+        report = compare(ready, ready)
+        self.assertFalse(ready["key_checked"])
+        self.assertTrue(ready["automatic_complete"])
+        self.assertEqual(report["human_pairs"], 0)
+        self.assertTrue(report["final_ready"])
+        self.assertEqual(report["review_needed"], {"count": 0, "question_ids": []})
+        historic = {**ready, "protocol": {**ready["protocol"], "scoring_version": 1}}
+        with self.assertRaisesRegex(ValueError, "rescore both"):
+            compare(historic, historic)
+        held = score(p, self.reviews(p, [self.result(coverage="review")]))
+        self.assertTrue(held["automatic_complete"])
+        self.assertEqual(held["review_needed"]["question_ids"], [1])
+        self.assertFalse(compare(held, ready)["final_ready"])
+        missing = score(p, self.reviews(p, [None]))
+        self.assertFalse(missing["automatic_complete"])
+        self.assertEqual(missing["review_needed"]["count"], 1)
+        sheet = human_sheet(p, [1])
+        sheet[0].update(reviewed_by="reviewer", reason="Source checked", grade=FULL,
+                        coverage="sufficient", grounding="grounded", evidence=[{"index": 0, "quote": "500원"}])
+        corrected = score(p, self.reviews(p, [self.result(coverage="review")]), sheet)
+        self.assertIsNone(corrected["questions"][0]["auto"]["grade"])
+        self.assertEqual(corrected["questions"][0]["human"]["reason"], "Source checked")
+        self.assertEqual(corrected["review_needed"]["count"], 0)
+        self.assertTrue(compare(corrected, ready)["final_ready"])
+
+    def test_separate_post_review_sheets_preserve_earlier_corrections(self):
+        self.key["items"].append({**self.item, "question_id": 2})
+        p = self.pack([self.pred(), self.pred(question_id=2)])
+        save_new(self.root / "packet.json", p)
+        save_new(self.root / "auto.json", self.reviews(p, [self.result(), self.result()]))
+        args = ["score", "--packet", str(self.root / "packet.json"), "--reviews", str(self.root / "auto.json")]
+        for qid in (1, 2):
+            sheet = human_sheet(p, [qid])
+            sheet[0].update(grade=PARTIAL, grounding="grounded", coverage="sufficient",
+                            reason=f"Correction {qid}", reviewed_by="reviewer")
+            path = self.root / f"human-{qid}.json"
+            save_new(path, sheet)
+            args.extend(["--human", str(path)])
+        target = self.root / "corrected.json"
+        main([*args, "--out", str(target)])
+        for row in load(target)["questions"]:
+            self.assertEqual((row["auto"]["grade"], row["grade"]), (FULL, PARTIAL))
+            self.assertEqual(row["human"]["reason"], f"Correction {row['question_id']}")
 
     def test_save_new_preserves_existing_result_and_cleans_up_failed_writes(self):
         target = self.root / "results" / "score.json"
@@ -165,7 +298,9 @@ class EvaluationTest(unittest.TestCase):
         a = summary["base"]
         self.assertEqual((a["adjudicated"]["total"], a["automatic"]["fully_met"], a["adjudicated"]["fully_met"],
                           a["adjudicated"]["execution_failures"], a["human_panel"]["total"]), (3, 1, 0, 2, 1))
-        self.assertFalse(summary["final_ready"])
+        self.assertFalse(summary["automatic_complete"])
+        self.assertEqual(summary["review_needed"]["count"], 0)
+        self.assertTrue(summary["final_ready"])  # Generation failures already count in the denominator.
         with self.assertRaises(ValueError):
             score(p, rv, [{**sheet[0], "request_id": "stale"}])
 
@@ -187,7 +322,7 @@ class EvaluationTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare(base, {**base, "judge": {**self.judge, "revision": "other"}})
 
-    def test_signed_twenty_and_four_pair_buckets(self):
+    def test_human_overrides_and_four_pair_buckets(self):
         self.key["items"] = [{**self.item, "question_id": i} for i in range(1, 22)]
         p = self.pack([self.pred(question_id=i) for i in range(1, 22)])
         rv = self.reviews(p, [self.result()] * 21)
@@ -258,7 +393,7 @@ class EvaluationTest(unittest.TestCase):
         c = self.pack([self.pred("1000달러")])["cases"][0]
         self.assertEqual(grade(c, self.result("1000달러", "1000달러"))["grade"], FAIL)
 
-    def test_same_input_coverage_disagreement_requires_adjudication(self):
+    def test_same_input_coverage_disagreement_is_listed_once(self):
         p = self.pack()
         r1 = self.result()
         r2 = self.result(coverage="partial")
@@ -267,6 +402,8 @@ class EvaluationTest(unittest.TestCase):
         other = score(p, self.reviews(p, [r2]))
         report = compare(base, other)
         self.assertEqual(report["coverage_disagreements"], [1])
+        self.assertTrue(report["automatic_complete"])
+        self.assertEqual(report["review_needed"], {"count": 1, "question_ids": [1]})
         self.assertFalse(report["final_ready"])
 
     def test_human_only_and_packet_integrity(self):

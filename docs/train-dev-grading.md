@@ -1,62 +1,41 @@
-# Train/Dev 모델 답변 채점하기
+# 공통 채점표로 모델 답변 채점하기
 
-팀원이 생성해 둔 답변을 같은 기준으로 평가하는 절차다. 모델 학습이나 답변 생성은 각자의 실험에서 진행하고, 여기서는 저장한 답변 JSONL을 입력으로 사용한다. 아래 명령은 저장소 루트에서 Bash(WSL 포함)와 Python 3.10 이상으로 실행한다.
+팀원이 저장한 모델 답변 JSONL을 같은 기준으로 평가한다. 저장소 루트에서 Bash(WSL 포함)와 Python 3.10 이상으로 실행한다.
 
-## 1. 데이터와 채점표 준비
+## 1. 데이터와 채점표 확인
 
 ```bash
 python3 scripts/prepare_findart.py
-POOL=configs/evaluation/v1/train-dev-answer-key.draft.json
-python3 scripts/evaluate.py check-key --key "$POOL"
+python3 scripts/evaluate.py check-key
 ```
 
-첫 실행은 고정 버전의 FinDartBench를 내려받는다. 이미 받은 원본이 `data/raw/data.jsonl`에 있으면 체크섬을 확인하고 재사용한다. 채점표는 Train/Dev 후보 **12,016문항**, 공시 지문 **767개**, 필수 사실 **20,428개**를 담는다. 배포 시 검증 출력은 `questions=12016`, `human_reviewed=0`이다. `split="dev"`는 실행기가 Train/Dev 후보를 읽는다는 뜻이다. 실제 학습용과 Dev용 문항은 실험자가 나눈다.
+공통 채점표에는 고유 문항 13,315개, 공시 지문 905개, 필수 사실 22,643개가 있다. `check-key`는 준비된 후보와 문항 ID·질문·지문·근거 행을 대조하고 Train/Dev와 Test의 ID·지문 겹침을 검사한다. `human_reviewed`는 채점표에 검토자를 기록한 문항 수이며 실행 조건과 독립적이다.
 
-| 파일 | 채점할 때 하는 일 |
+| 위치 | 역할 |
 | --- | --- |
-| [문항별 채점표](../configs/evaluation/v1/train-dev-answer-key.draft.json) | 질문, 지정 문서 ID, 필수 사실(`facts`), 근거 행(`evidence_lines`), 단위·반올림·예외(`number`, `notes`), 검토자(`reviewed_by`)를 제공한다. 근거 행은 1부터 센다. |
-| `data/prepared/rag_documents.jsonl` | 지정 문서 ID와 근거 행 번호로 공시 원문을 복원한다. `prepare_findart.py`가 생성한다. |
-| [Judge 프롬프트](../configs/evaluation/v1/judge.md) · [등급 정책](../configs/evaluation/v1/policy.json) | Judge가 사실별 충족 여부와 근거를 판정하고, 실행기가 그 판정을 완전 충족·부분 충족·미흡 등급으로 집계한다. |
+| [공통 채점표](../configs/evaluation/v1/answer-key.json) | `question_id`마다 지정 지문, 필수 사실, 근거 행, 수치·단위 예외를 한 번만 저장한다. AI가 공시를 바탕으로 작성한 기준이다. |
+| [Train/Dev 후보](../configs/evaluation/v1/sets/train-dev.json) · [Test 후보](../configs/evaluation/v1/sets/test.json) · [보정 문항](../configs/evaluation/v1/sets/calibration.json) | 각각 12,016개, 1,299개, 57개의 ID 배열이다. 보정용 ID는 Train/Dev에 포함되며 각 문항의 공통 기준을 사용한다. 개인별 학습·Dev 분할은 문서 단위로 정한다. |
+| `data/prepared/rag_documents.jsonl` | 지정 문서와 1부터 시작하는 근거 행 번호로 공시 원문을 복원한다. |
+| [Judge 지침](../configs/evaluation/v1/judge.md) · [등급 정책](../configs/evaluation/v1/policy.json) | 실제 입력에 근거한 사실 충족 여부를 판정하고 완전 충족·부분 충족·미흡 등급을 집계한다. |
 
-채점표는 AI가 공시를 바탕으로 작성한 초안이다. 실험에서 수치나 판정이 의심되면 해당 문서의 근거 행을 대조한다. 사람이 확정한 채점표에는 문항별 `reviewed_by`를 기록하고 `check-key --require-reviewed`로 검증할 수 있다. 데이터 출처와 라이선스는 [저장소의 데이터 준비 안내](../README.md#데이터-준비)에 있다.
-
-공유 키의 `key_hash`는 `6cc72f302730dd9b84ada74ec139f91fb2990111fc5c4319fdb59c8ad8d3b63a`다. 이전 로컬 초안과 문항별 기준은 동일하지만, 중복 원문(`source_lines`)을 덜어내 파일 전체의 키 해시가 달라졌다. 두 모델을 비교할 때는 둘 다 같은 공유 키로 패킷을 만든다.
+Test의 정답·근거 행은 최종 채점에만 사용한다. 학습·검색 색인·답변 생성에는 공통 채점표를 입력하지 않는다. 데이터 출처와 라이선스는 [데이터 준비 안내](../README.md#데이터-준비)에 있다.
 
 ## 2. 평가할 문항 고정
 
-전체 후보를 평가하려면 아래 변수만 설정하고 3단계로 간다. `E`에는 이번 실행의 새 결과 디렉터리를 지정한다.
+모델 출력을 보기 전에 문항 ID를 고른 뒤, `select-key`로 이번 실행에 사용할 기준을 저장한다. 예를 들어 개인 Dev에서 1번과 2번을 평가한다면 다음과 같이 실행한다. 두 모델에 같은 키 파일을 사용한다.
 
 ```bash
 E=data/evaluation/dev-run-01
 mkdir -p "$E"
-KEY="$POOL"
-```
-
-개인 Dev만 평가하려면 **답변을 생성하기 전에** 정한 문항 ID 배열을 사용한다. 예를 들어 1번과 2번만 실행한다면 아래와 같다. 팀 실험에서는 예시 배열을 실제 Dev ID 목록으로 바꾸고 두 모델에 같은 키를 사용한다. 채점 대상 문서가 학습에도 들어갔는지는 `document_id`로 확인할 수 있다.
-
-```bash
 printf '%s\n' '[1, 2]' > "$E/dev-ids.json"
 KEY="$E/dev-key.json"
-python3 - "$POOL" "$E/dev-ids.json" "$KEY" <<'PY'
-import json
-import sys
-from pathlib import Path
-
-pool, selection, target = map(Path, sys.argv[1:])
-key = json.loads(pool.read_text(encoding="utf-8"))
-ids = json.loads(selection.read_text(encoding="utf-8"))
-if not isinstance(ids, list) or not ids or any(type(i) is not int for i in ids):
-    raise SystemExit("Dev ID 목록에는 정수를 하나 이상 넣으세요.")
-wanted = set(ids)
-items = [item for item in key["items"] if item["question_id"] in wanted]
-if len(wanted) != len(ids) or len(items) != len(wanted):
-    raise SystemExit("Dev ID 목록의 중복 또는 Train/Dev 후보 밖의 ID를 확인하세요.")
-key["items"] = items
-with target.open("x", encoding="utf-8") as out:
-    print(json.dumps(key, ensure_ascii=False, indent=2), file=out)
-PY
+python3 scripts/evaluate.py select-key --split dev --ids "$E/dev-ids.json" --out "$KEY"
 python3 scripts/evaluate.py check-key --key "$KEY"
 ```
+
+`--ids`를 생략하면 선택한 목록 전체가 대상이다. `--split dev`는 Train/Dev 후보, `--split calibration`은 보정용 57문항, `--split test`는 최종 Test 후보를 사용한다. ID 중복, 빈 목록, 다른 분할에 속한 ID는 오류로 처리한다. 추출한 키의 해시는 선택한 문항을 기준으로 계산하므로 같은 목록을 다른 순서로 전달해도 같다.
+
+이전 채점기로 저장한 답변 JSONL도 사용할 수 있다. 새 기준과 예전 결과를 비교할 때는 기준선과 후보 모두 공통 채점표에서 키를 선택하고 저장한 답변으로 패킷·판정·점수를 다시 만든다.
 
 ## 3. 모델 답변 저장
 
@@ -85,7 +64,7 @@ python3 scripts/evaluate.py score --packet "$E/packet.json" \
 
 지정 공시 원문 전체를 그대로 준 실험은 `--mode oracle`을 쓴다. 이 경우 답변 행에 지정 원문 전체를 `contexts`로 남기거나, `document_ids`에 지정 문서 ID 하나를 담고 `context_sha256`에 실제 입력 텍스트의 SHA-256을 기록한다.
 
-`score.json`의 `questions`에서 문항별 `grade`와 `diagnostics`를 확인한다. `grade`가 `null`이면 `status`와 `judge_error`를 열어 생성 실패와 Judge 판정 보류를 구분한다. `key_checked=false`는 채점표에 사람의 검토를 기다리는 문항이 있다는 뜻이다. Judge 호출을 재시도할 때는 새 `--out` 파일명을 지정하면 같은 설정·입력의 유효한 판정은 캐시에서 재사용한다.
+`score.json`의 `questions`에서 문항별 `grade`와 `diagnostics`를 확인한다. `grade`가 `null`이면 `status`와 `judge_error`를 열어 생성 실패와 Judge 판정 보류를 구분한다. `automatic_complete`는 모든 문항의 자동 판정 수신 여부, `review_needed`는 사후 확인할 문항 수와 ID다. `key_checked`는 키의 사람 서명 여부를 기록한다. Judge 호출을 재시도할 때는 새 `--out` 파일명을 지정하면 같은 설정·입력의 유효한 판정은 캐시에서 재사용한다.
 
 ## 두 모델 비교
 
@@ -98,4 +77,4 @@ python3 scripts/evaluate.py compare \
   --scope sft --out data/evaluation/dev-comparison.json
 ```
 
-`base.adjudicated`와 `candidate.adjudicated`에서 각 모델의 전체 문항 기준 등급 분포와 완전 충족률(`full_rate`)을 확인한다. `pairs.base_only`와 `pairs.candidate_only`에는 한 모델에서만 완전 충족한 문항 ID가 들어간다. 사람만으로 채점하는 방법, 블라인드 검토 시트, 최종 Test 비교 기준은 [공통 채점기 사용법](judge.md)에 있다.
+`base.adjudicated`와 `candidate.adjudicated`에서 각 모델의 전체 문항 기준 등급 분포와 완전 충족률(`full_rate`)을 확인한다. `pairs.base_only`와 `pairs.candidate_only`에는 한 모델에서만 완전 충족한 문항 ID가 들어간다. 이상 문항의 사후 정정과 최종 Test 비교 기준은 [공통 채점기 사용법](judge.md)에 있다.

@@ -1,6 +1,6 @@
 """Bind automatic/human decisions to the saved evidence and compare paired cases."""
 from collections import Counter
-from .evaluation import FAIL, FULL, PARTIAL, POLICY, check_evidence, digest, grade, require, unique, verify_packet
+from .evaluation import FAIL, FULL, PARTIAL, SCORING_VERSION, check_evidence, digest, grade, require, unique, verify_packet
 
 GRADES = (FULL, PARTIAL, FAIL)
 
@@ -60,6 +60,11 @@ def agreement(rows):
             "matrix_auto_to_human": {a: {b: matrix[a, b] for b in GRADES} for a in GRADES}}
 
 
+def review_needed(ids):
+    questions = sorted(set(ids))
+    return {"count": len(questions), "question_ids": questions}
+
+
 def score(pack, reviews=None, overrides=None):
     verify_packet(pack)
     if reviews is None:
@@ -88,7 +93,7 @@ def score(pack, reviews=None, overrides=None):
                     row["auto"] = grade(case, review["result"])
                 except (ValueError, KeyError, TypeError, AttributeError) as exc:
                     row["judge_error"] = str(exc)
-            else:
+            elif reviews["judge"].get("kind") != "human_only":
                 row["judge_error"] = review.get("error", "missing judgment")
             if ident in people:
                 human = people[ident]
@@ -100,6 +105,8 @@ def score(pack, reviews=None, overrides=None):
         row["diagnostics"] = diagnostics(row, pack["protocol"]["mode"])
         output.append(row)
     return {"protocol": pack["protocol"], "judge": reviews["judge"], "key_checked": pack["key_checked"],
+            "automatic_complete": all(r["status"] == "ok" and r["auto"] is not None for r in output),
+            "review_needed": review_needed(r["question_id"] for r in output if r["status"] == "ok" and r["grade"] is None),
             "agreement": agreement(output), "questions": output}
 
 
@@ -116,6 +123,8 @@ def compare(base, candidate, scope="sft"):
     require(scope in {"sft", "pipeline"}, "Invalid comparison scope")
     require(base["protocol"] == candidate["protocol"] and base["judge"] == candidate["judge"],
             "Use the same key, mode, judge model, revision, prompt and settings for both")
+    require(base["protocol"]["scoring_version"] == SCORING_VERSION,
+            "Prepare and rescore both saved predictions with the current grading version")
     left, right = (unique(r["questions"], "question_id") for r in (base, candidate))
     require(left and left.keys() == right.keys(), "Question lists differ or are empty")
     pairs = {k: [] for k in ("both", "base_only", "candidate_only", "neither", "pending")}
@@ -142,6 +151,8 @@ def compare(base, candidate, scope="sft"):
             pairs[bucket].append(qid)
     report = {"protocol": base["protocol"], "judge": base["judge"], "scope": scope, "pairs": pairs,
               "different_context_ids": changed_contexts, "coverage_disagreements": conflicting_coverage,
+              "automatic_complete": base["automatic_complete"] and candidate["automatic_complete"],
+              "review_needed": review_needed(pairs["pending"] + conflicting_coverage),
               "human_pairs": len(panel), "human_ids": panel}
     for name, side in (("base", left), ("candidate", right)):
         data = list(side.values())
@@ -150,6 +161,5 @@ def compare(base, candidate, scope="sft"):
                         "agreement": agreement(data),
                         "diagnostics": dict(Counter(t for r in data for t in r["diagnostics"]))}
     report["final_ready"] = bool(base["protocol"]["split"] == "test" and base["protocol"]["mode"] == "rag"
-                                 and base["key_checked"] and candidate["key_checked"]
-                                 and not pairs["pending"] and not conflicting_coverage and len(panel) >= POLICY["test_human_pairs"])
+                                 and not report["review_needed"]["count"])
     return report

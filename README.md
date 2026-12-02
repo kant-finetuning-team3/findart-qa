@@ -7,6 +7,7 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 - [팀 협업 규약](docs/team-rules.md)
 - [레포 구조와 설계 원칙](docs/architecture.md)
 - [데이터와 평가 규약](docs/evaluation.md)
+- [공통 채점표로 모델 답변 채점하기](docs/train-dev-grading.md) · [등급 기준과 사후 검토](docs/judge.md)
 
 첫 실험을 시작할 때는 [개인 실험과 공통 반영](docs/team-rules.md#개인-실험과-공통-반영)에서 작업 위치와 PR 절차를 확인하고, [공통 기준선과 실험 비교](docs/evaluation.md#공통-기준선과-실험-비교)에서 비교 조건을 맞춥니다.
 
@@ -19,14 +20,26 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 ├── docs/
 │   ├── architecture.md
 │   ├── evaluation.md
+│   ├── judge.md
+│   ├── train-dev-grading.md
 │   └── team-rules.md
 ├── experimentals/
 │   └── .gitkeep
-└── scripts/
-    └── prepare_findart.py
+├── configs/evaluation/v1/
+├── scripts/
+│   ├── evaluate.py
+│   └── prepare_findart.py
+├── src/
+│   ├── evaluation.py
+│   └── evaluation_reports.py
+└── tests/test_evaluation.py
 ```
 
 GitHub에서 클론하면 위 구조를 받습니다. 데이터 준비 과정에서 각자 환경에 `data/`가 생성됩니다.
+
+## 공통 채점표
+
+Train/Dev 12,016문항과 Test 1,299문항의 기준은 [공통 채점표](configs/evaluation/v1/answer-key.json)에 문항 ID당 한 번씩 저장합니다. 보정용 57문항은 같은 기준을 참조합니다. 아래 데이터 준비를 마친 뒤 `python3 scripts/evaluate.py check-key`로 전체 채점표를 검증할 수 있습니다. 평소에는 자동 채점하고, 특이사항이 있는 문항만 사후 검토합니다.
 
 ## 데이터 준비
 

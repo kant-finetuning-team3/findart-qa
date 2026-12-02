@@ -1,6 +1,6 @@
 # FinDart QA
 
-KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트입니다. [FinDartBench](https://huggingface.co/datasets/davidkim205/FinDartBench)를 사용하며, 팀이 정한 모델은 `Qwen/Qwen3.5-9B` BF16입니다.
+KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트입니다. [FinDartBench](https://huggingface.co/datasets/davidkim205/FinDartBench)를 사용하며, 팀 기본 모델은 발제문에서 지정한 [Qwen3-14B](https://huggingface.co/Qwen/Qwen3-14B)입니다.
 
 ## 프로젝트 문서
 

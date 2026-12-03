@@ -1,6 +1,6 @@
 # RAG 기준선 제안 (개인 실험 종합, kokoball-eval)
 
-> **갱신**: 2026-12-02 · **팀 합의 전 제안** · 팀 기본 모델 `Qwen3-14B`(`PR #5`, Pull Request #5 병합 요청) 단독 기준
+> **갱신**: 2026-12-03 · **팀 합의 전 제안** · 팀 기본 모델 `Qwen3-14B`(`PR #5`, Pull Request #5 병합 요청) 및 공통 채점기(`PR #6`) 반영
 >
 > 이 문서는 `SFT`(Supervised Fine-Tuning, 지도 미세조정) 진입 전 단일 턴 `RAG`(Retrieval-Augmented Generation, 검색 증강 생성) 기준선 실험을 종합한 제안서다. 개별 실험의 상세 가설·조건·개선/회귀 문항·실행 방법은 같은 폴더의 [`README.md`](README.md) 및 10개 실험 폴더(`retrieval-bm25/`, `retrieval-dense/`, `context-assembly/`, `context-model-check/`, `tuning/`, `rag-next/`, `prompt-check/`, `token-budget/`, `retrieval-til/`, `threshold-rewrite/`)의 `report.md`·`config.yaml`에 있다.
 
@@ -19,7 +19,7 @@
 
 *(약어: `BM25` = Best Matching 25, 어휘 기반 검색 점수 알고리즘 / `RRF` = Reciprocal Rank Fusion, 역순위 융합 / `AUROC` = Area Under the Receiver Operating Characteristic curve, 수신자 조작 특성 곡선 아래 면적)*
 
-- **공통 채점기(`PR #6`) 호환 단일 실행**: `python3 experimentals/kokoball-eval/run_fw_eval.py --split test --out data/evaluation/kokoball-fw/predictions.jsonl` (`--env .env` 또는 `HF_ENDPOINT_URL`/`HF_TOKEN` 사용, `--ids`·`--dry-run`·`--resume` 지원)
+- **공통 채점기(`PR #6`) 호환 단일 실행**: `python3 experimentals/kokoball-eval/run_fw_eval.py --split test --out data/evaluation/kokoball-fw/predictions.jsonl` (`--env .env` 또는 `HF_ENDPOINT_URL`/`HF_TOKEN` 사용, `--ids`·`--dry-run`·`--resume` 지원; `PR #9` 공통 Test 200문항 실행 시 `--ids configs/evaluation/v1/sets/test-200.json` 추가)
 
 ---
 
@@ -56,7 +56,7 @@
 | **통합 기준점 (`findart_base_v1`, 블라인드 사람 판정 우선)** | **개발 1·2·3세트 120 (`FW`)** | **`59 / 120 (49.2%)`** | 부분 14 · 미흡 47 · 잘림 6, 정답지문 포함 `72/120` (**포함 시 완전충족 `53 / 72 = 73.6%`**) |
 | 질의 정제 비교 (`findart_base_v1`) | 개발 1·2·3세트 120 (`QR1_FW`) | `61 / 120 (+2)` | 개선 4 / 회귀 2 → 사전 기준(`+4`) 미달(경량 참고 후보) |
 | 2차 `RRF` 재검색 (`findart_base_v1`) | 개발 1·2·3세트 120 (`QR1_QR3_rrf`) | `58 / 120 (-1)` | 개선 5 / 회귀 6 → 기각 |
-| 최종 평가 (`Test Set`, `PR #3`) | 최종 평가 문항 | *(STEP 5에서 1회 실행 예정)* | 사전 열람·선실행 금지. `SFT` 완료 후 Base vs `SFT` 동일 입력 비교 |
+| 최종 평가 (`Test Set`, `PR #6` · `PR #9` 공통 200문항) | 최종 평가 문항 | *(STEP 5에서 1회 실행 예정)* | 사전 열람·선실행 금지. `SFT` 완료 후 Base vs `SFT` 동일 입력을 `scripts/evaluate.py`로 비교 |
 
 *(약어: `QR` = Query Rewrite, 질의 재작성)*
 
@@ -77,14 +77,14 @@
 
 ## 4. 팀 확정 필요 항목 및 한계
 
-### 팀 확정 필요 4항목
-1. `findart_base_v1`의 **"제공 지문" 기준**(정답 지문 기준 vs 실제 입력 문서 기준) 확정 및 공통 개발 기준선 합의.
+### 팀 확정 현황 및 확인 필요 항목
+1. `findart_base_v1`의 근거 판정 기준은 `PR #6`(`docs/judge.md`, `coverage`·`grounding` 분리 및 13,315문항 공통 채점표)으로 **확정 완료**되었으며, 공통 개발 기준선 합의가 남아 있다.
 2. **`FW + P0 + greedy + 1,792/256`** 공통 기준선 채택 여부(및 서비스 `margin_gap` 되묻기 분기 / 경량 `QR1_FW` 도입 여부).
 3. `SFT` 학습용 참고 답변의 원문 대조 검증 방식과 **학습 제외 목록**(3차 101문항 + 개발 1·2·3세트 120문항 + `Test` 문서) 확정.
-4. `PR #3` 최종 평가(`Test Set`) 문항 확정 (`SFT` 모델 완성 전 실행 금지).
+4. `PR #9` 공통 Test 200문항 확정 및 `SFT` 완료 후 `scripts/evaluate.py` 1회 비교 실행 (`SFT` 모델 완성 전 선실행 금지).
 
 ### 한계 및 주의 사항
 - 오프라인 검색·문맥 조립 스크립트는 `data/prepared` 기준 로컬 재실행으로 작성되었으며, **클린 클론 환경에서의 재현 수치 일치 여부는 아직 미검증**이다.
 - `langchain-community`는 지원 중단 예정 경고가 출력되므로 공통 코드(`src/`) 반영 시 대체 패키지를 함께 검토해야 한다.
 - 이 폴더 내 일부 `.py` 스크립트의 기본 출력 경로(`--out`)가 작성자 로컬 상위 작업 폴더(`../base-run/`)를 가리키고 있다(실행 시 `--out` 인자로 변경 가능).
-- 팀 규약(`docs/team-rules.md`)에 따라 질문·지문 원문, 모델 호출용 개인 스크립트(`run_dev.py`, `judge_*.py`), 실행 결과 전문은 레포에 포함하지 않았다.
+- 팀 규약(`docs/team-rules.md`)에 따라 질문·지문 원문, 개인 로컬 도구(`run_dev.py`, `judge_*.py`)와 실행 결과 전문은 레포에 포함하지 않았으며, 팀 공통 채점기(`PR #6`) 호환 단일 실행 스크립트(`run_fw_eval.py`, `requirements.txt`)만 별도 포함했다(Dev 2문항 실전 `E2E` 검증 완료).

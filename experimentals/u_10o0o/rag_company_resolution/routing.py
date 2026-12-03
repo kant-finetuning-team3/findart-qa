@@ -35,7 +35,15 @@ def route(q, state, catalog, cfg, arm):
     if len(exact) > 1:
         return plan("search", reason="복수 회사를 언급해 단일 발행사 제한을 적용하지 않습니다.")
     if exact:
-        return plan("search", exact[0], exact[0], "explicit")
+        company = exact[0]
+        name = re.escape(company)
+        mentioned = (re.search(name + r"\s*(?:그룹\s*컨소시엄|지분\s*(?:추가\s*)?(?:취득|매입|매각))", q)
+                     or re.search(r"(?:최대주주인|거래상대방인|거래상대방은|투자대상인)\s*" + name, q)
+                     or re.search(name + r"의\s*계열사\s*계\s*지분율", q)
+                     or re.search(r"(?:예시?|예를 들면)\s*[:：]\s*" + name, q))
+        if mentioned and not known and not re.search(name + r"(?:이|가)\s*(?:제출|공시|발행)", q):
+            return plan("search", mentioned_company=company, reason="본문에서 찾을 거래·비교 대상입니다.")
+        return plan("search", company, company, "explicit")
     if len(known) == 1:
         return plan("search", next(iter(known)), next(c for c in codes if c in catalog.codes), "code")
     if len(known) > 1:
@@ -80,7 +88,9 @@ def previous_topic(q, current, state):
     company = current["company"]
     if old and company and old != company:
         # A bare correction keeps the metric; fresh information in the same turn replaces it.
-        if re.fullmatch(r"(?:아니[, ]*)?" + re.escape(company) + r"(?:였어|야|입니다|예요|이에요)[.! ]*", q):
+        correction = r"(?:아니[, ]*)?" + re.escape(company) + r"(?:였어|야|입니다|예요|이에요)[.! ]*"
+        comparison = r"(?:(?:그럼|그러면|같은 기준으로)\s*)?" + re.escape(company) + r"(?:은|는|도)(?:요)?[?!. ]*"
+        if re.fullmatch(correction, q) or re.fullmatch(comparison, q):
             return state["query"].replace(old, company)
         return None
     if current.get("followup") or (old == company and company and FOLLOW.search(q)):

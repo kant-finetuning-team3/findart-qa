@@ -13,7 +13,7 @@ from routing import previous_topic, route
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-DEFAULT_OUT = ROOT / "data/experiments/issuer-hybrid-answers-v4"
+DEFAULT_OUT = ROOT / "data/experiments/issuer-structure-answers-v5"
 VECTOR_DIR = ROOT / "data/experiments/filing-block-vectors"
 
 
@@ -61,7 +61,12 @@ def retrieve(question, state, arm, index, models, cfg):
     types = [t for t in index.catalog.types if t in question]
     doc_type = max(types, key=len) if types else None
     source_type = doc_type if doc_type and re.search(re.escape(doc_type) + r"['’”]?(?:에서만|만)", question) else None
+    wide_scope = re.search(r"(?:전체|모든)\s*공시|공시\s*유형\s*(?:제한\s*없이|무관)", question)
+    if source_type is None and not doc_type and not wide_scope and (topic or p.get("followup") or p["action"] == "redisplay"):
+        source_type = state.get("source_type")
     query, ids, contexts, planner, calc, notes = "", [], [], None, [], []
+    if p["action"] == "search" and source_type and not index.eligible(p["company"], source_type):
+        p = {**p, "action": "empty_scope", "reason": f"현재 색인에서 {p['company'] or '전체 발행사'}의 {source_type}에 해당하는 지문은 0개입니다."}
     bare = bool(p.get("raw") and not state.get("query") and question.strip(" !?.").casefold() == p["raw"].casefold())
     if p["action"] == "search":
         if hasattr(index, "search_evidence") and not bare:
@@ -92,7 +97,7 @@ def retrieve(question, state, arm, index, models, cfg):
         notes = state.get("notes", [])
 
     status = "error" if planner and planner.get("status") == "tool_limit" else "ok"
-    return {"question": question, "status": status, "interpretation": p, "previous_topic": topic,
+    return {"question": question, "status": status, "interpretation": p, "previous_topic": topic, "source_type": source_type,
             "search_query": query, "retrieved_document_ids": ids, "contexts": contexts, "planner": planner,
             "calculation_from_evidence": calc, "cited_notes": notes}
 
@@ -106,8 +111,9 @@ def remember(state, result, answer=None):
         return
     p, contexts, ids = result["interpretation"], result["contexts"], result["retrieved_document_ids"]
     query, notes = result["search_query"], result["cited_notes"]
-    if p["action"] in {"search", "redisplay"}:
-        state.update(plan=p, contexts=contexts, ids=ids, query=query, answer=answer, notes=notes, awaiting_topic=False)
+    if p["action"] in {"search", "redisplay", "empty_scope"}:
+        state.update(plan=p, contexts=contexts, ids=ids, query=query or result["question"], answer=answer,
+                     notes=notes, awaiting_topic=False, source_type=result.get("source_type"))
     elif p.get("needs") == "topic":
         state.update(plan={k: v for k, v in p.items() if k != "needs"}, contexts=[], ids=[], query="", awaiting_topic=True)
     elif p["action"] == "confirm":
@@ -119,8 +125,10 @@ def remember(state, result, answer=None):
 
 def turn(question, state, arm, index, models, cfg):
     result = retrieve(question, state, arm, index, models, cfg)
-    if result["status"] != "ok":
-        return {**result, "answer": "", "local": None, "revision_of": None,
+    if result["status"] != "ok" or result["interpretation"]["action"] == "empty_scope":
+        answer = result["interpretation"]["reason"] if result["status"] == "ok" else ""
+        remember(state, result, answer)
+        return {**result, "answer": answer, "local": None, "revision_of": None,
                 "finish_reason": None, "generated_tokens": 0, "max_new_tokens": cfg["answer"]["num_predict"]}
     p, query, contexts = result["interpretation"], result["search_query"], result["contexts"]
     calc, notes = result["calculation_from_evidence"], result["cited_notes"]
@@ -129,6 +137,7 @@ def turn(question, state, arm, index, models, cfg):
                             for i, c in enumerate(contexts, 1)], "calculation_from_evidence": calc}
     if result["planner"] and "status" in result["planner"]:
         payload["retrieval_status"] = result["planner"]["status"]
+        payload["missing_evidence"] = result["planner"].get("missing", [])
     if p["action"] == "redisplay":
         payload["previous_answer"] = state["answer"]
     answer, local = models.answer(payload)
@@ -157,7 +166,7 @@ def turn(question, state, arm, index, models, cfg):
 
 def run_track(path, questions, arm, index, models, cfg, corpus_hash):
     # Replaying identical requests from the content-addressed cache rebuilds thread state on restart.
-    files = ("models.py", "retrieval.py", "routing.py", "run.py", "config.yaml", "hybrid.py", "dense.py", "luna_tools.py")
+    files = ("models.py", "retrieval.py", "routing.py", "run.py", "config.yaml", "hybrid.py", "dense.py", "luna_tools.py", "structure.py")
     versions = [hashlib.sha256((HERE/f).read_bytes()).hexdigest() for f in files]
     backend = index.dense.manifest if hasattr(index, "dense") else "legacy-bm25"
     signature = hashlib.sha256(compact([arm, questions, models.revision, corpus_hash, backend, versions]).encode()).hexdigest()

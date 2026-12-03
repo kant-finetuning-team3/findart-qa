@@ -92,17 +92,17 @@ def named(question, name):
 
 
 class Catalog:
-    def __init__(self, documents, database=None):
+    def __init__(self, documents, database=None, filings=None):
         if database is None:
-            self.build(documents, ":memory:")
+            self.build(documents, ":memory:", filings)
         else:
             # Publish a complete catalog per prepared snapshot, including all source relationships.
             with TemporaryDirectory(dir=database.parent) as tmp:
                 staged = Path(tmp)/database.name
-                self.build(documents, staged)
+                self.build(documents, staged, filings)
                 staged.replace(database)
 
-    def build(self, documents, database):
+    def build(self, documents, database, filings):
         sources, codes, terms_in_text = [], [], set()
         for doc in documents:
             parent = doc["document_id"]
@@ -119,6 +119,9 @@ class Catalog:
             db.executemany("INSERT INTO source VALUES (?,?,?,?)", sources)
             db.executemany("INSERT INTO labeled_code VALUES (?,?)", codes)
             db.executemany("INSERT INTO body_term VALUES (?)", ((t,) for t in sorted(terms_in_text)))
+            if filings is not None:
+                from structure import save_structure
+                save_structure(db, documents, filings)
             self.companies = [r[0] for r in db.execute("SELECT DISTINCT company FROM source ORDER BY company")]
             self.types = [r[0] for r in db.execute("SELECT DISTINCT doc_type FROM source ORDER BY doc_type")]
             self.codes = defaultdict(set)
@@ -145,9 +148,9 @@ class Block:
 
 
 class Index:
-    def __init__(self, docs, config, database=None):
+    def __init__(self, docs, config, database=None, *, filings=None):
         self.docs = docs
-        self.catalog = Catalog(docs, database)
+        self.catalog = Catalog(docs, database, filings)
         self.cfg = config
         self.lines = [d["text"].splitlines() for d in docs]
         self.blocks = []

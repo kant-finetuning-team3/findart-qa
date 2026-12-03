@@ -26,4 +26,6 @@ FinDart 원문과 발췌의 출처는 위 FinDartBench다. 데이터셋 라이�
 | Sufficient Context | 검색된 문맥으로 실제 답할 수 있는지 평가하고 답변 보류를 검토하는 근거. 금융 표의 기간·단위·분모 점검과 중단 기준은 프로젝트에서 검증할 부분이다. [연구 논문](https://research.google/pubs/sufficient-context-a-new-lens-on-retrieval-augmented-generation-systems-2/) |
 | SQLite FTS5 / Microsoft 하이브리드 검색 | 키워드 전문 검색과 키워드·벡터 후보 병합의 구현 참고 자료. 한국어 토큰화와 이 색인에서의 효과는 별도 측정 대상이다. [FTS5](https://www.sqlite.org/fts5.html) · [하이브리드 검색](https://learn.microsoft.com/en-us/azure/search/hybrid-search-overview) |
 
-실제 데이터로 확인한 수치와 재실행 결과는 [측정 기록](measurements.md), 그 증거에서 다음 구현안으로 넘어간 이유는 [의사결정 기록](decision-history.md)에 있다.
+MultiHiertt는 금융보고서의 계층형 행·열 머리글과 표 밖의 설명을 함께 찾아야 하는 문항에 근거를 표시한다. 구조 보강 실험에서는 LG전자 H&A 상위 행과 금액·비율 하위 열을 각각 원문 위치에 연결하는 비교 사례로 적용했다. ConvFinQA는 금융 대화에서 앞 턴과 이어지는 수치 추론을 평가한다. 우리 실험에는 회사나 기간이 바뀔 때 무엇을 보존하고 무엇을 다시 찾아야 하는지 검사하는 사례를 사용했다. [MultiHiertt](https://aclanthology.org/2022.acl-long.454/) · [ConvFinQA](https://aclanthology.org/2022.emnlp-main.421/)
+
+실제 데이터로 확인한 수치와 재실행 결과는 [측정 기록](measurements.md)과 [구조 보강 결과](../rag_company_resolution/report.md), 설계 선택의 배경은 [의사결정 기록](decision-history.md)에 있다.

@@ -1,5 +1,5 @@
 {
-  "experiment": "issuer-hybrid-v4",
+  "experiment": "issuer-structure-v5",
   "arms": ["history-only", "catalog-first-turn"],
   "planner": {"model": "gpt-6-luna", "reasoning_effort": "medium", "max_output_tokens": 900},
   "answer": {"model": "qwen3:14b", "temperature": 0, "seed": 17, "num_ctx": 8192, "num_predict": 360},

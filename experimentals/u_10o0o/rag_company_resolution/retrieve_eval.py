@@ -8,7 +8,7 @@ from pathlib import Path
 from models import Models, compact
 from run import HERE, ROOT, add_search_args, build_index, lines, read, remember, retrieve
 
-RAG_OUT = ROOT/"data/experiments/issuer-rag-hybrid-v4"
+RAG_OUT = ROOT/"data/experiments/issuer-rag-structure-v5"
 
 
 def step(qid, thread, question, state, arm, index, models, cfg):
@@ -47,14 +47,14 @@ def main():
                  if r["question_id"] in ids}
     dialogues = read(HERE/"dialogues.json")
     args.out.mkdir(parents=True, exist_ok=True)
-    files = ("models.py", "retrieval.py", "routing.py", "run.py", "retrieve_eval.py", "hybrid.py", "dense.py", "luna_tools.py")
+    files = ("models.py", "retrieval.py", "routing.py", "run.py", "retrieve_eval.py", "hybrid.py", "dense.py", "luna_tools.py", "structure.py")
     meta = {"corpus_sha256": hashlib.sha256(corpus.read_bytes()).hexdigest(), "config": cfg,
             "inputs_sha256": hashlib.sha256(compact([ids, questions, dialogues]).encode()).hexdigest(),
             "code_sha256": {n: hashlib.sha256((HERE/n).read_bytes()).hexdigest() for n in files},
             "stages": ["catalog", "luna_query_plan", "block_search", "evidence_assembly"]}
     meta["backend"] = args.backend
     if args.backend == "hybrid":
-        meta["stages"] = ["catalog", "luna_tool_call", "bm25_and_dense_rrf", "luna_source_selection", "evidence_assembly"]
+        meta["stages"] = ["catalog", "structure_index", "luna_tool_call", "bm25_and_dense_rrf", "read_evidence", "luna_source_selection"]
     manifest = args.out/"run.json"
     previous = read(manifest) if manifest.exists() else None
     if previous is not None and {k: v for k, v in previous.items() if k != "dense"} != meta:

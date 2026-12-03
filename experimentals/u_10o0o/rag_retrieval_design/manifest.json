@@ -6,13 +6,13 @@
   "files": [
     {
       "path": "decision-history.md",
-      "bytes": 9965,
-      "sha256": "0662d103e35f6cd03e868393562a4560ae015d0c6fd56ee601206265c551b897"
+      "bytes": 10663,
+      "sha256": "7ed350157743f21ef03d3f56542fc0b2f9f22da68ac979a28d05a20c2cfa8fdf"
     },
     {
       "path": "design.md",
-      "bytes": 17176,
-      "sha256": "7dcdf7b9e11f879244170509af0765e49651cbbb33fd30d9e5397b7d8ae41b6d"
+      "bytes": 17893,
+      "sha256": "f2086088a029a28341a183b8fd6c333ebbca75f667e31b76e0ea6f053ffc1368"
     },
     {
       "path": "FinDart_ID_빈도와_출처.xlsx",
@@ -21,8 +21,8 @@
     },
     {
       "path": "implementation.md",
-      "bytes": 10146,
-      "sha256": "562a840fcdf7cfa16bf339d4bc0d9aea6df860f0a3d8284e82c6dbc13d6d62c7"
+      "bytes": 10695,
+      "sha256": "35ef157d456e2fefbaed682c8df4b3c573bcb22f43241aa0edbfcd3d61ec85ef"
     },
     {
       "path": "logs/01-multiturn.md",
@@ -101,13 +101,13 @@
     },
     {
       "path": "references.md",
-      "bytes": 6295,
-      "sha256": "6b335a2ae3fc425220e34763fd78a86b6cf5a9bd2624f6b130decb0606296e9f"
+      "bytes": 6982,
+      "sha256": "9561b45f67bb77758d6cb3f001abda5619d710e9978d582c245c4ee6f9a41d16"
     },
     {
       "path": "report.md",
-      "bytes": 4614,
-      "sha256": "ff92dba2e653d24241db7611c467d88dfc6bff21cf54b049092b2f37adb45686"
+      "bytes": 4564,
+      "sha256": "ff2c7ce53bd9e9c961755ff096dd527d1896190b3c107f31ce08796b97389b8a"
     }
   ]
 }

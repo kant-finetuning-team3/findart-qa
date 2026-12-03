@@ -145,6 +145,52 @@ def paired_first_search(rows, cases, qa, docs):
             "executed_searches": search_count, "any_search_hit_at_5": any_hit, "finish_status": dict(finish_status)}
 
 
+def evidence_availability(rows, cases, docs, legacy_excerpt=None):
+    """Compare the chosen excerpt with every candidate actually observed, using gold only here."""
+    stages, formats, reads, statuses = Counter(), {}, 0, Counter()
+    fixed, best_lines, per_question = [], 0, []
+    for row in rows:
+        qid = row["question_id"]
+        case = cases[qid]
+        parent, gold = case["document_id"], set(case["evidence_lines"])
+        source = docs[parent]["text"].splitlines()
+        kind = "includes_table" if any(source[n-1].lstrip().startswith("|") for n in gold) else "prose_only"
+        planner = row.get("planner") or {}
+        searches, rereads = planner.get("searches", []), planner.get("reads", [])
+        reads += len(rereads)
+        statuses[planner.get("status", row.get("interpretation", {}).get("action", "error"))] += 1
+        observed = [hit for search in searches for hit in search["ranks"]] + rereads
+        hits = []
+        for h in observed:
+            if h["document_id"] != parent:
+                continue
+            numbers = h.get("full_source_lines")
+            if numbers is None:
+                if legacy_excerpt is None:
+                    raise ValueError("Missing observed source lines in a structure-aware trace")
+                numbers = legacy_excerpt(parent, h["block_start"])
+            hits.append(len(gold.intersection(numbers)))
+        best = max(hits, default=0)
+        actual = max((len(gold.intersection(c["full_source_lines"])) for c in row["contexts"]
+                      if c["document_id"] == parent), default=0)
+        if actual > best:
+            raise ValueError("Delivered evidence did not appear in the observed tool candidates")
+        stage = ("delivered_all" if actual == len(gold) else "complete_candidate_not_selected" if best == len(gold)
+                 else "incomplete_candidate" if hits else "parent_missing")
+        stages[stage] += 1
+        formats.setdefault(kind, Counter())[stage] += 1
+        best_lines += best
+        per_question.append({"question_id": qid, "best_observed_lines": best, "required_lines": len(gold),
+                             "delivered_lines": actual, "stage": stage})
+        contexts = searches[-1]["paired"]["rrf"]["contexts"] if searches else []
+        fixed.append(max((len(gold.intersection(c["full_source_lines"])) for c in contexts
+                          if c["document_id"] == parent), default=0))
+    return {"stages": dict(stages), "by_gold_format": {k: dict(v) for k, v in formats.items()},
+            "best_observed_lines": best_lines, "read_calls": reads, "finish": dict(statuses),
+            "last_rrf_top2_all": sum(n == p["required_lines"] for n, p in zip(fixed, per_question)),
+            "last_rrf_top2_lines": sum(fixed), "per_question": per_question}
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--out", type=Path, default=RAG_OUT)
@@ -164,6 +210,12 @@ def main():
         raise ValueError("Frozen questions differ from the run")
     expected = read(HERE/"expectations.json")
     checks = read(HERE/"rag-checks.json")
+    legacy_excerpt = None
+    if run.get("backend") == "hybrid" and "structure_index" not in run["stages"]:
+        legacy = Index(list(docs.values()), run["config"]["retrieval"])
+        positions = {d["document_id"]: i for i, d in enumerate(legacy.docs)}
+        def legacy_excerpt(parent, start):
+            return legacy.excerpt(positions[parent], start - 1)[1]
     for arm in run["config"]["arms"]:
         rows = list(lines(args.out/f"{arm}-dev.jsonl"))
         if [r["question_id"] for r in rows] != ids:
@@ -185,6 +237,7 @@ def main():
             "retrieval_fingerprints": [digest([r["retrieved_document_ids"], r["contexts"]]) for r in rows]}
         if run.get("backend") == "hybrid":
             summary["arms"][arm]["tool_comparison"] = paired_first_search(rows, cases, qa, docs)
+            summary["arms"][arm]["availability"] = evidence_availability(rows, cases, docs, legacy_excerpt)
         elif arm == "catalog-first-turn":
             replay, attempted = unscoped_diagnostic(rows, run["config"], docs.values())
             diagnostic = [dev_case(r, cases[r["question_id"]], qa[r["question_id"]], docs) for r in replay]

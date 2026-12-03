@@ -1,0 +1,345 @@
+{
+  "study": "base_gpu_pilot48_v1",
+  "seed": 2026120248,
+  "qa_sha256": "bdbeaf08729a806354c0e1b22d258bbb36c6a70f7243462de59dfa4769560a00",
+  "documents_sha256": "e31b2d46ee0a18727b9f8e73f53f7ec202b0624d90c3aa08e806f18234e35ba9",
+  "warmup_id": 38,
+  "rows": [
+    {
+      "question_id": 10366,
+      "quartile": 4,
+      "input_tokens": 4790,
+      "question_type": "사실·표 조회",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 12342,
+      "quartile": 4,
+      "input_tokens": 4797,
+      "question_type": "근거 설명",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 8518,
+      "quartile": 4,
+      "input_tokens": 5313,
+      "question_type": "계산·비교",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 11635,
+      "quartile": 4,
+      "input_tokens": 5859,
+      "question_type": "사실·표 조회",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 13078,
+      "quartile": 2,
+      "input_tokens": 1899,
+      "question_type": "조건 집계",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 459,
+      "quartile": 2,
+      "input_tokens": 2015,
+      "question_type": "사실 조회",
+      "quality_criterion": "한영회계법인, 2025-03-12."
+    },
+    {
+      "question_id": 2985,
+      "quartile": 2,
+      "input_tokens": 2233,
+      "question_type": "근거 설명",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 13680,
+      "quartile": 2,
+      "input_tokens": 2372,
+      "question_type": "조건 집계",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 6535,
+      "quartile": 2,
+      "input_tokens": 1446,
+      "question_type": "계산·비교",
+      "quality_criterion": "2025Q4 영업이익 1,191억원. 전기 484 대비 +707억원(+145.96%), 전년동기 2,541 대비 −1,350억원(−53.12%)."
+    },
+    {
+      "question_id": 1791,
+      "quartile": 2,
+      "input_tokens": 1735,
+      "question_type": "조건 집계",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 1572,
+      "quartile": 2,
+      "input_tokens": 1742,
+      "question_type": "계산·비교",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 5308,
+      "quartile": 2,
+      "input_tokens": 1885,
+      "question_type": "사실·표 조회",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 11482,
+      "quartile": 3,
+      "input_tokens": 2485,
+      "question_type": "집계",
+      "quality_criterion": "1970년생이면서 직위가 본부장인 임원은 최재원(1970.10, 중부마케팅본부장)뿐."
+    },
+    {
+      "question_id": 961,
+      "quartile": 3,
+      "input_tokens": 2731,
+      "question_type": "조건 집계",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 1307,
+      "quartile": 3,
+      "input_tokens": 2789,
+      "question_type": "조건 집계",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 2525,
+      "quartile": 3,
+      "input_tokens": 2867,
+      "question_type": "계산·비교",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 8327,
+      "quartile": 1,
+      "input_tokens": 1050,
+      "question_type": "사실·표 조회",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 6451,
+      "quartile": 1,
+      "input_tokens": 1067,
+      "question_type": "근거 설명",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 6204,
+      "quartile": 1,
+      "input_tokens": 1082,
+      "question_type": "계산·비교",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 7993,
+      "quartile": 1,
+      "input_tokens": 1141,
+      "question_type": "조건 집계",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 8842,
+      "quartile": 4,
+      "input_tokens": 4092,
+      "question_type": "계산·비교",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 2171,
+      "quartile": 4,
+      "input_tokens": 4133,
+      "question_type": "근거 설명",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 12000,
+      "quartile": 4,
+      "input_tokens": 4221,
+      "question_type": "조건 집계",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 2770,
+      "quartile": 4,
+      "input_tokens": 4392,
+      "question_type": "표 읽기",
+      "quality_criterion": "지배기업 소유주지분 소계 23,887,393백만원, 이익잉여금 17,419,333백만원."
+    },
+    {
+      "question_id": 2711,
+      "quartile": 4,
+      "input_tokens": 4401,
+      "question_type": "계산·비교",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 7302,
+      "quartile": 4,
+      "input_tokens": 4496,
+      "question_type": "조건 집계",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 7288,
+      "quartile": 4,
+      "input_tokens": 4551,
+      "question_type": "집계",
+      "quality_criterion": "Foundry 부사장 7명. 해당 행은 159·171·194·203·228·250·264. 명단은 선택이지만 제시했다면 수와 일치해야 한다."
+    },
+    {
+      "question_id": 11199,
+      "quartile": 4,
+      "input_tokens": 4752,
+      "question_type": "사실·표 조회",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 5669,
+      "quartile": 2,
+      "input_tokens": 1215,
+      "question_type": "계산·비교",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 13440,
+      "quartile": 2,
+      "input_tokens": 1253,
+      "question_type": "사실·표 조회",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 3697,
+      "quartile": 2,
+      "input_tokens": 1272,
+      "question_type": "근거 설명",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 532,
+      "quartile": 2,
+      "input_tokens": 1305,
+      "question_type": "계산·비교",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 13576,
+      "quartile": 3,
+      "input_tokens": 3533,
+      "question_type": "근거 설명",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 6630,
+      "quartile": 3,
+      "input_tokens": 3564,
+      "question_type": "사실·표 조회",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 8947,
+      "quartile": 3,
+      "input_tokens": 3888,
+      "question_type": "사실·표 조회",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 13344,
+      "quartile": 3,
+      "input_tokens": 3903,
+      "question_type": "근거 설명",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 2289,
+      "quartile": 1,
+      "input_tokens": 744,
+      "question_type": "근거 설명",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 5044,
+      "quartile": 1,
+      "input_tokens": 791,
+      "question_type": "계산·비교",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 2537,
+      "quartile": 1,
+      "input_tokens": 952,
+      "question_type": "조건 집계",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 1398,
+      "quartile": 1,
+      "input_tokens": 997,
+      "question_type": "사실·표 조회",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 8717,
+      "quartile": 1,
+      "input_tokens": 118,
+      "question_type": "근거 한계",
+      "quality_criterion": "발췌문은 ‘원재료’ 제목뿐. 회사 식별 불가를 밝히고 지문만으로 유형을 확인할 수 없거나 질문에 ‘사업보고서’라고 적혔음을 구분하면 충족."
+    },
+    {
+      "question_id": 6682,
+      "quartile": 1,
+      "input_tokens": 246,
+      "question_type": "계산·비교",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 6322,
+      "quartile": 1,
+      "input_tokens": 682,
+      "question_type": "계산·비교",
+      "quality_criterion": "22,102/33,985=65.03%, 26,523/42,672=62.16%. 약 2.88%p 하락. 반대 방향이나 모순된 핵심 결론은 오답."
+    },
+    {
+      "question_id": 13920,
+      "quartile": 1,
+      "input_tokens": 714,
+      "question_type": "조건 집계",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 1134,
+      "quartile": 3,
+      "input_tokens": 3046,
+      "question_type": "조건 집계",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 6423,
+      "quartile": 3,
+      "input_tokens": 3162,
+      "question_type": "계산·비교",
+      "quality_criterion": null
+    },
+    {
+      "question_id": 13714,
+      "quartile": 3,
+      "input_tokens": 3373,
+      "question_type": "계산·비교",
+      "quality_criterion": "2024년 서부 36건, 동서 17건. 서부가 19건 더 많음."
+    },
+    {
+      "question_id": 10472,
+      "quartile": 3,
+      "input_tokens": 3400,
+      "question_type": "계산·비교",
+      "quality_criterion": null
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+# 개인 Dev 라운드의 기본값. 두 버전은 같은 문항과 공시 지문을 사용한다.
+dev_size: 30
+dev_seed: null  # 설정 셀을 실행할 때마다 새 시드. 숫자를 지정하면 표본 재현.
+candidate_prompt: null
+candidate_generation:
+  do_sample: false

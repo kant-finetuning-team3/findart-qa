@@ -28,9 +28,15 @@ import time
 import urllib.error
 import urllib.request
 
-import numpy as np
-from rank_bm25 import BM25Okapi
-from tokenizers import Tokenizer
+try:
+    import numpy as np
+    from rank_bm25 import BM25Okapi
+    from tokenizers import Tokenizer
+except ModuleNotFoundError as exc:
+    raise SystemExit(
+        f"필수 패키지가 없습니다({exc.name}). "
+        "먼저 설치하세요: pip install -r experimentals/kokoball-eval/requirements.txt"
+    ) from exc
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_PREPARED = ROOT / "data" / "prepared"

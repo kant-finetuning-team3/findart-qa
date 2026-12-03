@@ -1,0 +1,79 @@
+{
+  "data_revision": "a96f39dfa204efbbee692118e7e874203b7f0019",
+  "check": "선정한 원출력 필드와 보존 시 재실행 값을 JSON 값 단위로 대조",
+  "replays": [
+    {
+      "script": "scripts/01-id-frequency.py",
+      "matched_fields": [
+        "raw_sha",
+        "qa",
+        "source",
+        "canonical",
+        "source_to_parent_counts",
+        "countfreq_sources",
+        "top_source",
+        "multi_type",
+        "multi_company",
+        "digits",
+        "suffixes",
+        "prefix",
+        "prefix_gaps",
+        "mixed_comp_prefix",
+        "mixed_type_prefix",
+        "hmm",
+        "dev",
+        "test_id_meta_only",
+        "splitoverlap",
+        "excluded_qa"
+      ]
+    },
+    {
+      "script": "scripts/02-source-catalog.py",
+      "matched_fields": [
+        "companies",
+        "types_rare",
+        "pairs_count",
+        "dsum",
+        "has_nonraw_whitespace",
+        "possible_collisions"
+      ]
+    },
+    {
+      "script": "scripts/03-table-and-text.py",
+      "matched_fields": [
+        "features",
+        "runs",
+        "length_chars",
+        "pipe_run_lengths",
+        "docs_by_distinct_written_years",
+        "counts_terms"
+      ]
+    },
+    {
+      "script": "scripts/04-source-collisions.py",
+      "matched_fields": [
+        "collision_audit",
+        "prefix_example",
+        "small_docs"
+      ]
+    },
+    {
+      "script": "scripts/05-question-filters.py",
+      "matched_fields": [
+        "matches",
+        "features",
+        "rules",
+        "median_candidates",
+        "source_mentions"
+      ]
+    }
+  ],
+  "workbook_crosscheck": [
+    "ID 빈도 1291 rows match the independently grouped source",
+    "출처 대응 1433 rows match the independently grouped source",
+    "회사 10 rows match the independently grouped source",
+    "공시 유형 89 rows match the independently grouped source",
+    "회사별 유형 201 rows match the independently grouped source",
+    "Native filters, ID types, crosswalk hashes, source hyperlinks, and frozen panes verified."
+  ]
+}

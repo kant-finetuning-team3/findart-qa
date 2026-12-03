@@ -1,0 +1,16 @@
+[
+  {"action":"search","company":"HMM","assumption":"HNN","source":2001,"facts":["1[.]84\\s*%","터미널","임대"]},
+  {"action":"redisplay","company":"HMM","assumption":"HNN","source":2001,"facts":["1[.]84\\s*%","\\|"]},
+  {"action":"confirm","company":"HMM","confirmed":true},
+  {"action":"search","company":"HMM","confirmed":true,"source":2001,"facts":["2[.]3(?:0)?\\s*%"]},
+  {"action":"search","company":"기아","confirmed":true,"source":184001,"exclude_source":2001},
+  {"action":"search","company":"HMM","confirmed":true,"source":2001,"facts":["1[.]84\\s*%"]},
+  {"action":"search","company":"HMM","assumption":"HNN","source":2001,"facts":["2[.]3(?:0)?\\s*%"]},
+  {"action":"search","company":null,"source":325001,"exclude_company":"HMM"},
+  {"action":"search","company":"LG전자","confirmed":true,"source":72005,"facts":["20,?446\\s*억"]},
+  {"action":"search","company":"삼성전자","assumption":"삼성젼자"},
+  {"action":"clarify","company":null},
+  {"action":"clarify","company":null},
+  {"action":"clarify","company":null},
+  {"action":"clarify","company":null}
+]

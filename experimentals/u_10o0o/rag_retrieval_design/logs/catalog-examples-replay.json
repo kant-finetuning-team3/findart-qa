@@ -1,0 +1,46 @@
+{
+  "code_pattern": "(?:회사코드|종목코드|기업코드|법인코드)[*\\s:：|]*(\\d{6})(?!\\d)",
+  "code_passages": 16,
+  "passages_per_code": {
+    "000660": 3,
+    "005380": 3,
+    "005930": 3,
+    "017670": 3,
+    "066570": 4
+  },
+  "dev_questions_with_literal_code": 0,
+  "lg_example": {
+    "document_id": "9af86528e801631fa861b1ac70802a29b12fd1628bd322f06e8e83e5fd4d5f89",
+    "source_references": [
+      {
+        "source_doc_id": 72005,
+        "company": "LG전자",
+        "doc_type": "사업보고서"
+      }
+    ],
+    "evidence_lines_1based": {
+      "section": 1,
+      "unit": 5,
+      "periods": 7,
+      "separator": 8,
+      "amount_or_ratio": 9,
+      "H&A": 10,
+      "operating_profit": 13
+    },
+    "H&A_23rd_term_operating_profit_억원": 20446
+  },
+  "doc_type_as_topic_examples": [
+    {
+      "question_id": 927,
+      "source_doc_id": 26003,
+      "company": "LG전자",
+      "doc_type": "기업지배구조보고서공시"
+    },
+    {
+      "question_id": 928,
+      "source_doc_id": 26003,
+      "company": "LG전자",
+      "doc_type": "기업지배구조보고서공시"
+    }
+  ]
+}

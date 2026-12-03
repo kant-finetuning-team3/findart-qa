@@ -1,0 +1,22 @@
+{
+  "document_fields": [
+    "document_id",
+    "text",
+    "source_references"
+  ],
+  "passages": 905,
+  "companies": 10,
+  "doc_types": 89,
+  "multi_reference_passages": 306,
+  "multi_company_passages": 0,
+  "multi_doc_type_passages": 18,
+  "hmm_distinct_parents": 10,
+  "hmm_passages_with_literal_HMM": 3,
+  "hmm_financial_statement_type": "사업보고서",
+  "hmm_examined_source_doc_ids": [
+    2001,
+    5001,
+    6002
+  ],
+  "example_document_id": "35afaddce89e719be26e9fe24d31529ddb2fa8fce82a030d30736432455b7d76"
+}

@@ -1,0 +1,12 @@
+{
+  "experiment": "issuer-structure-v5",
+  "arms": ["history-only", "catalog-first-turn"],
+  "planner": {"model": "gpt-6-luna", "reasoning_effort": "medium", "max_output_tokens": 900},
+  "answer": {"model": "qwen3:14b", "temperature": 0, "seed": 17, "num_ctx": 8192, "num_predict": 360},
+  "retrieval": {"top_k": 5, "context_documents": 2, "chars_per_document": 1600, "block_lines": 8, "stride": 4},
+  "hybrid": {"model": "nlpai-lab/KURE-v3", "revision": "73d5e710bc0b1f324a60746922cbad6d38f480d4",
+             "dimensions": 2048, "max_tokens": 512, "batch_size": 8, "branch_depth": 50,
+             "rrf_constant": 60, "bm25_weight": 0.5, "dense_weight": 0.5,
+             "max_searches": 2, "max_planner_calls": 4},
+  "resolution": {"min_similarity": 0.65, "min_margin": 0.15, "adjacent_key_cost": 0.45}
+}

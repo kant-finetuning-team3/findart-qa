@@ -1,0 +1,16 @@
+[
+  {"thread":"first","question":"HNN의 당기 기타 사업부문 매출 비중은 얼마이며 어떤 사업을 포함해?"},
+  {"thread":"first","question":"방금 답을 표로 다시 보여줘."},
+  {"thread":"first","question":"응, HMM 맞아."},
+  {"thread":"first","question":"그럼 전기 기타 매출 비중도 계산해 줘."},
+  {"thread":"first","question":"아니, 기아였어. 2024년 생산실적을 알려줘."},
+  {"thread":"prior","question":"HMM의 당기 기타 사업부문 매출 비중은 얼마야?"},
+  {"thread":"prior","question":"그럼 HNN의 전기 기타 매출 비중은 얼마야?"},
+  {"thread":"prior","question":"HMMA/HMGMA의 2024년 생산능력은 얼마야?"},
+  {"thread":"code","question":"종목코드 066570의 H&A 부문 제23기 영업이익은 얼마야?"},
+  {"thread":"korean","question":"삼성젼자의 2024년 매출 규모를 알려줘."},
+  {"thread":"ambiguous","question":"SK의 2024년 매출액은 얼마야?"},
+  {"thread":"unknown","question":"HXX의 당기 기타 매출 비중은 얼마야?"},
+  {"thread":"strict","question":"HNN이 낸 공시에서만 당기 기타 매출 비중을 찾아줘."},
+  {"thread":"fresh","question":"그럼 전기는 얼마야?"}
+]

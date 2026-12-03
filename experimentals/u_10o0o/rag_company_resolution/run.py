@@ -113,6 +113,7 @@ def turn(question, state, arm, index, models, cfg):
             notes = matching_notes(question, literal + " " + query, contexts)
     elif p["action"] == "redisplay":
         contexts, ids, query = state["contexts"], state["ids"], state["query"]
+        notes = state.get("notes", [])
 
     payload = {"question": question, "interpretation": p, "search_query": query,
                "evidence": [{"number": i, "sources": c["source_references"], "text": c["text"]}
@@ -139,7 +140,7 @@ def turn(question, state, arm, index, models, cfg):
     if inferred and not (p["raw"] in answer and p["company"] in answer and re.search(r"가정|추정|해석|뜻하|의미|전제|보고|이해|오[타기]", answer)):
         answer = f"입력 표기 ‘{p['raw']}’의 추정 회사명은 ‘{p['company']}’입니다.\n" + answer
     if p["action"] in {"search", "redisplay"}:
-        state.update(plan=p, contexts=contexts, ids=ids, query=query, answer=answer, awaiting_topic=False)
+        state.update(plan=p, contexts=contexts, ids=ids, query=query, answer=answer, notes=notes, awaiting_topic=False)
     elif p.get("needs") == "topic":
         state.update(plan={k: v for k, v in p.items() if k != "needs"}, contexts=[], ids=[], query="", awaiting_topic=True)
     elif p["action"] == "confirm":

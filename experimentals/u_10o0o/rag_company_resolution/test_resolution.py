@@ -138,6 +138,17 @@ class ResolutionTests(unittest.TestCase):
         self.assertEqual(row["answer"], "전기 40% [1]")
         self.assertEqual(row["revision_of"], "전기 12% [1]")
 
+    def test_redisplay_retains_verified_notes_even_if_the_model_shortens_them(self):
+        class Spy:
+            def answer(self, payload):
+                return "| 금액 | 4 | [1]", {"finish_reason": "stop", "generated_tokens": 6, "max_new_tokens": 360}
+        note = {"citation": 1, "text": "(*) 기타에는 임대와 창고가 포함된다."}
+        state = {"plan": resolve("HNN의 매출은?"), "contexts": [{**DOCS[0], "text": note["text"]}],
+                 "ids": ["HMM"], "query": "기타 매출", "answer": note["text"], "notes": [note]}
+        row = turn("방금 답을 표로 다시 보여줘.", state, "catalog-first-turn", Index(DOCS, CFG["retrieval"]), Spy(), CFG)
+        self.assertIn(note["text"], row["answer"])
+        self.assertEqual(row["cited_notes"], [note])
+
     def test_grading_requires_citation_to_right_input(self):
         row = {"interpretation": resolve("HMM 실적"), "answer": "매출 [2]",
                "contexts": [{"source_references": DOCS[0]["source_references"]}]}

@@ -19,6 +19,8 @@
 
 *(약어: `BM25` = Best Matching 25, 어휘 기반 검색 점수 알고리즘 / `RRF` = Reciprocal Rank Fusion, 역순위 융합 / `AUROC` = Area Under the Receiver Operating Characteristic curve, 수신자 조작 특성 곡선 아래 면적)*
 
+- **공통 채점기(`PR #6`) 호환 단일 실행**: `python3 experimentals/kokoball-eval/run_fw_eval.py --split test --out data/evaluation/kokoball-fw/predictions.jsonl` (`--env .env` 또는 `HF_ENDPOINT_URL`/`HF_TOKEN` 사용, `--ids`·`--dry-run`·`--resume` 지원)
+
 ---
 
 ## 2. 핵심 실험 결과 요약

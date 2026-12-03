@@ -20,6 +20,7 @@
 
 - **이 레포에 없는 것**: 모델 호출과 판정에 쓴 개인 도구(`run_dev.py`, 판정 화면·집계 `judge_*.py`), 문항 ID 목록(`docs/개발문항-*-목록.json`), 모델 호출 결과와 판정 전문. 팀 규칙(원본 데이터·실행 결과 전문은 접근 제한 위치)에 따라 올리지 않았습니다.
 - **이 레포로 재현되는 것**: 검색·문맥 조립 실험(`retrieval-*`, `context-assembly`, `tuning`)은 `data/prepared`를 읽는 이 폴더의 스크립트로 다시 계산하도록 만들었습니다. PR 전에 클린 클론에서 다시 돌려 숫자가 같은지 확인해야 하는 항목입니다(아직 확인하지 않았습니다). 모델 호출이 필요한 실험(`rag-next`, `prompt-check`, `token-budget`, `context-model-check`)은 입력 프롬프트를 만드는 `build_prompts*.py`까지가 이 레포에 있고, 호출·판정은 리뷰어와 함께 같은 조건(`config.yaml`)으로 다시 해 보는 방식입니다. 개인 도구가 필요하면 말씀해 주세요.
+- **팀 공통 채점기(`PR #6`) 호환 실행 스크립트**: [`run_fw_eval.py`](run_fw_eval.py)는 제안 기준선(`FW + P0 + greedy + 1,792/256`)으로 추론해 `scripts/evaluate.py prepare --mode rag` 표준 JSONL(`contexts`, `context_sha256`, `retrieved_document_ids`, `finish_reason`, `generated_tokens`, `max_new_tokens`)을 바로 생성하는 자립형 스크립트입니다(`--split test|dev|calibration`, `--ids`, `--dry-run`, `--resume` 지원).
 - 보고서에 나온 `base-run/...` 경로는 작성자 로컬 작업 폴더입니다.
 - 질문·정답 지문·모델 답변 원문은 올리지 않았고, 문항은 ID로만 언급합니다.
 - 판정 기준: 초기 실험은 우리 기준(v1, v1.1, v1.2), 12/02 이후 `prompt-check`·`token-budget`·`threshold-rewrite`와 `rag-next`의 개발 3세트·T02 확인은 팀장 기준 `findart_base_v1`입니다. 기준이 다른 점수끼리는 비교하지 않습니다.

@@ -109,6 +109,8 @@ def default_ids(split):
 def select_key(catalog, prepared, split, ids=None):
     """Freeze only the selected criteria and use a stable order for equivalent ID lists."""
     members = default_ids(split)
+    if split == "test" and ids is None:
+        ids = load(CONFIG / "sets/test-200.json")
     selected = members if ids is None else checked_ids(ids)
     require(set(selected) <= set(members), f"IDs outside the {split} set")
     indexed = unique(catalog["items"], "question_id")

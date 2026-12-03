@@ -127,7 +127,7 @@ def main(argv=None):
     add_api(key, False)
     select = cmds.add_parser("select-key", help="Freeze a split or a subset from the common answer key")
     select.add_argument("--split", required=True, choices=list(ID_FILES))
-    select.add_argument("--ids", type=Path, help="JSON array within the selected set (default: the full ID list)")
+    select.add_argument("--ids", type=Path, help="JSON array within the selected pool (defaults: fixed 200 for test, full list for dev/calibration)")
     check = cmds.add_parser("check-key", help="Validate the common catalog and ID lists, or one frozen key")
     check.add_argument("--key", type=Path, default=CATALOG)
     check.add_argument("--require-reviewed", action="store_true", help="Optional audit of reviewer signatures")

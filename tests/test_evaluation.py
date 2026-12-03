@@ -99,17 +99,19 @@ class EvaluationTest(unittest.TestCase):
         source = "Test 전용 지문\n금액 1,000원"
         other_doc = text_hash(source)
         other = {**self.item, "document_id": other_doc, "question_id": 3}
+        fourth = {**other, "question_id": 4}
         self.write_rows("rag_documents.jsonl", [{"document_id": self.doc, "text": self.source},
                                                 {"document_id": other_doc, "text": source}])
         self.write_rows("qa_train_dev_candidates.jsonl", self.qa[:2])
-        self.write_rows("qa_test_candidates.jsonl", [{"question_id": 3, "question": "Test 금액?",
-                                                     "expected_document_ids": [other_doc]}])
-        catalog = {"version": "fixture", "items": [self.item, {**self.item, "question_id": 2}, other]}
+        self.write_rows("qa_test_candidates.jsonl", [
+            {"question_id": i, "question": "Test 금액?", "expected_document_ids": [other_doc]} for i in (3, 4)
+        ])
+        catalog = {"version": "fixture", "items": [self.item, {**self.item, "question_id": 2}, other, fourth]}
         catalog_path = self.root / "common.json"
         save_new(catalog_path, catalog)
         sets = self.root / "sets"
         sets.mkdir()
-        for name, ids in (("train-dev", [1, 2]), ("test", [3]), ("calibration", [1])):
+        for name, ids in (("train-dev", [1, 2]), ("test", [3, 4]), ("test-200", [3]), ("calibration", [1])):
             save_new(sets / f"{name}.json", ids)
         with patch("src.evaluation.CONFIG", self.root), patch("scripts.evaluate.CATALOG", catalog_path):
             main(["check-key", "--prepared", str(self.root)])
@@ -122,6 +124,10 @@ class EvaluationTest(unittest.TestCase):
                 keys[split] = load(target)
             self.assertEqual([i["question_id"] for i in keys["dev"]["items"]], [1, 2])
             self.assertEqual(keys["test"]["items"], [other])
+            full_test = self.root / "full-test.json"
+            main(["select-key", "--split", "test", "--prepared", str(self.root),
+                  "--ids", str(sets / "test.json"), "--out", str(full_test)])
+            self.assertEqual(load(full_test)["items"], [other, fourth])
             self.assertEqual(keys["dev"]["items"][0], keys["calibration"]["items"][0])
             ids = self.root / "ids.json"
             for bad in ([3], [], [1, 1], [True], [999]):

@@ -6,7 +6,7 @@
 
 ## 먼저 정할 것
 
-1. 사용할 Test ID와 비교할 후보를 답변 확인 전에 고정한다. 수업 후보 1,299개 전체 또는 팀이 고른 부분집합을 사용한다.
+1. 팀 최종 비교는 [공통 Test 200문항](../configs/evaluation/v1/sets/test-200.json)에서 진행한다. 개인 Dev에서 후보를 확정한 뒤 답변을 생성한다. `init`은 [전수 채점에서 추출한 같은 ID의 판정](../reports/test-results.md)을 사용한다.
 2. [공통 채점표](../configs/evaluation/v1/answer-key.json)에서 해당 ID의 필수 사실, 출처 행, 허용 단위와 반올림을 사용한다. 원본의 여러 `reference_answers`는 모델이 작성한 참고 답이다.
 3. Judge 모델·실제 배포 리비전·프롬프트·정책을 고정한다. [보정용 57문항](../configs/evaluation/v1/sets/calibration.json)은 공통 채점표의 ID를 가리킨다. 사람은 자동 보류·근거 판정 불일치·오류 제보가 생긴 문항을 사후에 검토한다.
 4. SFT의 효과를 주장할 비교는 같은 프롬프트·실제 입력·생성 설정에서 어댑터만 바꾼다. 팀원별로 검색·프롬프트까지 최적화한 후보는 전체 파이프라인 성능으로 비교한다. 개인 Dev 점수는 해당 실험 안에서 해석한다.
@@ -31,10 +31,10 @@ Python 3.10 이상과 표준 라이브러리를 사용한다. 먼저 `python3 sc
 E=data/evaluation/test-run-01
 mkdir -p "$E"
 python3 scripts/evaluate.py check-key
-python3 scripts/evaluate.py select-key --split test --out "$E/test-key.v1.json"
+python3 scripts/evaluate.py select-key --split test --out "$E/test-200-key.v1.json"
 ```
 
-팀이 일부 문항을 확정했다면 `select-key`에 `--ids "$E/test-ids.json"`을 더한다. 보정 실행은 `--split calibration`으로 같은 원본에서 키를 추출한다. 두 경우 모두 선택한 문항만 패킷에 들어간다.
+`prepare`는 1,299개 응답이 담긴 init JSONL을 그대로 받아 위 키의 200개 ID만 채점 패킷에 넣는다. 후보에도 같은 키를 사용한다. 수업 후보 1,299개 전체의 키가 필요한 별도 분석은 `select-key --split test --ids configs/evaluation/v1/sets/test.json`을 사용한다. 보정 실행은 `--split calibration`으로 같은 원본의 보정 문항을 추출한다.
 
 기준의 오류가 확인되면 공통 채점표의 해당 `question_id`를 수정한다. `facts`는 필수 사실, `evidence_lines`는 공시 원문의 1부터 시작하는 근거 행, `notes`는 허용 표현과 예외다. `kind: "limit"`는 원자료의 한계 고지를 뜻한다. 수치형 사실은 다음과 같이 기록한다.
 
@@ -63,7 +63,7 @@ python3 scripts/evaluate.py select-key --split test --out "$E/test-key.v1.json"
 ```bash
 E=data/evaluation/test-run-01
 for run in base sft; do
-    python3 scripts/evaluate.py prepare --mode rag --key "$E/test-key.v1.json" --predictions "$E/$run.jsonl" --out "$E/$run.packet.json"
+    python3 scripts/evaluate.py prepare --mode rag --key "$E/test-200-key.v1.json" --predictions "$E/$run.jsonl" --out "$E/$run.packet.json"
     python3 scripts/evaluate.py judge --packet "$E/$run.packet.json" --endpoint "$JUDGE_URL" --model "$JUDGE_MODEL" --revision "$JUDGE_REVISION" --out "$E/$run.judge.json"
     python3 scripts/evaluate.py score --packet "$E/$run.packet.json" --reviews "$E/$run.judge.json" --out "$E/$run.score.json"
 done

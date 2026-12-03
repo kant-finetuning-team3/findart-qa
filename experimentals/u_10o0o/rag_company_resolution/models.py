@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import time
+from threading import get_ident
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -49,10 +50,13 @@ def post(url, data, key=None):
 
 
 class Models:
-    def __init__(self, config, cache):
+    def __init__(self, config, cache, *, retrieval_only=False):
         self.config = config
         self.cache = Path(cache)
         self.cache.mkdir(parents=True, exist_ok=True)
+        self.revision = None
+        if retrieval_only:
+            return
         model = config["answer"]["model"]
         with urlopen(OLLAMA + "/api/tags", timeout=10) as response:
             self.revision = next((m["digest"] for m in json.load(response)["models"] if m["name"] == model), None)
@@ -60,6 +64,8 @@ class Models:
             raise ValueError(f"Missing local model: ollama pull {model}")
 
     def call(self, name, url, data, key=None):
+        if name == "local" and not self.revision:
+            raise RuntimeError("Local models are disabled for this retrieval-only run")
         signature = compact([name, url, data, self.revision if name == "local" else None])
         ident = hashlib.sha256(signature.encode()).hexdigest()
         path = self.cache / (ident + ".json")
@@ -67,7 +73,7 @@ class Models:
             return json.loads(path.read_text()), {"id": ident, "cached": True}
         result = post(url, data, key)
         # An interrupted write cannot become a cache hit on the next run.
-        tmp = path.with_suffix(".tmp." + str(os.getpid()))
+        tmp = path.with_suffix(f".tmp.{os.getpid()}.{get_ident()}")
         tmp.write_text(compact(result), encoding="utf-8")
         tmp.replace(path)
         return result, {"id": ident, "cached": False}

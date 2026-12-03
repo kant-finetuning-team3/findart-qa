@@ -130,7 +130,7 @@ class Index:
         lines = self.lines[i]
         cap = self.cfg["chars_per_document"]
         if len(self.docs[i]["text"]) <= cap:
-            return self.docs[i]["text"]
+            return self.docs[i]["text"], list(range(1, len(lines)+1))
         nearby = list(range(start, min(len(lines), start + self.cfg["block_lines"])))
         # Include the header, units, and secondary column labels of a matching table.
         table = next((n for n in nearby if lines[n].lstrip().startswith("|")), None)
@@ -151,14 +151,19 @@ class Index:
                 continue
             selected[n] = line[:remaining]
             remaining -= len(selected[n]) + 1
-        ordered = []
+        ordered, complete = [], []
+        offset = 0
         previous = None
         for n in sorted(selected):
             if previous is not None and n != previous + 1:
                 ordered.append("…")
+                offset += 2
             ordered.append(selected[n])
+            if selected[n] == lines[n].strip() and offset + len(selected[n]) <= cap:
+                complete.append(n+1)
+            offset += len(selected[n])+1
             previous = n
-        return "\n".join(ordered)[:cap]
+        return "\n".join(ordered)[:cap], complete
 
     def search(self, query, company=None, doc_type=None):
         eligible = {i for i, d in enumerate(self.docs) if any(
@@ -184,7 +189,8 @@ class Index:
             if len(contexts) < self.cfg["context_documents"]:
                 refs = [r for r in doc["source_references"] if
                         (not company or r["company"] == company) and (not doc_type or r["doc_type"] == doc_type)]
-                contexts.append({"document_id": doc["document_id"], "text": self.excerpt(block.doc, block.start),
+                text, complete = self.excerpt(block.doc, block.start)
+                contexts.append({"document_id": doc["document_id"], "text": text, "full_source_lines": complete,
                                  "source_references": refs, "block_start": block.start+1})
             if len(ids) >= self.cfg["top_k"]:
                 break

@@ -91,7 +91,7 @@ def contains_share(answer, expected):
     return bool(values) and all(abs(Decimal(v.replace(",", ""))-expected) < Decimal("0.005") for v in values)
 
 
-def turn(question, state, arm, index, models, cfg):
+def retrieve(question, state, arm, index, models, cfg):
     p = route(question, state, index.catalog, cfg["resolution"], arm)
     topic = previous_topic(question, p, state)
     types = [t for t in index.catalog.types if t in question]
@@ -115,6 +115,33 @@ def turn(question, state, arm, index, models, cfg):
         contexts, ids, query = state["contexts"], state["ids"], state["query"]
         notes = state.get("notes", [])
 
+    return {"question": question, "status": "ok", "interpretation": p, "previous_topic": topic,
+            "search_query": query, "retrieved_document_ids": ids, "contexts": contexts, "planner": planner,
+            "calculation_from_evidence": calc, "cited_notes": notes}
+
+
+def is_assumed(p):
+    return (p["action"] in {"search", "redisplay"} or p.get("needs") == "topic") and p["origin"] in {"history", "catalog"}
+
+
+def remember(state, result, answer=None):
+    p, contexts, ids = result["interpretation"], result["contexts"], result["retrieved_document_ids"]
+    query, notes = result["search_query"], result["cited_notes"]
+    if p["action"] in {"search", "redisplay"}:
+        state.update(plan=p, contexts=contexts, ids=ids, query=query, answer=answer, notes=notes, awaiting_topic=False)
+    elif p.get("needs") == "topic":
+        state.update(plan={k: v for k, v in p.items() if k != "needs"}, contexts=[], ids=[], query="", awaiting_topic=True)
+    elif p["action"] == "confirm":
+        if state.get("plan", {}).get("company") != p["company"]:
+            state.clear()
+        state["plan"] = p
+    state["pending_confirmation"] = p["company"] if is_assumed(p) else p.get("suggestion")
+
+
+def turn(question, state, arm, index, models, cfg):
+    result = retrieve(question, state, arm, index, models, cfg)
+    p, query, contexts = result["interpretation"], result["search_query"], result["contexts"]
+    calc, notes = result["calculation_from_evidence"], result["cited_notes"]
     payload = {"question": question, "interpretation": p, "search_query": query,
                "evidence": [{"number": i, "sources": c["source_references"], "text": c["text"]}
                             for i, c in enumerate(contexts, 1)], "calculation_from_evidence": calc}
@@ -136,21 +163,11 @@ def turn(question, state, arm, index, models, cfg):
     for note in notes:
         if note["text"] not in answer:
             answer += f"\n공시 각주 [{note['citation']}] {note['text']}"
-    inferred = (p["action"] in {"search", "redisplay"} or p.get("needs") == "topic") and p["origin"] in {"history", "catalog"}
+    inferred = is_assumed(p)
     if inferred and not (p["raw"] in answer and p["company"] in answer and re.search(r"가정|추정|해석|뜻하|의미|전제|보고|이해|오[타기]", answer)):
         answer = f"입력 표기 ‘{p['raw']}’의 추정 회사명은 ‘{p['company']}’입니다.\n" + answer
-    if p["action"] in {"search", "redisplay"}:
-        state.update(plan=p, contexts=contexts, ids=ids, query=query, answer=answer, notes=notes, awaiting_topic=False)
-    elif p.get("needs") == "topic":
-        state.update(plan={k: v for k, v in p.items() if k != "needs"}, contexts=[], ids=[], query="", awaiting_topic=True)
-    elif p["action"] == "confirm":
-        if state.get("plan", {}).get("company") != p["company"]:
-            state.clear()
-        state["plan"] = p
-    state["pending_confirmation"] = p["company"] if inferred else p.get("suggestion")
-    return {"question": question, "status": "ok", "answer": answer, "interpretation": p,
-            "previous_topic": topic, "search_query": query, "retrieved_document_ids": ids, "contexts": contexts,
-            "calculation_from_evidence": calc, "cited_notes": notes, "revision_of": revision, "planner": planner, "local": local,
+    remember(state, result, answer)
+    return {**result, "answer": answer, "revision_of": revision, "local": local,
             **{k: local[k] for k in ("finish_reason", "generated_tokens", "max_new_tokens")}}
 
 

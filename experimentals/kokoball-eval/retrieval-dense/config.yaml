@@ -1,0 +1,13 @@
+# 검색 비교 실험 2 설정 (report.md 참고). 각 실행은 기준 R3와 조건 하나만 다르다.
+common:
+  index: data/prepared/rag_documents.jsonl                  # 지문 905개 전체
+  questions: data/prepared/qa_train_dev_candidates.jsonl    # 12,016개, 질문 문장만 사용. Test 질문은 쓰지 않음
+  baseline: R3                                              # BM25, bigram 토큰화 + 출처 한 줄 (../retrieval-bm25)
+  primary_metric: recall@1
+  adopt_rule: "후보 recall@1 >= 기준 + 2%p"
+  embedding: {model: intfloat/multilingual-e5-small, revision: 614241f, device: cpu}
+  reranker: {model: BAAI/bge-reranker-v2-m3, revision: 953dc6f, device: cpu}
+runs:
+  V1: {retriever: dense_e5_cosine}                          # 가설: 의미 기반 검색이 키워드 검색보다 정답 지문을 더 잘 찾는다
+  H1: {retriever: bm25_top20 + dense_top20, fusion: rrf, rrf_k: 60}
+  RR1: {retriever: bm25_top10_rerank, question_sample: 2000, sample_seed: 42}   # 같은 표본의 R3와만 비교

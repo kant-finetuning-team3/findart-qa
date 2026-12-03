@@ -1,0 +1,14 @@
+# 설정 탐색 설정 (report.md 참고). 탐색용에서만 고르고 검증용에서 한 번 비교한다.
+split:
+  unit: passage                                     # 같은 지문의 질문이 양쪽에 걸치지 않음
+  passages_with_questions: 767
+  seed: 42
+  halves: [search, validation]
+  test_questions: not_used
+steps:
+  T1_tokenization: [ws, bigram, trigram, bi_tri, ws_bi, strip_ws, strip_bi]   # 고정: 출처 한 줄, k1=1.5, b=0.75
+  T2_bm25: {k1: [0.9, 1.2, 1.5, 2.0], b: [0.5, 0.75, 0.9]}                    # 고정: T1에서 고른 토큰화
+  T3_chunk: {size_tokens: [200, 400, 600, 800, 1200], overlap_tokens: [0, 50, 100], search_question_sample: 3000, sample_seed: 42}
+metric: {T1: recall@1, T2: recall@1, T3: 근거 수치가 모두 입력에 남은 비율}
+baseline: {retrieval: bm25_bigram_source_line, assembly: top1_passage_C0}
+adopt_rule: 검증용에서도 이긴 경우에만 채택

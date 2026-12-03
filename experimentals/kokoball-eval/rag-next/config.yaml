@@ -1,0 +1,13 @@
+# RAG 추가 설정과 D0 베이스라인 설정 (report.md 참고). 단계마다 앞 단계 설정에서 조건 하나만 바꾼다.
+common:
+  model: Qwen3-14B (tutor Endpoint qwen3-14b-base)
+  system_prompt: tutor_app_py                       # P0
+  generation: {temperature: 0, top_p: 1, max_tokens: 256, thinking: false, seed: 42}
+  input_limit_tokens: 1792
+  questions: [docs/개발문항-40-목록.json, docs/개발문항-2세트-목록.json]   # 레포 밖 ID 목록, 80문항
+  judge: 우리 기준 v1+v1.1+v1.2, 블라인드 AI 판정 후 사람 확인
+stages:
+  D0: {retriever: langchain_BM25Retriever_default, tokenizer: whitespace, k1: 1.5, b: 0.75, index_text: passage_only, assembly: top1_head_cut}
+  B:  {retriever: bm25, tokenizer: strip_bi, k1: 1.2, b: 0.9, index_text: source_line_plus_passage, assembly: top1_head_cut}   # D0 → B: 검색 설정
+  F:  {base: B, company_filter: true}               # B → F: 질문에 회사명이 있으면 그 회사 문서 안에서 검색
+  FW: {base: F, assembly: relevant_window_cut}      # F → FW: 길면 질문과 관련 있는 연속 줄을 고르고 표 머리·제목을 붙임 (최종 설정)

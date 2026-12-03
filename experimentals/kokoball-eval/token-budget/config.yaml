@@ -1,0 +1,14 @@
+# 토큰 예산 재배분 실험 설정 (report.md 참고). 입력 한도와 출력 한도의 합을 2,048로 두고 배분만 바꾼다.
+common:
+  model: Qwen3-14B (tutor Endpoint qwen3-14b-base)        # Endpoint가 입력+출력 2,048토큰을 넘기면 400을 반환함(확인)
+  system_prompt: tutor_app_py                             # P0
+  generation_other: {temperature: 0, top_p: 1, thinking: false, seed: 42}
+  retrieval_assembly: 최종 설정(FW) 그대로, 입력 한도만 다름
+  questions: [docs/개발문항-40-목록.json, docs/개발문항-2세트-목록.json]   # 80문항
+  judge: 팀장 기준 findart_base_v1 (정답 지문 기준이 주 결과)
+  adopt_rule: 완전 충족이 max(FW, P0r)+3 이상, 개선이 잘림 해소에서 나옴, 악화 <= 개선/2 (동률이면 L384)
+runs:
+  FW:   {input_limit_tokens: 1792, max_tokens: 256}       # 기준
+  L384: {input_limit_tokens: 1664, max_tokens: 384}
+  L512: {input_limit_tokens: 1536, max_tokens: 512}
+result: 전부 미채택(FW 유지)

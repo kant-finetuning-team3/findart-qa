@@ -6,6 +6,8 @@
 | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | 2026-12-03 | `init` | 지정 지문 (Oracle) | **팀 공통 200문항** | 116 | 20 | 36 | 28 | **58.0%** |
 | 2026-12-03 | `init` | 지정 지문 (Oracle) | 수업 Test 후보 전체 1,299문항 | 774 | 147 | 224 | 154 | 59.6% |
+| 2026-12-03 | `baseline-test200` (Riddlerio) | BM25 검색 상위 10개 (RAG) | 팀 공통 200문항 | 83 | 31 | 68 | 18 | 41.5% |
+| 2026-12-03 | `qwen3-14b-best-test200` (Riddlerio) | BM25 검색 상위 10개 (RAG) | 팀 공통 200문항 | 85 | 9 | 79 | 27 | 42.5% |
 
 완전 충족률은 완전 충족 건수를 보류까지 포함한 전체 문항 수로 나눈 값입니다. `init`은 1,299문항 모두 답변 생성과 자동 채점을 마쳤습니다. 원문과 채점 기준의 불일치 등으로 결론을 유보한 문항은 판정 보류에 포함합니다. 공통 200개 등급은 전수 판정에서 같은 `question_id`로 추출했습니다.
 
@@ -44,6 +46,36 @@ python3 scripts/evaluate.py compare \
 3e48e3d773b85732cbd88787d3fa0e77eb0be62fd7705c52c1ba700ade8f7daf  predictions.jsonl
 e3e6b267d3da55d5891e90bb51917f62125398da60578963230edfcea1084ad7  score.all.json
 67207e9f65dd9acb666b66d569f502bf0eff0a8438dfea3c2308aba186570e1d  score.common-200.json
+```
+
+</details>
+
+## Riddlerio RAG 실행 조건
+
+- 두 실행 모두 LangChain BM25Retriever(kiwi 형태소)로 상위 10개 청크를 검색하고, 입력 1,792 토큰 안에서 검색 순위대로 넣었습니다. greedy, 최대 출력 256, Thinking 끔. 4bit(NF4), L4, 배치 8.
+- `baseline-test200`: `Qwen/Qwen3-14B-Base`, 청크 350 토큰, 튜터 SYSTEM 프롬프트 그대로.
+- `qwen3-14b-best-test200`: `unsloth/Qwen3-14B-unsloth-bnb-4bit` 리비전 `46105e245750aad3be7fd1d81c21cb03a0e438ed`, 청크 700 토큰, 프롬프트 v2(모든 항목·단위·기간, 다른 회사 값 금지, 예시 1개)와 끝에 `
+답:`.
+- Judge는 `claude-opus-5-5`(실행 식별자 `subagents-2026-12-03`), 채점표 `findart-answer-key-v1`, `scoring_version=2`입니다. `init`과 Judge가 다르므로 `init`과 직접 비교하지 말고 두 RAG 실행끼리 비교합니다. 같은 기준선을 Codex로 채점하면 38.0%였고 두 Judge의 등급 일치는 86.6%(149/172)입니다.
+- 두 실행 문항별 비교(`compare --scope pipeline`): 둘 다 완전 충족 66, 기준선만 15, 후보만 18, 둘 다 아님 66, 보류 35. 부호 검정 p=0.73으로 차이는 유의하지 않습니다. 출력 잘림은 25.5%에서 5.0%로 줄었습니다.
+- 상세 근거: [실험 보고서](../experimentals/Riddlerio/rag-baseline-14b/report.md) · [eval-riddlerio-rag-test200-v1 Release](https://github.com/kant-finetuning-team3/findart-qa/releases/tag/eval-riddlerio-rag-test200-v1)
+
+| 내려받을 파일 | 내용 |
+| --- | --- |
+| [기준선 답변](https://github.com/kant-finetuning-team3/findart-qa/releases/download/eval-riddlerio-rag-test200-v1/baseline-test200.predictions.jsonl) · [후보 답변](https://github.com/kant-finetuning-team3/findart-qa/releases/download/eval-riddlerio-rag-test200-v1/qwen3-14b-best-test200.predictions.jsonl) | 질문, 답변, 실제로 넣은 검색 지문, 생성 토큰과 종료 사유 |
+| [기준선 채점](https://github.com/kant-finetuning-team3/findart-qa/releases/download/eval-riddlerio-rag-test200-v1/baseline-test200.score.common-200.json) · [후보 채점](https://github.com/kant-finetuning-team3/findart-qa/releases/download/eval-riddlerio-rag-test200-v1/qwen3-14b-best-test200.score.common-200.json) | 문항별 등급, 필수 사실별 판정, 근거 포함 여부 |
+| [기준선 설정](https://github.com/kant-finetuning-team3/findart-qa/releases/download/eval-riddlerio-rag-test200-v1/baseline-test200.run_settings.json) · [후보 설정](https://github.com/kant-finetuning-team3/findart-qa/releases/download/eval-riddlerio-rag-test200-v1/qwen3-14b-best-test200.run_settings.json) | 모델 리비전, 프롬프트, 검색·생성 설정 |
+
+<details>
+<summary>Riddlerio 다운로드 파일의 SHA-256</summary>
+
+```text
+f46e30132abf37da1d6ff3c0bf4784d545872858e787f36e62b69616943db359  baseline-test200.predictions.jsonl
+4ca17630efedfcb559cbe28aa6d6fcf72a3a6dba1857e6d73c691abf948c5f13  baseline-test200.score.common-200.json
+75255d009372417c18d6e7921937c3300a42fe03c2159c07ed33fca184fb7323  baseline-test200.run_settings.json
+82dfdc0696063ea0d6cb9e3f3b79da52b82263d32b176724df402018ff0b733d  qwen3-14b-best-test200.predictions.jsonl
+2ca0f0de5cfb2e9fbccc284bee874402f31a0d61aac6ebf05aa06c461243adbd  qwen3-14b-best-test200.score.common-200.json
+f9f2c28d9168fee5f139b07680b2f26f1469f6f716689123a6b6c20bbcbab042  qwen3-14b-best-test200.run_settings.json
 ```
 
 </details>

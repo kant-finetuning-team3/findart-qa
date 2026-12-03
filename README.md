@@ -10,6 +10,7 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 - [공통 Test 결과표와 `init` 기준선](reports/test-results.md)
 - [공통 채점표로 모델 답변 채점하기](docs/train-dev-grading.md) · [등급 기준과 사후 검토](docs/judge.md)
 - [SFT 공식 베이스라인 설정과 가이드](docs/sft-baseline.md) · [설정 JSON](configs/sft-baseline/v1.json)
+- [SFT 팀 확정 기준 및 실험 가이드](docs/sft-experiment-guide.md)
 
 첫 실험을 시작할 때는 [개인 실험과 공통 반영](docs/team-rules.md#개인-실험과-공통-반영)에서 작업 위치와 PR 절차를 확인하고, [공통 기준선과 실험 비교](docs/evaluation.md#공통-기준선과-실험-비교)에서 비교 조건을 맞춥니다.
 
@@ -24,6 +25,7 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 │   ├── evaluation.md
 │   ├── judge.md
 │   ├── sft-baseline.md
+│   ├── sft-experiment-guide.md
 │   ├── train-dev-grading.md
 │   └── team-rules.md
 ├── experimentals/

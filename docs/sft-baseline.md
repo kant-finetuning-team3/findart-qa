@@ -3,6 +3,7 @@
 > **3초 요약**: 팀 회의 합의에 따라 **`unsloth/Qwen3-14B-unsloth-bnb-4bit` (`46105e24`) + `P0` 프롬프트 + `greedy`(`do_sample=False`)** 조합을 **`SFT`(Supervised Fine-Tuning, 지도 미세 조정) 공식 베이스라인(기준 모델)** 으로 고정합니다. 공통 Test 200문항 `Oracle`(정답 지문 직접 제공) 기준 자체 1차 채점 정답률은 **69.5% (`139/200`)**입니다.
 
 - 기계 판독용 고정 설정(단일 진실 공급원): [`configs/sft-baseline/v1.json`](../configs/sft-baseline/v1.json)
+- 팀 확정 기준 및 실험 가이드 (L4 스모크 실측 · 공통 기록 3요소 · 공통 Test 300): [`docs/sft-experiment-guide.md`](sft-experiment-guide.md)
 - Test 200 상세 해설 · 실행 메타 · Colab 노트북: [`experimentals/kokoball-eval/test200-oracle-baseline/`](../experimentals/kokoball-eval/test200-oracle-baseline/report.md)
 
 ---

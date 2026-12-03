@@ -33,7 +33,7 @@ python3 scripts/evaluate.py select-key --split dev --ids "$E/dev-ids.json" --out
 python3 scripts/evaluate.py check-key --key "$KEY"
 ```
 
-`--ids`를 생략하면 선택한 목록 전체가 대상이다. `--split dev`는 Train/Dev 후보, `--split calibration`은 보정용 57문항, `--split test`는 최종 Test 후보를 사용한다. ID 중복, 빈 목록, 다른 분할에 속한 ID는 오류로 처리한다. 추출한 키의 해시는 선택한 문항을 기준으로 계산하므로 같은 목록을 다른 순서로 전달해도 같다.
+`--ids`를 생략하면 `--split dev`는 Train/Dev 후보, `--split calibration`은 보정용 57문항, `--split test`는 [팀 공통 Test 200문항](../configs/evaluation/v1/sets/test-200.json)을 사용한다. 수업 Test 후보 1,299개 전체는 `--split test --ids configs/evaluation/v1/sets/test.json`으로 지정한다. ID 중복, 빈 목록, 다른 분할에 속한 ID는 오류로 처리한다. 추출한 키의 해시는 선택한 문항을 기준으로 계산하므로 같은 목록을 다른 순서로 전달해도 같다.
 
 이전 채점기로 저장한 답변 JSONL도 사용할 수 있다. 새 기준과 예전 결과를 비교할 때는 기준선과 후보 모두 공통 채점표에서 키를 선택하고 저장한 답변으로 패킷·판정·점수를 다시 만든다.
 

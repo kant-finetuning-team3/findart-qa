@@ -7,6 +7,7 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 - [팀 협업 규약](docs/team-rules.md)
 - [레포 구조와 설계 원칙](docs/architecture.md)
 - [데이터와 평가 규약](docs/evaluation.md)
+- [공통 Test 결과표와 `init` 기준선](reports/test-results.md)
 - [공통 채점표로 모델 답변 채점하기](docs/train-dev-grading.md) · [등급 기준과 사후 검토](docs/judge.md)
 
 첫 실험을 시작할 때는 [개인 실험과 공통 반영](docs/team-rules.md#개인-실험과-공통-반영)에서 작업 위치와 PR 절차를 확인하고, [공통 기준선과 실험 비교](docs/evaluation.md#공통-기준선과-실험-비교)에서 비교 조건을 맞춥니다.
@@ -26,13 +27,16 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 ├── experimentals/
 │   └── .gitkeep
 ├── configs/evaluation/v1/
+├── reports/test-results.md
 ├── scripts/
 │   ├── evaluate.py
 │   └── prepare_findart.py
 ├── src/
 │   ├── evaluation.py
 │   └── evaluation_reports.py
-└── tests/test_evaluation.py
+└── tests/
+    ├── test_evaluation.py
+    └── test_common_test.py
 ```
 
 GitHub에서 클론하면 위 구조를 받습니다. 데이터 준비 과정에서 각자 환경에 `data/`가 생성됩니다.
@@ -57,6 +61,7 @@ python3 scripts/prepare_findart.py
 | `data/prepared/rag_documents.jsonl` | RAG 검색용 고유 지문 905개와 원본 출처 |
 | `data/prepared/qa_train_dev_candidates.jsonl` | 평가와 동일한 지문을 제외한 학습·개발 후보 12,016문항 |
 | `data/prepared/qa_test_candidates.jsonl` | 수업 기준으로 고른 최종 평가 후보 1,299문항 |
+| `data/prepared/qa_test_200.jsonl` | 팀 최종 후보가 답할 [고정된 공통 Test 200문항](configs/evaluation/v1/sets/test-200.json), 질문 ID순 |
 
 [수업 데이터 준비 가이드](https://app.notion.com/p/4-finance-legal-mrc-KoRAG-FinDart-42316981183880f79e70c50c319c3e90?pvs=24)의 평가 ID 목록은 스크립트가 원본에서 재현합니다. 숫자형 `doc_id`를 정렬한 뒤 시드 0으로 섞어 앞 10%를 고르고, 수업 목록과 같은지 해시로 검증합니다. 발견한 동일 지문 70개, 제외한 학습·개발 후보 1,129문항, 제외 후 겹침 0개를 실행 로그에 남깁니다.
 

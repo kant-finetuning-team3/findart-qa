@@ -18,7 +18,14 @@
 
 ## 상세 결과로 후보와 비교하기
 
-팀원이 최종 후보를 확정한 뒤 비공개 저장소의 `eval-init-v1` Release에 네 파일을 첨부할 예정입니다. `run_settings.json`은 생성 설정, `predictions.jsonl`은 1,299개 답변, `score.all.json`은 전수 판정, `score.common-200.json`은 공통 200문항 판정입니다. [저장소 Releases](https://github.com/kant-finetuning-team3/findart-qa/releases)
+기본 모델이 실제로 한 답변과 문항별 채점 결과는 팀 저장소에서 바로 받을 수 있습니다. 답변과 판정을 함께 볼 때는 두 파일의 `question_id`를 맞춥니다. [eval-init-v1 Release](https://github.com/kant-finetuning-team3/findart-qa/releases/tag/eval-init-v1)
+
+| 내려받을 파일 | 내용 |
+| --- | --- |
+| [전체 1,299문항 답변](https://github.com/kant-finetuning-team3/findart-qa/releases/download/eval-init-v1/predictions.jsonl) | 질문과 모델이 생성한 답변 원문. 한 줄에 한 문항이 들어 있습니다. |
+| [전체 1,299문항 채점 결과](https://github.com/kant-finetuning-team3/findart-qa/releases/download/eval-init-v1/score.all.json) | 문항별 최종 등급, 필수 사실별 판정, 채점 사유와 보류 여부 |
+| [공통 200문항 채점 결과](https://github.com/kant-finetuning-team3/findart-qa/releases/download/eval-init-v1/score.common-200.json) | 팀 최종 후보와 비교할 200개 ID의 판정 |
+| [생성 설정](https://github.com/kant-finetuning-team3/findart-qa/releases/download/eval-init-v1/run_settings.json) | 모델 리비전, 프롬프트, 샘플링 설정, 출력 한도와 실행 ID |
 
 Oracle 프롬프트·생성 설정 실험은 같은 200개 ID와 같은 채점 설정으로 후보를 채점합니다. Release의 `score.common-200.json`과 후보 점수를 아래 경로에 두면 개선·회귀·보류 문항을 확인할 수 있습니다. 다른 Judge나 채점표를 쓸 경우에는 저장한 양쪽 답변을 같은 설정으로 다시 채점합니다. [채점 방법](../docs/judge.md)
 
@@ -30,7 +37,7 @@ python3 scripts/evaluate.py compare \
 ```
 
 <details>
-<summary>공유할 네 파일의 SHA-256</summary>
+<summary>다운로드 파일의 SHA-256</summary>
 
 ```text
 490ac32f8d6b2d513f9f19c21b12f66abede6d7e48a00a3ad07828fb0908ae13  run_settings.json

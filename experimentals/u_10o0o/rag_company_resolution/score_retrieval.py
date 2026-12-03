@@ -34,6 +34,8 @@ def dev_case(row, item, qa, docs):
         hit = gold & full
     if row["status"] != "ok":
         stage = "execution_error"
+    elif not rank and delivered:
+        stage = "delivered_from_earlier_search"
     elif not rank:
         stage = "absent_from_top5"
     elif not delivered:
@@ -110,6 +112,39 @@ def dialogue_checks(row, expected, extra, previous):
     return checks
 
 
+def paired_first_search(rows, cases, qa, docs):
+    """Hold the actual Luna query, filters, corpus and evidence budget fixed across rankers."""
+    metrics, by_method = {}, {}
+    queries, search_count, any_hit, finish_status = 0, 0, 0, Counter()
+    for r in rows:
+        planner = r.get("planner") or {}
+        searches = planner.get("searches", [])
+        queries += bool(searches)
+        search_count += len(searches)
+        any_hit += any(cases[r["question_id"]]["document_id"] in s["retrieved_document_ids"] for s in searches)
+        finish_status[planner.get("status", r.get("interpretation", {}).get("action", "error"))] += 1
+    for method in ("bm25", "dense", "rrf"):
+        evaluated = []
+        for row in rows:
+            searches = (row.get("planner") or {}).get("searches", [])
+            evidence = searches[0]["paired"][method] if searches else {"retrieved_document_ids": [], "contexts": []}
+            test = {**row, **evidence}
+            if searches:
+                test["status"] = "ok"  # Ranking already completed, independent of a later finish call.
+            qid = row["question_id"]
+            evaluated.append(dev_case(test, cases[qid], qa[qid], docs))
+        metrics[method] = aggregate(evaluated)
+        by_method[method] = evaluated
+    changes = {}
+    for label, met in (("top5", lambda r: bool(r["rank"])),
+                       ("all_lines", lambda r: r["delivered_lines"] == r["required_lines"])):
+        comparisons = zip(by_method["bm25"], by_method["rrf"])
+        pairs = [(b["question_id"], met(b), met(h)) for b, h in comparisons]
+        changes[label] = {"gains": [q for q, b, h in pairs if h and not b], "losses": [q for q, b, h in pairs if b and not h]}
+    return {"first_query": metrics, "rrf_vs_bm25": changes, "questions_with_search": queries,
+            "executed_searches": search_count, "any_search_hit_at_5": any_hit, "finish_status": dict(finish_status)}
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--out", type=Path, default=RAG_OUT)
@@ -148,7 +183,9 @@ def main():
             "by_issuer": {c: aggregate([r for r in evaluated if r["company"] == c]) for c in sorted({r["company"] for r in evaluated})},
             "per_question": evaluated, "dialogue_passed": sum(t["pass"] for t in turns), "dialogue_turns": turns,
             "retrieval_fingerprints": [digest([r["retrieved_document_ids"], r["contexts"]]) for r in rows]}
-        if arm == "catalog-first-turn":
+        if run.get("backend") == "hybrid":
+            summary["arms"][arm]["tool_comparison"] = paired_first_search(rows, cases, qa, docs)
+        elif arm == "catalog-first-turn":
             replay, attempted = unscoped_diagnostic(rows, run["config"], docs.values())
             diagnostic = [dev_case(r, cases[r["question_id"]], qa[r["question_id"]], docs) for r in replay]
             summary["unscoped_diagnostic"] = {"attempted_ids": attempted, "whole_set": aggregate(diagnostic),

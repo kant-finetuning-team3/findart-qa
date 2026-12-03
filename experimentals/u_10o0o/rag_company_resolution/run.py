@@ -3,17 +3,18 @@ import argparse
 import hashlib
 import json
 import re
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from pathlib import Path
 
 from models import Models, compact
-from retrieval import Index
+from retrieval import Index, ratio_evidence
 from routing import previous_topic, route
 
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-DEFAULT_OUT = ROOT / "data/experiments/issuer-dev-v2"
+DEFAULT_OUT = ROOT / "data/experiments/issuer-hybrid-answers-v4"
+VECTOR_DIR = ROOT / "data/experiments/filing-block-vectors"
 
 
 def read(path):
@@ -24,43 +25,6 @@ def lines(path):
     with Path(path).open(encoding="utf-8") as stream:
         for line in stream:
             yield json.loads(line)
-
-
-def ratio_evidence(q, contexts, original=""):
-    """Derive a period share only from matching numerator/total cells in one table."""
-    if not re.search(r"비중|비율|점유율", q):
-        return []
-    period_pattern = r"(?:전전기|전기|당기)(?=\s|매출|[의에는와도,.?]|$)"
-    periods = set(re.findall(period_pattern, original) or re.findall(period_pattern, q))
-    if len(periods) != 1:
-        return []
-    period = periods.pop()
-    results = []
-    for ref, context in enumerate(contexts, 1):
-        for table in re.findall(r"(?:^[ \t]*\|[^\n]*\|[ \t]*(?:\n|$))+", context["text"], re.M):
-            rows = [[s.strip() for s in line.strip().strip("|").split("|")] for line in table.splitlines()]
-            header = rows[0]
-            cols = [i for i, h in enumerate(header) if re.match(period + r"\s*매출액", h) and "비중" not in h]
-            if len(cols) != 1:
-                continue
-            k = cols[0]
-            total = next((r for r in rows[1:] if len(r) > k and r[0].replace(" ", "") in {"합계", "총계"}), None)
-            if not total:
-                continue
-            for row in rows[1:]:
-                label = re.sub(r"\([^)]*\)|[* ]", "", row[0])
-                if not label or len(row) <= k or label not in q or row == total:
-                    continue
-                try:
-                    a, b = (Decimal(s.replace(",", "")) for s in (row[k], total[k]))
-                    if a < 0 or b <= 0:
-                        continue
-                except InvalidOperation:
-                    continue
-                percent = f"{a/b*100:.2f}"
-                results.append({"citation": ref, "row": label, "column": header[k], "percent": percent,
-                                "formula": f"{a:,} / {b:,} × 100 = {percent}%"})
-    return results
 
 
 def matching_notes(question, query, contexts):
@@ -98,24 +62,37 @@ def retrieve(question, state, arm, index, models, cfg):
     doc_type = max(types, key=len) if types else None
     source_type = doc_type if doc_type and re.search(re.escape(doc_type) + r"['’”]?(?:에서만|만)", question) else None
     query, ids, contexts, planner, calc, notes = "", [], [], None, [], []
+    bare = bool(p.get("raw") and not state.get("query") and question.strip(" !?.").casefold() == p["raw"].casefold())
     if p["action"] == "search":
-        decision, planner = models.planner(question, p, topic, doc_type)
-        if decision["decision"] != "accept" or decision["company"] != (p["company"] or "") or not decision["query"].strip():
-            p = {**p, "action": "clarify", "company": None, "user_confirmed": False,
-                 "reason": "질의 계획과 카탈로그만으로 회사를 확정하기 어렵습니다."}
-        elif p.get("raw") and not state.get("query") and question.strip(" !?.").casefold() == p["raw"].casefold():
-            p = {**p, "action": "clarify", "needs": "topic"}
+        if hasattr(index, "search_evidence") and not bare:
+            from luna_tools import search_with_luna
+            pending_topic = state.get("awaiting_topic") and p.get("followup") and p["company"] == state.get("plan", {}).get("company")
+            query, ids, contexts, planner = search_with_luna(
+                question, p, topic, doc_type, source_type, index, models, pending_topic=pending_topic)
+            if planner["status"] == "needs_clarification":
+                p = {**p, "action": "clarify", "company": None, "user_confirmed": False,
+                     "reason": "검색 계획에서 사용자 확인이 필요하다고 판단했습니다."}
         else:
-            query = decision["query"].strip()
+            decision, planner = models.planner(question, p, topic, doc_type)
+            if decision["decision"] != "accept" or decision["company"] != (p["company"] or "") or not decision["query"].strip():
+                p = {**p, "action": "clarify", "company": None, "user_confirmed": False,
+                     "reason": "질의 계획과 카탈로그만으로 회사를 확정하기 어렵습니다."}
+            elif bare:
+                p = {**p, "action": "clarify", "needs": "topic"}
+            else:
+                query = decision["query"].strip()
+                literal = question.replace(p["raw"], p["company"]) if p.get("raw") and p["company"] else question
+                ids, contexts = index.search(literal + " " + query, p["company"], source_type)
+        if contexts:
             literal = question.replace(p["raw"], p["company"]) if p.get("raw") and p["company"] else question
-            ids, contexts = index.search(literal + " " + query, p["company"], source_type)
             calc = ratio_evidence(literal + " " + query, contexts, literal)
             notes = matching_notes(question, literal + " " + query, contexts)
     elif p["action"] == "redisplay":
         contexts, ids, query = state["contexts"], state["ids"], state["query"]
         notes = state.get("notes", [])
 
-    return {"question": question, "status": "ok", "interpretation": p, "previous_topic": topic,
+    status = "error" if planner and planner.get("status") == "tool_limit" else "ok"
+    return {"question": question, "status": status, "interpretation": p, "previous_topic": topic,
             "search_query": query, "retrieved_document_ids": ids, "contexts": contexts, "planner": planner,
             "calculation_from_evidence": calc, "cited_notes": notes}
 
@@ -125,6 +102,8 @@ def is_assumed(p):
 
 
 def remember(state, result, answer=None):
+    if result["status"] != "ok":
+        return
     p, contexts, ids = result["interpretation"], result["contexts"], result["retrieved_document_ids"]
     query, notes = result["search_query"], result["cited_notes"]
     if p["action"] in {"search", "redisplay"}:
@@ -140,11 +119,16 @@ def remember(state, result, answer=None):
 
 def turn(question, state, arm, index, models, cfg):
     result = retrieve(question, state, arm, index, models, cfg)
+    if result["status"] != "ok":
+        return {**result, "answer": "", "local": None, "revision_of": None,
+                "finish_reason": None, "generated_tokens": 0, "max_new_tokens": cfg["answer"]["num_predict"]}
     p, query, contexts = result["interpretation"], result["search_query"], result["contexts"]
     calc, notes = result["calculation_from_evidence"], result["cited_notes"]
     payload = {"question": question, "interpretation": p, "search_query": query,
                "evidence": [{"number": i, "sources": c["source_references"], "text": c["text"]}
                             for i, c in enumerate(contexts, 1)], "calculation_from_evidence": calc}
+    if result["planner"] and "status" in result["planner"]:
+        payload["retrieval_status"] = result["planner"]["status"]
     if p["action"] == "redisplay":
         payload["previous_answer"] = state["answer"]
     answer, local = models.answer(payload)
@@ -173,9 +157,10 @@ def turn(question, state, arm, index, models, cfg):
 
 def run_track(path, questions, arm, index, models, cfg, corpus_hash):
     # Replaying identical requests from the content-addressed cache rebuilds thread state on restart.
-    files = ("models.py", "retrieval.py", "routing.py", "run.py", "config.yaml")
+    files = ("models.py", "retrieval.py", "routing.py", "run.py", "config.yaml", "hybrid.py", "dense.py", "luna_tools.py")
     versions = [hashlib.sha256((HERE/f).read_bytes()).hexdigest() for f in files]
-    signature = hashlib.sha256(compact([arm, questions, models.revision, corpus_hash, versions]).encode()).hexdigest()
+    backend = index.dense.manifest if hasattr(index, "dense") else "legacy-bm25"
+    signature = hashlib.sha256(compact([arm, questions, models.revision, corpus_hash, backend, versions]).encode()).hexdigest()
     marker = path.with_suffix(".signature")
     if marker.exists() and marker.read_text().strip() != signature:
         raise ValueError(f"Inputs or code changed for {path.name}. Choose a fresh --out.")
@@ -193,9 +178,24 @@ def run_track(path, questions, arm, index, models, cfg, corpus_hash):
     tmp.replace(path)
 
 
+def add_search_args(cli):
+    cli.add_argument("--backend", choices=("hybrid", "legacy-bm25"), default="hybrid")
+    cli.add_argument("--vector-dir", type=Path, default=VECTOR_DIR)
+    cli.add_argument("--device", choices=("cpu", "cuda"))
+
+
+def build_index(docs, cfg, args, *, compare_ranks=False):
+    if args.backend == "legacy-bm25":
+        return Index(docs, cfg["retrieval"], args.out/"catalog.sqlite3")
+    from hybrid import HybridIndex
+    return HybridIndex(docs, cfg, args.out/"catalog.sqlite3", args.vector_dir, device=args.device,
+                       compare_ranks=compare_ranks)
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    add_search_args(cli)
     cli.add_argument("--dialogues", type=Path, default=HERE/"dialogues.json")
     cli.add_argument("--track", choices=("dev", "dialogues", "both"), default="both")
     cli.add_argument("--arm", choices=("history-only", "catalog-first-turn"))
@@ -203,10 +203,10 @@ def main():
     cfg = read(HERE / "config.yaml")  # JSON-compatible YAML, standard library only.
     corpus = ROOT/"data/prepared/rag_documents.jsonl"
     args.out.mkdir(parents=True, exist_ok=True)
-    index = Index(list(lines(corpus)), cfg["retrieval"], args.out/"catalog.sqlite3")
+    index = build_index(list(lines(corpus)), cfg, args)
     models = Models(cfg, args.out/"model-cache")
     print(f"{len(index.docs)} documents, {len(index.blocks)} blocks, {len(index.catalog.companies)} issuers", flush=True)
-    meta = {"config": cfg, "model_digest": models.revision, "corpus_hash": hashlib.sha256(corpus.read_bytes()).hexdigest(),
+    meta = {"config": cfg, "backend": args.backend, "model_digest": models.revision, "corpus_hash": hashlib.sha256(corpus.read_bytes()).hexdigest(),
             "companies": index.catalog.companies, "codes": {k: sorted(v) for k, v in index.catalog.codes.items()},
             "types": index.catalog.types}
     (args.out/"catalog.json").write_text(compact(meta), encoding="utf-8")

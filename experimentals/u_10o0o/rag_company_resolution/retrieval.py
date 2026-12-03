@@ -5,6 +5,7 @@ import sqlite3
 from collections import Counter, defaultdict
 from contextlib import closing
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from tempfile import TemporaryDirectory
 from pathlib import Path
 
@@ -16,6 +17,43 @@ PARTICLE = re.compile(r"(?:에서의|에서는|에서|으로|으로는|에는|�
 KEY_ROWS = ("qwertyuiop", "asdfghjkl", "zxcvbnm")
 KEYS = {letter: (2*i + shift, row) for row, (letters, shift) in enumerate(zip(KEY_ROWS, (0, 1, 2)))
         for i, letter in enumerate(letters)}
+
+
+def ratio_evidence(q, contexts, original=""):
+    """Derive a period share only from matching numerator/total cells in one table."""
+    if not re.search(r"비중|비율|점유율", q):
+        return []
+    period_pattern = r"(?:전전기|전기|당기)(?=\s|매출|[의에는와도,.?]|$)"
+    periods = set(re.findall(period_pattern, original) or re.findall(period_pattern, q))
+    if len(periods) != 1:
+        return []
+    period = periods.pop()
+    results = []
+    for ref, context in enumerate(contexts, 1):
+        for table in re.findall(r"(?:^[ \t]*\|[^\n]*\|[ \t]*(?:\n|$))+", context["text"], re.M):
+            rows = [[s.strip() for s in line.strip().strip("|").split("|")] for line in table.splitlines()]
+            header = rows[0]
+            cols = [i for i, h in enumerate(header) if re.match(period + r"\s*매출액", h) and "비중" not in h]
+            if len(cols) != 1:
+                continue
+            k = cols[0]
+            total = next((r for r in rows[1:] if len(r) > k and r[0].replace(" ", "") in {"합계", "총계"}), None)
+            if not total:
+                continue
+            for row in rows[1:]:
+                label = re.sub(r"\([^)]*\)|[* ]", "", row[0])
+                if not label or len(row) <= k or label not in q or row == total:
+                    continue
+                try:
+                    a, b = (Decimal(s.replace(",", "")) for s in (row[k], total[k]))
+                    if a < 0 or b <= 0:
+                        continue
+                except InvalidOperation:
+                    continue
+                percent = f"{a/b*100:.2f}"
+                results.append({"citation": ref, "row": label, "column": header[k], "percent": percent,
+                                "formula": f"{a:,} / {b:,} × 100 = {percent}%"})
+    return results
 
 
 def terms(text):
@@ -165,10 +203,12 @@ class Index:
             previous = n
         return "\n".join(ordered)[:cap], complete
 
-    def search(self, query, company=None, doc_type=None):
-        eligible = {i for i, d in enumerate(self.docs) if any(
+    def eligible(self, company, doc_type):
+        return {i for i, d in enumerate(self.docs) if any(
             (not company or r["company"] == company) and (not doc_type or r["doc_type"] == doc_type)
             for r in d["source_references"])}
+
+    def bm25_order(self, query, eligible):
         scores = defaultdict(float)
         for token in sorted(set(terms(query))):
             hits = self.postings.get(token, ())
@@ -177,21 +217,30 @@ class Index:
                 b = self.blocks[bid]
                 if b.doc in eligible:
                     scores[bid] += idf * freq * 2.2 / (freq + 1.2*(0.25 + 0.75*b.length/self.avg))
-        ranked = sorted(scores, key=lambda k: (-scores[k], k))
-        ids, contexts, seen = [], [], set()
+        return sorted(scores, key=lambda k: (-scores[k], k))
+
+    def distinct_blocks(self, ranked):
+        selected, seen = [], set()
         for bid in ranked:
-            block = self.blocks[bid]
-            if block.doc in seen:
-                continue
-            seen.add(block.doc)
-            doc = self.docs[block.doc]
-            ids.append(doc["document_id"])
-            if len(contexts) < self.cfg["context_documents"]:
-                refs = [r for r in doc["source_references"] if
-                        (not company or r["company"] == company) and (not doc_type or r["doc_type"] == doc_type)]
-                text, complete = self.excerpt(block.doc, block.start)
-                contexts.append({"document_id": doc["document_id"], "text": text, "full_source_lines": complete,
-                                 "source_references": refs, "block_start": block.start+1})
-            if len(ids) >= self.cfg["top_k"]:
-                break
-        return ids, contexts
+            parent = self.blocks[bid].doc
+            if parent not in seen:
+                selected.append(bid)
+                seen.add(parent)
+                if len(selected) == self.cfg["top_k"]:
+                    break
+        return selected
+
+    def evidence(self, bid, company, doc_type):
+        block = self.blocks[bid]
+        doc = self.docs[block.doc]
+        refs = [r for r in doc["source_references"] if
+                (not company or r["company"] == company) and (not doc_type or r["doc_type"] == doc_type)]
+        text, complete = self.excerpt(block.doc, block.start)
+        return {"document_id": doc["document_id"], "text": text, "full_source_lines": complete,
+                "source_references": refs, "block_start": block.start+1}
+
+    def search(self, query, company=None, doc_type=None):
+        ranked = self.bm25_order(query, self.eligible(company, doc_type))
+        blocks = self.distinct_blocks(ranked)
+        return ([self.docs[self.blocks[b].doc]["document_id"] for b in blocks],
+                [self.evidence(b, company, doc_type) for b in blocks[:self.cfg["context_documents"]]])

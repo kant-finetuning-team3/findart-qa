@@ -6,10 +6,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from models import Models, compact
-from retrieval import Index
-from run import HERE, ROOT, lines, read, remember, retrieve
+from run import HERE, ROOT, add_search_args, build_index, lines, read, remember, retrieve
 
-RAG_OUT = ROOT/"data/experiments/issuer-rag-only-v1"
+RAG_OUT = ROOT/"data/experiments/issuer-rag-hybrid-v4"
 
 
 def step(qid, thread, question, state, arm, index, models, cfg):
@@ -36,6 +35,7 @@ def write_rows(path, rows):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--out", type=Path, default=RAG_OUT)
+    add_search_args(cli)
     cli.add_argument("--workers", type=int, choices=range(1, 9), default=4)
     args = cli.parse_args()
     if not os.environ.get("OPENAI_API_KEY"):
@@ -47,16 +47,24 @@ def main():
                  if r["question_id"] in ids}
     dialogues = read(HERE/"dialogues.json")
     args.out.mkdir(parents=True, exist_ok=True)
-    files = ("models.py", "retrieval.py", "routing.py", "run.py", "retrieve_eval.py")
+    files = ("models.py", "retrieval.py", "routing.py", "run.py", "retrieve_eval.py", "hybrid.py", "dense.py", "luna_tools.py")
     meta = {"corpus_sha256": hashlib.sha256(corpus.read_bytes()).hexdigest(), "config": cfg,
             "inputs_sha256": hashlib.sha256(compact([ids, questions, dialogues]).encode()).hexdigest(),
             "code_sha256": {n: hashlib.sha256((HERE/n).read_bytes()).hexdigest() for n in files},
             "stages": ["catalog", "luna_query_plan", "block_search", "evidence_assembly"]}
+    meta["backend"] = args.backend
+    if args.backend == "hybrid":
+        meta["stages"] = ["catalog", "luna_tool_call", "bm25_and_dense_rrf", "luna_source_selection", "evidence_assembly"]
     manifest = args.out/"run.json"
-    if manifest.exists() and read(manifest) != meta:
+    previous = read(manifest) if manifest.exists() else None
+    if previous is not None and {k: v for k, v in previous.items() if k != "dense"} != meta:
         raise ValueError("Run inputs or code changed. Choose a new --out.")
+    index = build_index(list(lines(corpus)), cfg, args, compare_ranks=True)
+    if args.backend == "hybrid":
+        meta["dense"] = index.dense.manifest
+    if previous is not None and previous != meta:
+        raise ValueError("Vector snapshot changed. Choose a new --out.")
     manifest.write_text(compact(meta), encoding="utf-8")
-    index = Index(list(lines(corpus)), cfg["retrieval"], args.out/"catalog.sqlite3")
     models = Models(cfg, args.out/"planner-cache", retrieval_only=True)
     print(f"{len(index.docs)} filings, {len(index.blocks)} blocks, {len(ids)} Dev questions", flush=True)
     for arm in cfg["arms"]:

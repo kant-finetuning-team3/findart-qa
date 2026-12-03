@@ -6,7 +6,8 @@ from tempfile import TemporaryDirectory
 from check_dialogues import checks
 from retrieval import Catalog, Index
 from routing import previous_topic, route
-from run import HERE, ratio_evidence, read, turn
+from run import HERE, contains_share, matching_notes, ratio_evidence, read, turn
+from decimal import Decimal
 
 
 def doc(name, text):
@@ -99,6 +100,43 @@ class ResolutionTests(unittest.TestCase):
         self.assertEqual([c["text"] for c in row["contexts"]], [c["text"] for c in spy.input["evidence"]])
         self.assertIn("HNN", row["answer"])
         self.assertNotIn("매출 표", str(spy.planner_input))
+
+    def test_bare_issuer_keeps_qualification_until_a_metric_arrives(self):
+        class Spy:
+            def planner(self, question, p, topic, doc_type):
+                return {"decision": "accept", "query": "HMM 매출", "company": p["company"]}, {}
+            def answer(self, payload):
+                return "확인할 지표는 무엇인가요?", {"finish_reason": "stop", "generated_tokens": 6, "max_new_tokens": 360}
+        state = {}
+        index = Index(DOCS, CFG["retrieval"])
+        first = turn("HNN", state, "catalog-first-turn", index, Spy(), CFG)
+        self.assertEqual((first["interpretation"]["needs"], first["contexts"]), ("topic", []))
+        follow = turn("매출을 알려줘.", state, "catalog-first-turn", index, Spy(), CFG)
+        self.assertEqual(follow["interpretation"]["company"], "HMM")
+        self.assertFalse(follow["interpretation"]["user_confirmed"])
+
+    def test_note_is_linked_to_the_asked_row_and_single_ratio_is_checked(self):
+        table = "| 구분 | 전기 매출액 |\n|--|--|\n| 기타(*) | 4 |\n| 합계 | 10 |\n\n(*) 임대와 창고를 포함한다."
+        contexts = [{"text": table}]
+        notes = matching_notes("기타는 무엇을 포함하나?", "기타 사업", contexts)
+        self.assertEqual(notes, [{"citation": 1, "text": "(*) 임대와 창고를 포함한다."}])
+        self.assertFalse(matching_notes("기타 매출은?", "기타 매출", contexts))
+        self.assertFalse(matching_notes("어떤 사업을 포함하나?", "건설 매출", contexts))
+        self.assertTrue(contains_share("계산한 결과는 40% [1]", Decimal("40.00")))
+        self.assertFalse(contains_share("12% 또는 40%", Decimal("40.00")))
+
+    def test_conflicting_percentage_gets_one_local_revision(self):
+        class Spy:
+            def planner(self, question, p, topic, doc_type):
+                return {"decision": "accept", "query": question, "company": p["company"]}, {}
+            def answer(self, payload):
+                result = "전기 40% [1]" if "revision_request" in payload else "전기 12% [1]"
+                return result, {"id": result, "finish_reason": "stop", "generated_tokens": 6, "max_new_tokens": 360}
+        table = "| 구분 | 전기 매출액 |\n|--|--|\n| 기타 | 4 |\n| 합계 | 10 |"
+        index = Index([doc("HMM", table)], CFG["retrieval"])
+        row = turn("HMM의 전기 기타 비중은?", {}, "catalog-first-turn", index, Spy(), CFG)
+        self.assertEqual(row["answer"], "전기 40% [1]")
+        self.assertEqual(row["revision_of"], "전기 12% [1]")
 
     def test_grading_requires_citation_to_right_input(self):
         row = {"interpretation": resolve("HMM 실적"), "answer": "매출 [2]",

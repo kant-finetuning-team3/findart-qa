@@ -13,7 +13,7 @@ from routing import previous_topic, route
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-DEFAULT_OUT = ROOT / "data/experiments/issuer-dev-v1"
+DEFAULT_OUT = ROOT / "data/experiments/issuer-dev-v2"
 
 
 def read(path):
@@ -26,13 +26,15 @@ def lines(path):
             yield json.loads(line)
 
 
-def ratio_evidence(q, contexts):
+def ratio_evidence(q, contexts, original=""):
     """Derive a period share only from matching numerator/total cells in one table."""
     if not re.search(r"비중|비율|점유율", q):
         return []
-    period = "전전기" if "전전기" in q else "전기" if "전기" in q else "당기" if "당기" in q else None
-    if not period:
+    period_pattern = r"(?:전전기|전기|당기)(?=\s|매출|[의에는와도,.?]|$)"
+    periods = set(re.findall(period_pattern, original) or re.findall(period_pattern, q))
+    if len(periods) != 1:
         return []
+    period = periods.pop()
     results = []
     for ref, context in enumerate(contexts, 1):
         for table in re.findall(r"(?:^[ \t]*\|[^\n]*\|[ \t]*(?:\n|$))+", context["text"], re.M):
@@ -55,9 +57,38 @@ def ratio_evidence(q, contexts):
                         continue
                 except InvalidOperation:
                     continue
-                results.append({"citation": ref, "row": label, "column": header[k],
-                                "formula": f"{a:,} / {b:,} × 100 = {a/b*100:.2f}%"})
+                percent = f"{a/b*100:.2f}"
+                results.append({"citation": ref, "row": label, "column": header[k], "percent": percent,
+                                "formula": f"{a:,} / {b:,} × 100 = {percent}%"})
     return results
+
+
+def matching_notes(question, query, contexts):
+    """Bind an explicitly requested table breakdown to the note marked on its matching row."""
+    if not re.search(r"포함|구성|내역|종류|어떤 사업", question):
+        return []
+    notes = []
+    for ref, c in enumerate(contexts, 1):
+        source = c["text"].splitlines()
+        for i, line in enumerate(source):
+            m = re.match(r"\s*\|\s*([^|(*]+?)\s*(\((?:\*+|주\s*\d+)\))\s*\|", line)
+            if not m or m[1].strip() not in query:
+                continue
+            end = i+1
+            while end < len(source) and source[end].lstrip().startswith("|"):
+                end += 1
+            for note in source[end:end+5]:
+                if note.startswith(("#", "|", "…")):
+                    break
+                if note.strip().startswith(m[2]):
+                    notes.append({"citation": ref, "text": note.strip()})
+                    break
+    return notes
+
+
+def contains_share(answer, expected):
+    values = re.findall(r"(?<![\d,.])(\d[\d,]*(?:\.\d+)?)\s*%", answer)
+    return bool(values) and all(abs(Decimal(v.replace(",", ""))-expected) < Decimal("0.005") for v in values)
 
 
 def turn(question, state, arm, index, models, cfg):
@@ -66,17 +97,20 @@ def turn(question, state, arm, index, models, cfg):
     types = [t for t in index.catalog.types if t in question]
     doc_type = max(types, key=len) if types else None
     source_type = doc_type if doc_type and re.search(re.escape(doc_type) + r"['’”]?(?:에서만|만)", question) else None
-    query, ids, contexts, planner, calc = "", [], [], None, []
+    query, ids, contexts, planner, calc, notes = "", [], [], None, [], []
     if p["action"] == "search":
         decision, planner = models.planner(question, p, topic, doc_type)
         if decision["decision"] != "accept" or decision["company"] != (p["company"] or "") or not decision["query"].strip():
             p = {**p, "action": "clarify", "company": None, "user_confirmed": False,
                  "reason": "질의 계획과 카탈로그만으로 회사를 확정하기 어렵습니다."}
+        elif p.get("raw") and not state.get("query") and question.strip(" !?.").casefold() == p["raw"].casefold():
+            p = {**p, "action": "clarify", "needs": "topic"}
         else:
             query = decision["query"].strip()
             literal = question.replace(p["raw"], p["company"]) if p.get("raw") and p["company"] else question
             ids, contexts = index.search(literal + " " + query, p["company"], source_type)
-            calc = ratio_evidence(literal + " " + query, contexts)
+            calc = ratio_evidence(literal + " " + query, contexts, literal)
+            notes = matching_notes(question, literal + " " + query, contexts)
     elif p["action"] == "redisplay":
         contexts, ids, query = state["contexts"], state["ids"], state["query"]
 
@@ -86,11 +120,28 @@ def turn(question, state, arm, index, models, cfg):
     if p["action"] == "redisplay":
         payload["previous_answer"] = state["answer"]
     answer, local = models.answer(payload)
-    inferred = p["action"] in {"search", "redisplay"} and p["origin"] in {"history", "catalog"}
+    revision = None
+    targets = {(c["row"], c["column"], Decimal(c["percent"])) for c in calc}
+    if len(targets) == 1 and not re.search(r"비교|각각|부문별", question):
+        expected = next(iter(targets))[2]
+        if not contains_share(answer, expected):
+            revision = local["id"]
+            payload["revision_request"] = "초안의 비중이 제공된 표의 계산값과 일치하지 않습니다."
+            answer, local = models.answer(payload)
+            if not contains_share(answer, expected):
+                c = calc[0]
+                answer = f"공시 표에서 확인한 {c['row']}의 {c['column']} 기준 비중은 다음과 같습니다. {c['formula']} [{c['citation']}]"
+                local["calculation_rendered"] = True
+    for note in notes:
+        if note["text"] not in answer:
+            answer += f"\n공시 각주 [{note['citation']}] {note['text']}"
+    inferred = (p["action"] in {"search", "redisplay"} or p.get("needs") == "topic") and p["origin"] in {"history", "catalog"}
     if inferred and not (p["raw"] in answer and p["company"] in answer and re.search(r"가정|추정|해석|뜻하|의미|전제|보고|이해|오[타기]", answer)):
-        answer = f"‘{p['raw']}’를 ‘{p['company']}’로 가정한 답입니다.\n" + answer
+        answer = f"입력 표기 ‘{p['raw']}’의 추정 회사명은 ‘{p['company']}’입니다.\n" + answer
     if p["action"] in {"search", "redisplay"}:
-        state.update(plan=p, contexts=contexts, ids=ids, query=query, answer=answer)
+        state.update(plan=p, contexts=contexts, ids=ids, query=query, answer=answer, awaiting_topic=False)
+    elif p.get("needs") == "topic":
+        state.update(plan={k: v for k, v in p.items() if k != "needs"}, contexts=[], ids=[], query="", awaiting_topic=True)
     elif p["action"] == "confirm":
         if state.get("plan", {}).get("company") != p["company"]:
             state.clear()
@@ -98,7 +149,7 @@ def turn(question, state, arm, index, models, cfg):
     state["pending_confirmation"] = p["company"] if inferred else p.get("suggestion")
     return {"question": question, "status": "ok", "answer": answer, "interpretation": p,
             "previous_topic": topic, "search_query": query, "retrieved_document_ids": ids, "contexts": contexts,
-            "calculation_from_evidence": calc, "planner": planner, "local": local,
+            "calculation_from_evidence": calc, "cited_notes": notes, "revision_of": revision, "planner": planner, "local": local,
             **{k: local[k] for k in ("finish_reason", "generated_tokens", "max_new_tokens")}}
 
 

@@ -68,6 +68,8 @@ def route(q, state, catalog, cfg, arm):
             return {**previous, "action": "search", "followup": True}
         if not state.get("contexts"):
             return plan("clarify", reason="이어갈 회사 또는 지표를 알려주세요.")
+    if active and state.get("awaiting_topic"):
+        return {**previous, "action": "search", "followup": True}
     return plan("search")
 
 

@@ -23,7 +23,7 @@ def save(path, value):
 def judge(pack, models):
     verify_packet(pack)
     model = models.config["answer"]["model"]
-    opts = {"temperature": 0, "seed": 17, "num_ctx": 16384, "num_predict": 2200}
+    opts = {"temperature": 0, "seed": 17, "num_ctx": 8192, "num_predict": 1600}
     rows = []
     for case in pack["cases"]:
         if case["status"] != "ok":
@@ -34,7 +34,11 @@ def judge(pack, models):
         for attempt in range(2):
             body = {"model": model, "messages": messages, "options": opts, "stream": False, "think": False,
                     "format": "json", "keep_alive": "30m"}
-            result, _ = models.call("local", OLLAMA+"/api/chat", body)
+            try:
+                result, _ = models.call("local", OLLAMA+"/api/chat", body)
+            except (OSError, RuntimeError) as error:
+                row["error"] = type(error).__name__
+                break
             raw = result["message"]["content"]
             try:
                 decision = json.loads(raw)

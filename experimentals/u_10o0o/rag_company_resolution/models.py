@@ -37,7 +37,7 @@ def post(url, data, key=None):
         req.add_unredirected_header("Authorization", "Bearer " + key)
     for attempt in range(3):
         try:
-            with urlopen(req, timeout=420) as response:
+            with urlopen(req, timeout=1800 if url == OLLAMA + "/api/chat" else 120) as response:
                 return json.load(response)
         except HTTPError as error:
             if error.code not in {429, 500, 502, 503, 504} or attempt == 2:
@@ -90,11 +90,29 @@ class Models:
     def answer(self, payload):
         cfg = self.config["answer"]
         opts = {k: v for k, v in cfg.items() if k != "model"}
-        body = {"model": cfg["model"], "messages": [{"role": "system", "content": ANSWER_SYSTEM},
+        system = ANSWER_SYSTEM
+        if payload["interpretation"].get("needs") == "topic":
+            system += "\n회사명만 입력되었다. 사용자가 알고 싶은 지표나 기간을 묻는 짧은 한국어 질문 한 문장을 쓴다."
+        if "revision_request" in payload:
+            system += "\n계산 검증에서 반환된 답이다. 제공한 해당 기간 계산식과 인용을 사용해 원래 질문에 다시 답한다."
+        body = {"model": cfg["model"], "messages": [{"role": "system", "content": system},
                 {"role": "user", "content": compact(payload)}], "stream": False, "think": False,
                 "options": opts, "keep_alive": "30m"}
         result, trace = self.call("local", OLLAMA + "/api/chat", body)
         answer = result["message"]["content"].strip()
+        if answer.startswith("{"):
+            try:
+                envelope = json.loads(answer)
+            except ValueError:
+                envelope = {}
+            answer = next((envelope[k].strip() for k in ("answer", "response") if isinstance(envelope.get(k), str)), "")
+            if not answer:
+                schema = {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"]}
+                body["format"] = schema
+                first = trace["id"]
+                result, trace = self.call("local", OLLAMA + "/api/chat", body)
+                trace["format_retry_of"] = first
+                answer = json.loads(result["message"]["content"])["answer"].strip()
         if not answer:
             raise ValueError("Empty local answer")
         trace.update(model=result["model"], revision=self.revision, generated_tokens=result["eval_count"],

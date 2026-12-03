@@ -1,5 +1,5 @@
 {
-  "record_date": "2026-12-02",
+  "record_date": "2026-12-03",
   "dataset_revision": "a96f39dfa204efbbee692118e7e874203b7f0019",
   "repository_base": "125a04f1dd5e024d45c3c50157476a2987388af1",
   "scope": "Git 공유본 파일별 SHA-256. 목록 파일 자신은 제외한다.",
@@ -11,8 +11,8 @@
     },
     {
       "path": "design.md",
-      "bytes": 13227,
-      "sha256": "ea360efac7212eecec441cba66f673de10264a452a8fb8836ba45eaa6a09a8dc"
+      "bytes": 16809,
+      "sha256": "6c43d8d23070a40d286e208678f05f385e58e13cfae5a176224a4edfde94b605"
     },
     {
       "path": "FinDart_ID_빈도와_출처.xlsx",
@@ -21,8 +21,8 @@
     },
     {
       "path": "implementation.md",
-      "bytes": 8560,
-      "sha256": "35661d1de29837ad80554f4d0ff5543bb432b36f51fb325b5555218981777174"
+      "bytes": 9975,
+      "sha256": "a97b339d587f4750917836c10a9689e059ea743cf9a7e2de5f85ff1be33cbeff"
     },
     {
       "path": "logs/01-multiturn.md",
@@ -106,8 +106,8 @@
     },
     {
       "path": "report.md",
-      "bytes": 3921,
-      "sha256": "54ee989d92e2f9185a54e730d87e3a46d69139eda304f3ed23c2ccc42215a911"
+      "bytes": 4351,
+      "sha256": "adf4ce968d6f20b50ce783e6710d1a40eccc3fc712bed3dc3bc341db0cc67f68"
     }
   ]
 }

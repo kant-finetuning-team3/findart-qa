@@ -9,6 +9,9 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "configs/evaluation/v1"
+CATALOG = CONFIG / "answer-key.json"
+ID_FILES = {"dev": "train-dev.json", "test": "test.json", "calibration": "calibration.json"}
+SCORING_VERSION = 2
 FULL, PARTIAL, FAIL = "완전 충족", "부분 충족", "미흡"
 POLICY = json.loads((CONFIG / "policy.json").read_text(encoding="utf-8"))
 PROMPT = (CONFIG / "judge.md").read_text(encoding="utf-8")
@@ -53,18 +56,19 @@ def save_new(path, value):
     """Publish a complete new file. Concurrent writers cannot overwrite a result."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with NamedTemporaryFile(dir=path.parent, delete=False, mode="w", encoding="utf-8") as tmp:
-        name = Path(tmp.name)
-        try:
+    tmp = NamedTemporaryFile(dir=path.parent, delete=False, mode="w", encoding="utf-8")
+    name = Path(tmp.name)
+    try:
+        with tmp:
             json.dump(value, tmp, ensure_ascii=False, indent=2, allow_nan=False)
             tmp.write("\n")
             tmp.flush()
             os.fsync(tmp.fileno())
-        except BaseException:
-            name.unlink(missing_ok=True)
-            raise
-    try:
-        os.link(name, path)
+        if os.name == "nt":
+            # Windows rename fails if the destination already exists.
+            name.rename(path)
+        else:
+            os.link(name, path)
     finally:
         name.unlink(missing_ok=True)
 
@@ -78,14 +82,55 @@ def unique(records, field):
     return result
 
 
-def corpus(prepared, split):
-    require(split in {"dev", "test", "calibration"}, "Unknown split")
+def candidate_questions(prepared, split):
+    require(split in ID_FILES, "Unknown split")
     filename = "qa_test_candidates.jsonl" if split == "test" else "qa_train_dev_candidates.jsonl"
-    qa = unique(rows(prepared / filename), "question_id")
+    return unique(rows(prepared / filename), "question_id")
+
+
+def corpus(prepared, split):
+    qa = candidate_questions(prepared, split)
     docs = unique(rows(prepared / "rag_documents.jsonl"), "document_id")
     for key, doc in docs.items():
         require(text_hash(doc["text"]) == key, f"Document text/hash mismatch: {key}")
     return qa, docs
+
+
+def checked_ids(values):
+    require(isinstance(values, list) and values and all(type(q) is int for q in values)
+            and len(set(values)) == len(values), "IDs must be a nonempty array of unique integers")
+    return values
+
+
+def default_ids(split):
+    return checked_ids(load(CONFIG / "sets" / ID_FILES[split]))
+
+
+def select_key(catalog, prepared, split, ids=None):
+    """Freeze only the selected criteria and use a stable order for equivalent ID lists."""
+    members = default_ids(split)
+    selected = members if ids is None else checked_ids(ids)
+    require(set(selected) <= set(members), f"IDs outside the {split} set")
+    indexed = unique(catalog["items"], "question_id")
+    require(set(selected) <= indexed.keys(), "Selected IDs are missing from the common answer key")
+    key = {"version": catalog["version"], "split": split, "items": [indexed[i] for i in sorted(selected)]}
+    check_key(key, *corpus(prepared, split))
+    return key
+
+
+def check_catalog(catalog, prepared, require_reviewed=False):
+    dev, docs = corpus(prepared, "dev")
+    test = candidate_questions(prepared, "test")
+    require(dev.keys().isdisjoint(test), "Dev and Test question IDs overlap")
+    dev_docs = {doc for row in dev.values() for doc in row["expected_document_ids"]}
+    require(all(dev_docs.isdisjoint(row["expected_document_ids"]) for row in test.values()),
+            "Dev and Test document IDs overlap")
+    calibration = default_ids("calibration")
+    require(set(default_ids("dev")) == dev.keys() and set(default_ids("test")) == test.keys()
+            and set(calibration) <= dev.keys(), "ID lists differ from the prepared pools")
+    require(len(catalog["items"]) == len(dev) + len(test), "Common answer key must cover both pools")
+    summary = check_key(catalog, dev | test, docs, require_reviewed)
+    return {**summary, "sets": {"dev": len(dev), "test": len(test), "calibration": len(calibration)}}
 
 
 def decimal(value):
@@ -106,6 +151,7 @@ def validate_item(item, source):
         if "number" in fact:
             num = fact["number"]
             require(fact.get("kind") != "limit" and num["unit"] in UNITS, "Invalid expected unit")
+            require(type(num.get("allow_unit_omission", False)) is bool, "Invalid unit omission rule")
             decimal(num["value"])
             require(decimal(num.get("tolerance", "0")) >= 0, "Negative tolerance")
             places = num.get("round_places", [])
@@ -173,9 +219,10 @@ def number_verdict(check, expected, quote, task):
     for places in expected.get("round_places", []):
         rounded = value.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
         matches = matches or actual == rounded
+    unit_known = bool(unit) or expected.get("allow_unit_omission", False)
     if not matches:
-        return "wrong" if unit else "review"
-    return "pass" if unit else "unit_missing"
+        return "wrong" if unit_known else "review"
+    return "pass" if unit_known else "unit_missing"
 
 
 def generation_meta(pred):
@@ -242,12 +289,13 @@ def check_key(key, qa, docs, require_reviewed=False):
             raise ValueError(f"{qid}: {exc}") from exc
         checked += int(isinstance(item.get("reviewed_by"), str) and bool(item["reviewed_by"].strip()))
     require(not require_reviewed or checked == len(items), "Some answer keys await human review")
-    return {"split": key["split"], "questions": len(items), "human_reviewed": checked,
+    return {"split": key.get("split", "all"), "questions": len(items), "human_reviewed": checked,
             "key_hash": digest(key)}
 
 
 def packet(key, prepared, predictions, mode, run=None):
     require(mode in {"oracle", "rag"}, "Invalid mode")
+    require(key.get("split") in ID_FILES, "Run select-key to freeze the evaluation IDs before prepare")
     items = unique(key["items"], "question_id")
     qa, docs = corpus(prepared, key["split"])
     summary = check_key(key, qa, docs)
@@ -256,7 +304,7 @@ def packet(key, prepared, predictions, mode, run=None):
     preds = unique(subset, "question_id")
     require(preds, "No matching prediction IDs/run (use explicit error rows for a failed run)")
     protocol = {"key": summary["key_hash"], "policy": digest(POLICY), "judge_prompt": text_hash(PROMPT),
-                "scoring_version": 1, "mode": mode, "split": key["split"]}
+                "scoring_version": SCORING_VERSION, "mode": mode, "split": key["split"]}
     key_checked = summary["human_reviewed"] == len(items)
     protocol["key_checked"] = key_checked
     cases = []
@@ -303,7 +351,7 @@ def packet(key, prepared, predictions, mode, run=None):
 def verify_packet(pack):
     protocol = pack["protocol"]
     require(protocol["policy"] == digest(POLICY) and protocol["judge_prompt"] == text_hash(PROMPT)
-            and protocol["scoring_version"] == 1 and pack["key_checked"] == protocol["key_checked"], "Regenerate packet for current grading version")
+            and protocol["scoring_version"] == SCORING_VERSION and pack["key_checked"] == protocol["key_checked"], "Regenerate packet for current grading version")
     require(pack["cases"], "Empty packet")
     unique(pack["cases"], "question_id")
     for case in pack["cases"]:
@@ -366,5 +414,10 @@ def grade(case, result):
         label = PARTIAL
     else:
         label = FULL
+    if label == FULL and "단위·환산 오류" in errors:
+        for fid, fact in facts.items():
+            if fact.get("number", {}).get("allow_unit_omission") and observed[fid]["verdict"] == "unit_missing":
+                errors.remove("단위·환산 오류")
+                break
     return {"grade": label, "fact_verdicts": verdicts, "coverage": coverage,
             "grounding": grounding, "errors": errors, "detail": result}

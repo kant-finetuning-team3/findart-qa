@@ -1,0 +1,63 @@
+# SFT 전 RAG 기준선(Qwen3-14B-Base) 실험 설정. 값은 PJ_Baseline.ipynb 2번 셀과 같다.
+# 팀 docs/evaluation.md "실험 기록": 실행 ID에 코드 커밋, 데이터·문항 목록 버전, 색인·검색·문맥·프롬프트·생성 설정, 모델 리비전, Judge를 연결한다.
+
+model:
+  base_model: Qwen/Qwen3-14B-Base
+  base_revision: 0b0bd3732e2c374d483664439ea334928b65f304   # HF main, 2025-07-26 (조회일 2026-12-03)
+  load_in_4bit: true                                          # Unsloth 4bit 로드. 실제 내려받은 4bit 사본 이름은 노트북 8번 셀 로그로 확인
+  loader: unsloth FastLanguageModel (L4 22GB)
+
+data:
+  prepare: scripts/prepare_findart.py (main 125a04f, 원본 SHA-256 고정)
+  pool: Train/Dev 후보 12,016문항 (configs/evaluation/v1/sets/train-dev.json 과 동일)
+  personal_split: 문서 단위(document_id) train 8 : valid 2, seed 0 → train 9,650 / valid 2,366
+  eval_ids: eval_question_ids.json   # valid에서 seed 0으로 뽑은 300문항, eval_set_hash 9e861a08af27 (노트북 출력 기준)
+  test: 열지 않음 (최종 비교용)
+
+baseline:   # wandb findart-rag-baseline / aof18uk7
+  retrieval: LangChain BM25Retriever + kiwi 형태소 (명사·숫자·영어·어근·용언 어간)
+  retrieve_k: 10
+  chunk_tokens: 350          # 팀 기준 아님. 이전 개인 실험(rag-findart)에서 가져온 값
+  input_token_limit: 1792    # 튜터 Endpoint: 입력+출력 2,048
+  context_order: 검색 순위대로, 한도 넘는 청크는 건너뜀, [S1] 회사 공시종류 · 소제목 라벨
+  system_prompt: 튜터 app.py SYSTEM 그대로
+  user_template: "문서 제목: {doc_title}\n\n본문:\n{context}\n\n질문: {question}"
+  enable_thinking: false     # 튜터 서버와 같음 (빈 think 블록)
+  temperature: 0.0           # greedy
+  top_p: 1.0
+  top_k: 0
+  repetition_penalty: 1.0
+  max_new_tokens: 256
+  seed: 42
+  batch_size: 8
+
+runs:       # 각 실행은 기준선에서 아래 값만 바꿈
+  - name: baseline
+    wandb: aof18uk7
+  - name: prompt-v1
+    wandb: 206rwpek
+    changed: {system_prompt: "+ 회사·기간 한정, 확인 불가, 표·문서 그대로 옮기지 말 것", user_template: "끝에 \\n답:"}
+  - name: sample-t0.3-p0.9
+    wandb: gc2k9wjm
+    changed: {temperature: 0.3, top_p: 0.9}
+  - name: best-combined
+    wandb: b36ckdtn
+    changed: {system_prompt: "v2 (모든 항목·단위·기간, 다른 회사 값 금지, 예시 1개)", user_template: "끝에 \\n답:", chunk_tokens: 700, enable_thinking: true}
+    note: 조건 3개를 한꺼번에 바꾼 조합 후보. 단일 변인 실험이 아님
+
+  - name: qwen3-14b-best-dev
+    changed: {model: unsloth/Qwen3-14B-unsloth-bnb-4bit@46105e245750aad3be7fd1d81c21cb03a0e438ed, system_prompt: "v2", user_template: "끝에 \n답:", chunk_tokens: 700, enable_thinking: false}
+    note: 최종 후보. Qwen3-14B는 thinking True면 추론 문장을 생성하므로 False
+  - name: baseline-test200
+    eval_set: test200   # configs/evaluation/v1/sets/test-200.json (PR #9)
+    changed: {}         # 맨 처음 기준선 설정 그대로
+  - name: qwen3-14b-best-test200
+    eval_set: test200
+    changed: same as qwen3-14b-best-dev
+
+grading:
+  key: configs/evaluation/v1/answer-key.json (main 125a04f), select-key --split dev --ids eval_question_ids.json
+  scorer: scripts/evaluate.py prepare(rag) / score / compare(--scope pipeline), scoring_version 2
+  judge: Dev 실행은 평가 모델(Codex)을 judge.md 지시문으로 수동 실행 (codex-manual/manual). Test 200 두 실행은 Claude Opus 5.5 하위 에이전트로 같은 Judge 채점 (claude-opus-5-5/subagents-2026-12-03), 기준선은 Codex로도 채점해 일치 86.6% 확인
+  human_review: review_needed 6문항 (3282, 3285, 4228, 6931, 8961, 12830) → team_judge.py human / rescore
+  langfuse: langfuse_log.py traces/scores, trace seed "findart:<run>:<question_id>"

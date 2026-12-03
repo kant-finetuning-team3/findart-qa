@@ -1,0 +1,8 @@
+{
+  "experiment": "issuer-dev-v1",
+  "arms": ["history-only", "catalog-first-turn"],
+  "planner": {"model": "gpt-6-luna", "reasoning_effort": "medium", "max_output_tokens": 900},
+  "answer": {"model": "qwen3:14b", "temperature": 0, "seed": 17, "num_ctx": 8192, "num_predict": 360},
+  "retrieval": {"top_k": 5, "context_documents": 2, "chars_per_document": 1600, "block_lines": 8, "stride": 4},
+  "resolution": {"min_similarity": 0.65, "min_margin": 0.15, "adjacent_key_cost": 0.45}
+}

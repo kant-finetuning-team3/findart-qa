@@ -11,8 +11,8 @@
     },
     {
       "path": "design.md",
-      "bytes": 16809,
-      "sha256": "6c43d8d23070a40d286e208678f05f385e58e13cfae5a176224a4edfde94b605"
+      "bytes": 17176,
+      "sha256": "7dcdf7b9e11f879244170509af0765e49651cbbb33fd30d9e5397b7d8ae41b6d"
     },
     {
       "path": "FinDart_ID_빈도와_출처.xlsx",
@@ -21,8 +21,8 @@
     },
     {
       "path": "implementation.md",
-      "bytes": 9975,
-      "sha256": "a97b339d587f4750917836c10a9689e059ea743cf9a7e2de5f85ff1be33cbeff"
+      "bytes": 10146,
+      "sha256": "562a840fcdf7cfa16bf339d4bc0d9aea6df860f0a3d8284e82c6dbc13d6d62c7"
     },
     {
       "path": "logs/01-multiturn.md",
@@ -106,8 +106,8 @@
     },
     {
       "path": "report.md",
-      "bytes": 4351,
-      "sha256": "adf4ce968d6f20b50ce783e6710d1a40eccc3fc712bed3dc3bc341db0cc67f68"
+      "bytes": 4586,
+      "sha256": "a27053a4a0b6ed110b99fa5f743eee419958aac1661105ce3ca5d376104cb590"
     }
   ]
 }

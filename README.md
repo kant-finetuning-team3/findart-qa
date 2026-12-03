@@ -67,7 +67,9 @@ python3 scripts/prepare_findart.py
 | `data/prepared/rag_documents.jsonl` | RAG 검색용 고유 지문 905개와 원본 출처 |
 | `data/prepared/qa_train_dev_candidates.jsonl` | 평가와 동일한 지문을 제외한 학습·개발 후보 12,016문항 |
 | `data/prepared/qa_test_candidates.jsonl` | 수업 기준으로 고른 최종 평가 후보 1,299문항 |
-| `data/prepared/qa_test_200.jsonl` | 팀 최종 후보가 답할 [고정된 공통 Test 200문항](configs/evaluation/v1/sets/test-200.json), 질문 ID순 |
+| `data/prepared/qa_test_200.jsonl` | 프롬프트·RAG 후보가 답할 [고정된 공통 Test 200문항](configs/evaluation/v1/sets/test-200.json), 질문 ID순 |
+
+SFT 최종 비교는 [SFT 전용 200개 ID](configs/evaluation/v1/sets/sft-test-200.json)를 사용합니다. 질문과 지정 지문 ID, 저장된 P0 답변은 [SFT 평가 가이드](docs/sft-experiment-guide.md)에서 받을 수 있습니다.
 
 [수업 데이터 준비 가이드](https://app.notion.com/p/4-finance-legal-mrc-KoRAG-FinDart-42316981183880f79e70c50c319c3e90?pvs=24)의 평가 ID 목록은 스크립트가 원본에서 재현합니다. 숫자형 `doc_id`를 정렬한 뒤 시드 0으로 섞어 앞 10%를 고르고, 수업 목록과 같은지 해시로 검증합니다. 발견한 동일 지문 70개, 제외한 학습·개발 후보 1,129문항, 제외 후 겹침 0개를 실행 로그에 남깁니다.
 

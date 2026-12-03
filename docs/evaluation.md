@@ -3,10 +3,12 @@
 ## 데이터 분할과 근거
 
 - 실제 학습·개발·최종 평가 자료는 공시 문서 단위로 나눈다. 문서 ID와 지문을 함께 대조해 동일 문서와 동일 지문은 한 분할에만 배정한다. 최종 평가 지문과 동일한 예시는 학습·개발에서 제외한다.
-- 개인별 성능 개선은 Train/Dev 후보 안에서 자유롭게 진행한다. 각자 비교에 쓸 Dev 문항 ID와 선택 근거를 기록한다. 개인 Dev, 보정, 최종 Test는 문항 ID로 같은 [공통 채점표](../configs/evaluation/v1/answer-key.json)의 기준을 선택한다. 별도로 준비한 공통 Test는 최종 비교용으로 남기고, 사용할 ID와 후보 설정을 답변 확인 전에 확정한다.
+- 개인별 성능 개선은 Train/Dev 후보 안에서 자유롭게 진행한다. 각자 비교에 쓸 Dev 문항 ID와 선택 근거를 기록한다. 개인 Dev, 보정, 최종 Test는 문항 ID로 같은 [공통 채점표](../configs/evaluation/v1/answer-key.json)의 기준을 선택한다. 별도로 준비한 공통 Test는 최종 비교용으로 남기고, 사용할 ID와 후보 설정은 최종 후보의 답변을 확인하기 전에 확정한다.
 - 검색 색인에는 공시 본문과 출처를 넣는다. 최종 평가 공시의 본문도 검색 대상이 될 수 있다. 평가용 참고 답변과 판정 근거는 채점 단계에서 사용한다.
 
-팀 최종 비교에는 [공통 Test 200문항](../configs/evaluation/v1/sets/test-200.json)을 사용한다. [수업 후보 1,299개](../configs/evaluation/v1/sets/test.json)의 질문 ID를 오름차순으로 정렬하고 Python `random.Random(42).sample(ids, 200)`으로 중복 없이 뽑은 뒤 ID순으로 고정했다. 선정에 모델 출력과 채점 결과는 사용하지 않았다. 최초 설정 `init`은 1,299개 답변과 판정에서 해당 ID의 결과를 재사용한다. 각 팀원의 최종 후보도 같은 200개에 한 번 답하고, 집계는 [팀 공통 Test 결과표](../reports/test-results.md)에 기록한다.
+프롬프트·생성 설정 및 RAG 비교에는 [기존 공통 Test 200문항](../configs/evaluation/v1/sets/test-200.json)을 사용한다. [수업 후보 1,299개](../configs/evaluation/v1/sets/test.json)의 질문 ID를 오름차순으로 정렬하고 Python `random.Random(42).sample(ids, 200)`으로 중복 없이 뽑은 뒤 ID순으로 고정했다. 선정에 모델 출력과 채점 결과는 사용하지 않았다. 최초 설정 `init`은 1,299개 답변과 판정에서 해당 ID의 결과를 재사용한다. 각 팀원의 최종 후보도 같은 200개에 한 번 답하고, 집계는 [팀 공통 Test 결과표](../reports/test-results.md)에 기록한다.
+
+SFT 전후 비교에는 별도의 [SFT Test 200문항](../configs/evaluation/v1/sets/sft-test-200.json)을 사용한다. 지정 지문에서 확인한 P0 오류 130개와 정상 대조 70개를 포함한다. 개인 Dev에서 확정한 후보 하나를 같은 조건으로 한 번 평가한다. [SFT 실험 가이드](sft-experiment-guide.md)
 
 ## 공통 기준선과 실험 비교
 

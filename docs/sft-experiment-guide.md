@@ -2,7 +2,7 @@
 
 > **3초 요약 (2026-12-03 팀 확정 반영) — "출발선과 결승선만 맞추고, 주행 전략은 각자 자유"**
 > - **자율 (`Free`)**: 개인 `Train`/`Dev` 구성 · `SFT`(Supervised Fine-Tuning, 지도 미세 조정) 학습 전략 (개인 `Dev`로 본인 후보 **1개** 선정)
-> - **고정 (`Lock`)**: **`P0 + greedy` 기준선([`v1.json`](../configs/sft-baseline/v1.json)) 동일 조건** · `Test` 지문 제외 · **공통 실험 기록 3요소** · **공통 `Test 300` 최종 1회 평가**
+> - **고정 (`Lock`)**: **`P0 + greedy` 기준선([`v1.json`](../configs/sft-baseline/v1.json)) 동일 조건** · `Test` 지문 제외 · **공통 실험 기록 3요소** · **SFT 공통 `Test 200` 최종 1회 평가**
 > - 관련 기준선 문서: [`docs/sft-baseline.md`](sft-baseline.md) · [`docs/team-rules.md`](team-rules.md)
 
 ---
@@ -18,7 +18,7 @@ flowchart LR
     B["0. 기준선 고정 (v1.json)"] --> D["1. 개인 Train/Dev 설계 (Test 제외)"]
     D --> T["2. 각자 SFT 학습 (L4, batch=1)"]
     T --> P["3. 개인 Dev로 후보 1개 선정"]
-    P --> E["4. 공통 Test 300 평가 (동일 P0+greedy)"]
+    P --> E["4. SFT 공통 Test 200 평가 (동일 P0+greedy)"]
     E --> F["5. 배포 모델 선정 -> 시연"]
 ```
 
@@ -30,9 +30,21 @@ flowchart LR
 | --- | --- | --- |
 | **모델 · 환경** | `unsloth/Qwen3-14B-unsloth-bnb-4bit` (`46105e24`), **`L4 BF16`**, `r<=16`, `batch=1` | `lr`, `epoch`, `grad_accum`, `max_seq_len` |
 | **포맷 · 평가** | [`configs/sft-baseline/v1.json`](../configs/sft-baseline/v1.json) 동일 (`P0`, `thinking=False`, `greedy`) | SFT 학습 방식 (`DPO`는 후순위, 선호쌍 3쌍만 필수) |
-| **데이터 · Dev** | **`Test` 문항 및 지문 학습 절대 제외** (`qa_test_candidates.jsonl`, `test.json`, `test-200.json`) | **개인 `Train`/`Dev` 규모·구성 자유** (통일 불필요) |
+| **데이터 · Dev** | **`Test` 문항 및 지문 학습 절대 제외** (수업 Test 전체 `qa_test_candidates.jsonl` 및 `test.json` 기준) | **개인 `Train`/`Dev` 규모·구성 자유** (통일 불필요) |
 | **실험 기록** | **공통 기록 3요소**: ① 공략 오류 ② 데이터 구성 ③ **실제 개선·악화 답변** | 추가 로그(`W&B` 등) |
-| **최종 비교 · 배포** | **후보 1개 확정 → 팀장 공유 공통 `Test 300`문항 1회 평가 → 배포 선정** | 개인 `Dev` 기반 후보 선정 기준 |
+| **최종 비교 · 배포** | **후보 1개 확정 → [SFT 공통 Test 200문항](../configs/evaluation/v1/sets/sft-test-200.json) 1회 평가 → 배포 선정** | 개인 `Dev` 기반 후보 선정 기준 |
+
+개인 Dev에서 어댑터 하나를 고른 뒤 [SFT 전용 200개 ID](../configs/evaluation/v1/sets/sft-test-200.json)로 한 번 평가합니다. 기준선과 후보에 같은 지정 지문(Oracle), P0 프롬프트, greedy 설정을 사용합니다. 후보 생성에는 Release의 `questions.jsonl`과 준비한 공시 지문을 사용하고, 이미 생성된 P0 답변은 `predictions.jsonl`에서 받습니다. [P0 답변과 문항 다운로드](https://github.com/kant-finetuning-team3/findart-qa/releases/tag/eval-sft-test-200-p0-v1)
+
+프로젝트 루트에서 다음 명령으로 공통 채점표의 SFT 200개 기준을 꺼냅니다. `--split test`의 기본 ID는 프롬프트·RAG용 200개이므로 SFT에서는 `--ids`를 지정합니다.
+
+```bash
+python3 scripts/evaluate.py select-key --split test \
+  --ids configs/evaluation/v1/sets/sft-test-200.json \
+  --out data/evaluation/sft-test-200-key.v1.json
+```
+
+P0와 후보의 저장된 답변을 같은 Judge로 채점합니다. 전체 완전 충족률과 함께, 선정 당시 오류 130개와 정상 70개에서 같은 Judge가 관찰한 교정·회귀 건수를 기록합니다. 선정 검수 등급과 최종 Judge 등급은 다를 수 있습니다. [팀 결과표](../reports/test-results.md#sft-공통-test-200-선정-검수)
 
 > [!NOTE]
 > **개인 `Dev` 검수 참고**: `train-dev` [`answer-key.json`](../configs/evaluation/v1/answer-key.json)은 현재 **`human_reviewed=0/12,016`** 이므로, 개인 `Dev`로 쓸 문항은 원문과 기대답변을 사전 확인하고 쓰는 것이 안전합니다. (`A100` 사용 금지, `r>16` 실험 시 튜터 사전 확인)
@@ -42,7 +54,7 @@ flowchart LR
 ## 3. 공통 공략 표적: 베이스라인 4대 약점 (`P0 + greedy`)
 
 ```text
-[베이스라인(P0+greedy, 139/200=69.5%) 오답 52건 4대 약점 (자체 1차 채점 · 중복 태그)]
+[기존 무작위 Test에서의 베이스라인(P0+greedy, 139/200=69.5%) 오답 52건 4대 약점 (자체 1차 채점 · 중복 태그)]
 1위 요구 · 행 누락    | ████████████████████████████  28건 (항목 23 + 행 5)
 2위 계산 · 방향 오류  | ████████████████████          20건
 3위 대상 · 계정 · 기간| █████████████                 13건 (계정 10 + 기간 3)
@@ -76,12 +88,12 @@ flowchart LR
 12/03(목) SFT 기준선(PR #14)·방향 확정 · L4 스모크 실측 완료
 12/04(금) 개인 Train/Dev 구축 · 선호쌍 3쌍 이상 작성 · QLoRA 1차 학습
 12/05~06  SFT 반복 실험 · 공통 기록 3요소 정리 · 개인 후보 1개 선정
-12/07(월) 공통 Test 300 평가 · 배포 모델 1개 확정 -> HF 업로드 & 튜터 배포 DM
+12/07(월) SFT 공통 Test 200 평가 · 배포 모델 1개 확정 -> HF 업로드 & 튜터 배포 DM
 12/08~10  새 Colab 복원 · STEP 5 RAG 비교(20+문항) · FastAPI/Langfuse 시연 녹화
 12/11(금) 오전 리허설(09~11시) -> 최종 발표(11시, 20분 + Q&A 10분)
 ```
 
 - [ ] **데이터**: `Test` 문항·지문(`document_id`) 학습 완전 제외 + 개인 `Dev` 키 사전 확인
 - [ ] **학습·기록**: `P0 + greedy` 기준선과 동일 포맷 + 공통 기록 3요소(타깃·데이터·개선/악화 사례) 작성
-- [ ] **최종 평가**: 개인 후보 **1개** 확정 후 팀장 공유 **공통 `Test 300`문항** 1회 평가
+- [ ] **최종 평가**: 개인 후보 **1개** 확정 후 **SFT 공통 `Test 200`문항** 1회 평가
 - [ ] **발제 필수**: 선호쌍 3쌍+(학습 문서만) · STEP 5 `RAG` 20+문항 원문 대조 · STEP 6 시연 녹화

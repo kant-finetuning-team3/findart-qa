@@ -1,6 +1,6 @@
 # 공통 Test 평가 결과
 
-팀원이 Train/Dev에서 최종 후보를 정하면 같은 200문항에서 한 번 평가하고 아래 표에 한 줄을 추가합니다. 프롬프트나 생성 설정을 바꾼 Oracle 후보는 지정 공시 지문을 제공한 `init`과 비교합니다. RAG 후보는 검색을 거친 RAG 기준선과 비교합니다. [공통 Test 200문항 ID](../configs/evaluation/v1/sets/test-200.json) · [평가 규약](../docs/evaluation.md)
+프롬프트·생성 설정 및 RAG 후보는 Train/Dev에서 확정한 뒤 기존 200문항에서 한 번 평가하고 아래 표에 기록합니다. SFT 후보는 [SFT 전용 Test 200](#sft-공통-test-200-선정-검수)을 사용합니다. 프롬프트나 생성 설정을 바꾼 Oracle 후보는 지정 공시 지문을 제공한 `init`과 비교합니다. RAG 후보는 검색을 거친 RAG 기준선과 비교합니다. [공통 Test 200문항 ID](../configs/evaluation/v1/sets/test-200.json) · [평가 규약](../docs/evaluation.md)
 
 | 평가일 | 실행 | 모델에 제공한 입력 | 평가 범위 | 완전 충족 | 부분 충족 | 미흡 | 판정 보류 | 완전 충족률 |
 | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -79,3 +79,18 @@ f9f2c28d9168fee5f139b07680b2f26f1469f6f716689123a6b6c20bbcbab042  qwen3-14b-best
 ```
 
 </details>
+
+## SFT 공통 Test 200 선정 검수
+
+고정 P0에 지정된 공시 지문을 제공해 후보 378개의 답변을 저장하고, 공통 채점표와 원문을 대조했습니다. 기존 선정안 300개 중 P0가 틀린 130개를 모두 포함하고, 정답 170개에서 70개를 추출했습니다. 개인 SFT 후보의 답변은 선정에 사용하지 않았습니다. [최종 200개 ID](../configs/evaluation/v1/sets/sft-test-200.json) · [선정 실험·유형별 분포](../experimentals/u_10o0o/sft_test_selection/report.md)
+
+| P0 선정 검수 등급 | 문항 수 |
+| --- | ---: |
+| 완전 충족 | 70 |
+| 부분 충족 | 73 |
+| 미흡 | 57 |
+| 합계 | 200 |
+
+완전 충족 35.0%(70/200)는 오류 사례를 골라 구성한 이 표본에서의 선정용 검수 결과입니다. SFT의 최종 점수는 저장된 P0 답변과 후보 답변을 같은 Judge로 채점해 비교합니다. [실행 가이드](../docs/sft-experiment-guide.md)
+
+팀 Release에서 [평가용 질문·지문 ID](https://github.com/kant-finetuning-team3/findart-qa/releases/download/eval-sft-test-200-p0-v1/questions.jsonl), [P0 답변 200개](https://github.com/kant-finetuning-team3/findart-qa/releases/download/eval-sft-test-200-p0-v1/predictions.jsonl), [문항별 선정 판정과 사유](https://github.com/kant-finetuning-team3/findart-qa/releases/download/eval-sft-test-200-p0-v1/p0-review.jsonl), [생성 설정](https://github.com/kant-finetuning-team3/findart-qa/releases/download/eval-sft-test-200-p0-v1/run-settings.json), [전체 선정 실험·로그](https://github.com/kant-finetuning-team3/findart-qa/releases/download/eval-sft-test-200-p0-v1/selection-audit.zip)를 받을 수 있습니다. 각 파일은 `question_id`로 연결하고, 내려받은 파일은 [SHA-256 목록](https://github.com/kant-finetuning-team3/findart-qa/releases/download/eval-sft-test-200-p0-v1/SHA256SUMS)으로 확인합니다.

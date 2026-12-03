@@ -14,3 +14,14 @@ class CommonTestSelectionTest(unittest.TestCase):
         self.assertTrue(set(frozen) <= set(candidates))
         self.assertTrue(set(frozen).isdisjoint(default_ids("dev")))
         self.assertEqual(common_test_question_ids(reversed(candidates)), frozen)
+
+
+class SftTestSelectionTest(unittest.TestCase):
+    def test_sft_manifest_is_a_separate_official_test_subset(self):
+        frozen = load(CONFIG / "sets/sft-test-200.json")
+        selected = set(frozen)
+        self.assertEqual(len(frozen), 200)
+        self.assertEqual(frozen, sorted(selected))
+        self.assertTrue(selected <= set(default_ids("test")))
+        self.assertTrue(selected.isdisjoint(default_ids("dev")))
+        self.assertTrue(selected.isdisjoint(load(CONFIG / "sets/test-200.json")))

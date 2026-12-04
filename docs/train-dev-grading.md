@@ -16,7 +16,8 @@ python3 scripts/evaluate.py check-key
 | [`configs/evaluation/v1/answer-key.json`](../configs/evaluation/v1/answer-key.json) | `question_id`별 지정 지문, 필수 사실, 근거 행, 수치·단위 예외 |
 | [`sets/train-dev.json`](../configs/evaluation/v1/sets/train-dev.json) · [`test.json`](../configs/evaluation/v1/sets/test.json) · [`calibration.json`](../configs/evaluation/v1/sets/calibration.json) | 각각 `12,016`개, `1,299`개, `57`개 ID 배열 (`calibration`은 Train/Dev 내 포함) |
 | `data/prepared/rag_documents.jsonl` | 지정 문서와 1부터 시작하는 근거 행 번호로 공시 원문 복원 |
-| [`judge.md`](../configs/evaluation/v1/judge.md) · [`policy.json`](../configs/evaluation/v1/policy.json) | Judge 시스템 프롬프트와 공식 등급·오류 태그 정책 |
+| [`judge.md`](../configs/evaluation/v1/judge.md) · [`pure_judge.md`](../configs/evaluation/v1/pure_judge.md) · [`policy.json`](../configs/evaluation/v1/policy.json) | `hybrid` / `pure_llm` Judge 프롬프트와 공식 등급·오류 태그 정책 |
+| [`calibration-anchors.json`](../configs/evaluation/v1/calibration-anchors.json) · [`calibration-policy.json`](../configs/evaluation/v1/calibration-policy.json) | `pure_llm` 기본 6-앵커 예시와 Calibration 게이트 임계치 |
 
 > Test의 정답·근거 행은 최종 채점에만 사용하며, 학습·검색 색인·답변 생성 입력에는 절대 넣지 않는다.
 
@@ -72,6 +73,27 @@ python3 scripts/evaluate.py score --packet "$E/packet.json" \
 
 - `score.json`의 `questions`에서 문항별 `grade`와 `diagnostics`를, 상단에서 `automatic_complete`·`review_needed`·`key_checked`를 확인한다.
 - 모든 명령은 새 파일에 저장한다. Judge 재시도 시 새 `--out` 파일명을 쓰면 같은 설정·입력의 유효한 판정은 캐시(`data/evaluation/cache`)에서 재사용한다.
+- **보정된 100% LLM Judge (`pure_llm`) 실행 및 게이트 검증**:
+  - `judge`에 `--judge-mode pure_llm`을 주면 [`pure_judge.md`](../configs/evaluation/v1/pure_judge.md)와 기본 6-앵커([`calibration-anchors.json`](../configs/evaluation/v1/calibration-anchors.json))를 자동 결합하며(`--anchors`로 교체, `--no-anchors`로 제외 가능), `score`가 자동으로 `grade_pure_llm()` 경로를 탄다.
+
+```bash
+# 보정 패널을 앵커(6)와 Hold-out 검증셋(나머지)으로 겹치지 않게 분리
+python3 scripts/evaluate.py split-anchors \
+  --panel "$E/human_panel.json" \
+  --anchors-out "$E/anchors.json" --eval-out "$E/eval_panel.json"
+
+# pure_llm 모드로 채점 및 점수 산출
+python3 scripts/evaluate.py judge --packet "$E/packet.json" \
+  --judge-mode pure_llm --anchors "$E/anchors.json" \
+  --endpoint "$JUDGE_URL" --model "$JUDGE_MODEL" --revision "$JUDGE_REVISION" \
+  --out "$E/pure.judge.json"
+python3 scripts/evaluate.py score --packet "$E/packet.json" \
+  --reviews "$E/pure.judge.json" --out "$E/pure.score.json"
+
+# Hold-out 보정 패널 대비 일치율·Cohen's κ·게이트 통과 여부 검증
+python3 scripts/evaluate.py calibrate --panel "$E/eval_panel.json" \
+  --score "$E/pure.score.json" --strict-gate --out "$E/cal_report.json"
+```
 
 ## 5. 두 모델 비교와 사후 정정
 

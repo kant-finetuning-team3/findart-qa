@@ -1,19 +1,15 @@
-"""Shared FinDart corpus loading, disclosure-group clustering, and leakage checks."""
+"""FinDart 공용 코퍼스 로딩, 공시 그룹 클러스터링 및 데이터 누수 검증 모듈."""
 
 from dataclasses import dataclass
 from pathlib import Path
 
-from src.evaluation import (
-    ROOT,
-    candidate_questions,
-    corpus,
-    default_ids,
-    require,
-)
+from src.evaluation.catalog import candidate_questions, corpus, default_ids
+from src.evaluation.constants import ROOT
+from src.evaluation.io import require
 
 
 def disclosure_groups(docs):
-    """Map each source_doc_id to the minimum source_doc_id sharing any excerpt text."""
+    """동일 발췌 지문을 공유하는 source_doc_id들을 가장 작은 대표 ID로 묶는다."""
     parents = {}
 
     def find_root(node):
@@ -36,7 +32,7 @@ def disclosure_groups(docs):
 
 @dataclass(frozen=True)
 class IsolatedCorpus:
-    """Train/Dev candidate pool paired with transitive Test/calibration disclosure isolation."""
+    """전이적 Test·보정 공시 격리가 적용된 Train/Dev 후보 코퍼스."""
 
     qa: dict
     docs: dict
@@ -45,11 +41,11 @@ class IsolatedCorpus:
     protected_groups: frozenset
 
     def group(self, question_id):
-        """Return the disclosure group ID for a Train/Dev question."""
+        """Train/Dev 문항의 공시 전이 그룹 ID를 반환한다."""
         return self.groups[self.qa[question_id]["source_doc_id"]]
 
     def assert_no_leakage(self, train_ids, dev_ids=()):
-        """Verify disjoint question IDs, disjoint disclosure groups, and zero Test leakage."""
+        """문항 ID 중복, 공시 그룹 중복 및 Test 풀 누수가 없음을 검증한다."""
         train_set = set(train_ids)
         dev_set = set(dev_ids)
         require(train_set.isdisjoint(dev_set), "Train and Dev question IDs overlap")
@@ -79,13 +75,13 @@ class IsolatedCorpus:
         )
 
     def eligible_ids(self, excluded_groups=()):
-        """Return sorted Train/Dev question IDs outside protected and excluded groups."""
+        """보호 그룹 및 제외 그룹을 뺀 사용 가능 Train/Dev 문항 ID를 정렬해 반환한다."""
         blocked = self.protected_groups | set(excluded_groups)
         return sorted(qid for qid in self.qa if self.group(qid) not in blocked)
 
 
 def load_train_dev_corpus(prepared=ROOT / "data/prepared", include_calibration=True):
-    """Load verified Train/Dev corpus and compute protected Test/calibration disclosure groups."""
+    """해시 검증된 Train/Dev 코퍼스를 읽고 보호 대상 Test·보정 공시 그룹을 계산한다."""
     prepared = Path(prepared)
     qa, docs = corpus(prepared, "dev")
     test_qa = candidate_questions(prepared, "test")

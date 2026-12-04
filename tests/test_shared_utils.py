@@ -1,4 +1,4 @@
-"""Unit tests for shared corpus isolation and baseline configuration helpers."""
+"""공용 코퍼스 격리 및 기준선 설정 유틸리티 단위 테스트."""
 
 import json
 from pathlib import Path
@@ -96,7 +96,7 @@ class SharedUtilsTest(unittest.TestCase):
             ic = load_train_dev_corpus(prepared=prepared, include_calibration=False)
 
         self.assertIsInstance(ic, IsolatedCorpus)
-        # source_doc_id 100 is transitively linked to test 300 via 101, so only question 2 is eligible.
+        # source_doc_id 100은 101을 통해 테스트 문서 300과 전이 연결되므로 문항 2만 사용 가능하다.
         self.assertEqual(ic.eligible_ids(), [2])
         ic.assert_no_leakage([2], [])
         with self.assertRaisesRegex(ValueError, "protected groups"):

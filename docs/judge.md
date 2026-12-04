@@ -6,7 +6,7 @@
 
 1. 프롬프트·RAG는 [프롬프트·RAG Test 200](../configs/evaluation/v1/sets/test-200.json), SFT는 [SFT Test 200](../configs/evaluation/v1/sets/sft-test-200.json)에서 최종 비교한다. 개인 Dev에서 후보를 확정한 뒤 답변을 생성한다. (`init`은 [전수 채점 결과](../reports/test-results.md)에서 추출한 동일 ID 판정을 사용한다.)
 2. [공통 채점표](../configs/evaluation/v1/answer-key.json)에서 해당 ID의 필수 사실, 출처 행, 허용 단위와 반올림을 사용한다. 원본의 `reference_answers`는 참고용 모델 답안이다.
-3. Judge 모델·실제 배포 리비전·프롬프트([`judge.md`](../configs/evaluation/v1/judge.md))·정책([`policy.json`](../configs/evaluation/v1/policy.json))을 고정한다. [보정용 57문항](../configs/evaluation/v1/sets/calibration.json)은 Judge 일치율 확인에 쓰며, 사람은 자동 보류·근거 판정 불일치·오류 제보 문항만 사후 검토한다.
+3. Judge 모델·실제 배포 리비전·모드(`hybrid` 또는 `pure_llm`)·프롬프트([`judge.md`](../configs/evaluation/v1/judge.md) / [`pure_judge.md`](../configs/evaluation/v1/pure_judge.md))·정책([`policy.json`](../configs/evaluation/v1/policy.json))을 고정한다. [보정용 57문항](../configs/evaluation/v1/sets/calibration.json)은 Judge 일치율 확인에 쓰며, 사람은 자동 보류·근거 판정 불일치·오류 제보 문항만 사후 검토한다.
 4. SFT 단독 효과 비교(`--scope sft`)는 같은 프롬프트·실제 입력·생성 설정에서 어댑터만 바꾼다. 검색·프롬프트까지 변경한 후보는 `--scope pipeline`으로 전체 파이프라인 성능을 비교한다.
 
 ## 판정 기준
@@ -34,6 +34,14 @@
 
 - 반올림 허용: 예를 들어 `76.725%`에서 소수 둘째 자리 반올림을 허용하면 `"round_places": [2]`로 `76.73%`를 인정한다.
 - 단위 생략 허용: 414번(BDI 지수)처럼 지표만으로 단위가 확정되는 경우 `number.allow_unit_omission: true`를 사용한다. 단위 생략에만 적용하며 잘못된 단위·배수·수치는 감점한다.
+
+## 순수 LLM Judge (`pure_llm`) 모드와 Calibration
+
+기존 규칙·수치 검산 결합 모드(`hybrid`) 외에, 팀 합의에 따라 보정된 **순수 LLM Judge(`pure_llm`)**를 공용 계층(`src/evaluation/`)에서 함께 지원한다.
+
+- **고정 프롬프트 및 앵커**: [`pure_judge.md`](../configs/evaluation/v1/pure_judge.md)와 등급별 균형 6-앵커([`calibration-anchors.json`](../configs/evaluation/v1/calibration-anchors.json))를 결합해 정규식 수치 덮어쓰기 없이 의미·동치 환산·근거 한계·단위 규칙을 일괄 판정한다.
+- **모드 분리 비교**: `score`와 `compare`는 `judge.judge_mode`를 기록해 `hybrid` 결과와 `pure_llm` 결과의 혼합 비교를 차단한다.
+- **보정 게이트 기준** ([`calibration-policy.json`](../configs/evaluation/v1/calibration-policy.json)): Hold-out 보정 패널 대비 `Exact Accuracy >= 0.85`, `Cohen's κ >= 0.75`, `Weighted κ >= 0.80`, `Critical False Pass == 0`, `Review Rate <= 0.15`. (직전 검증 실측: 독립 12/02 기준 `95.8%`, `κ=0.920`, `Weighted κ=0.867`, `False Pass=0`.)
 
 ## 결과 해석과 사후 사람 검토
 

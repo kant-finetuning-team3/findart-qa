@@ -5,7 +5,7 @@
 ## 출발점
 
 - 공통 준비 파일은 `scripts/prepare_findart.py`에서 생성한다. 문서 식별자와 `source_references`를 그대로 검색 입력으로 쓴다. PR 준비 시 대조한 공통 커밋은 `125a04f1dd5e024d45c3c50157476a2987388af1`이다. [데이터 준비](../../../../scripts/prepare_findart.py)
-- 현재 평가기는 후보 `retrieved_document_ids`와 순서 있는 실제 `contexts[{document_id,text}]`를 각각 읽고, 제공한 `context_sha256`을 확인한다. 정답 지문이 후보에 있는지와 답에 필요한 행이 최종 입력에 있는지를 따로 측정한다. 정답·근거 행과 QA에 딸린 정답 출처는 채점에만 쓴다. [평가기](../../../../src/evaluation.py) · [공통 채점표 사용법](../../../../docs/train-dev-grading.md)
+- 현재 평가기는 후보 `retrieved_document_ids`와 순서 있는 실제 `contexts[{document_id,text}]`를 각각 읽고, 제공한 `context_sha256`을 확인한다. 정답 지문이 후보에 있는지와 답에 필요한 행이 최종 입력에 있는지를 따로 측정한다. 정답·근거 행과 QA에 딸린 정답 출처는 채점에만 쓴다. [평가기](../../../../src/evaluation/__init__.py) · [공통 채점표 사용법](../../../../docs/train-dev-grading.md)
 - 팀 기본 모델은 Qwen3-14B다. 이 기록의 734→153토큰은 조사 당시 Qwen3.5-9B로 측정했다. 같은 표·줄 번호를 고정해 현행 모델의 문맥 예산과 전체 요청 비용을 측정한다. [팀 모델과 데이터](../../../../README.md) · [토큰 측정 조건](measurements.md)
 
 ## 구현 순서와 완료 조건

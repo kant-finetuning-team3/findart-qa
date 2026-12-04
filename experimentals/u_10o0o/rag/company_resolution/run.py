@@ -13,6 +13,7 @@ from routing import previous_topic, route
 
 
 HERE = Path(__file__).resolve().parent
+FIXTURES = HERE / "fixtures"
 ROOT = HERE.parents[3]
 DEFAULT_OUT = ROOT / "data/experiments/issuer-structure-answers-v5"
 VECTOR_DIR = ROOT / "data/experiments/filing-block-vectors"
@@ -364,7 +365,7 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--out", type=Path, default=DEFAULT_OUT)
     add_search_args(cli)
-    cli.add_argument("--dialogues", type=Path, default=HERE / "dialogues.json")
+    cli.add_argument("--dialogues", type=Path, default=FIXTURES / "dialogues.json")
     cli.add_argument("--track", choices=("dev", "dialogues", "both"), default="both")
     cli.add_argument("--arm", choices=("history-only", "catalog-first-turn"))
     args = cli.parse_args()
@@ -389,7 +390,7 @@ def main():
     (args.out / "catalog.json").write_text(compact(meta), encoding="utf-8")
     tracks = {}
     if args.track in {"dev", "both"}:
-        selected = read(HERE / "dev-ids.json")
+        selected = read(FIXTURES / "dev-ids.json")
         # Read only the question ID and original wording. Gold fields never enter retrieval or generation.
         qa = {
             r["question_id"]: r["question"]

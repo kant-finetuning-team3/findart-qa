@@ -1,0 +1,17 @@
+{
+  "run_id": "judge_calibration_v1",
+  "split": "calibration",
+  "sample_size": 30,
+  "seed": 42,
+  "max_anchors": 6,
+  "max_anchors_per_grade": 2,
+  "output_dir": "data/experiments/u_10o0o/judge_calibration_v1",
+  "prompt_path": "configs/evaluation/v1/pure_judge.md",
+  "thresholds": {
+    "min_exact_accuracy": 0.85,
+    "min_cohens_kappa": 0.75,
+    "min_weighted_kappa": 0.80,
+    "max_critical_false_passes": 0,
+    "max_review_rate": 0.15
+  }
+}

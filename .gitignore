@@ -1,2 +1,17 @@
+# Data & local experiment outputs
 /data/
+
+# Python & packaging
 __pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+
+# Notebooks & local environment
+.ipynb_checkpoints/
+.env
+.env.*
+!.env.example
+.DS_Store

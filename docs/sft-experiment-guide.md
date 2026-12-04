@@ -1,25 +1,24 @@
 # SFT(지도 미세 조정) 팀 확정 기준 및 실험 가이드
 
-> **3초 요약 (2026-12-03 팀 확정 반영) — "출발선과 결승선만 맞추고, 주행 전략은 각자 자유"**
-> - **자율 (`Free`)**: 개인 `Train`/`Dev` 구성 · `SFT`(Supervised Fine-Tuning, 지도 미세 조정) 학습 전략 (개인 `Dev`로 본인 후보 **1개** 선정)
-> - **고정 (`Lock`)**: **`P0 + greedy` 기준선([`v1.json`](../configs/sft-baseline/v1.json)) 동일 조건** · `Test` 지문 제외 · **공통 실험 기록 3요소** · **SFT 공통 `Test 200` 최종 1회 평가**
-> - 관련 기준선 문서: [`docs/sft-baseline.md`](sft-baseline.md) · [`docs/team-rules.md`](team-rules.md)
+2026-12-03 팀 확정 기준에 따라 **자율(`Free`: 개인 Train/Dev·학습 전략)** 과 **고정(`Lock`: `P0 + greedy` 기준선·Test 제외·공통 기록·Test 200 최종 1회 평가)** 의 경계를 정의한다.
+
+- 관련 문서: [`docs/sft-baseline.md`](sft-baseline.md) · [`docs/team-rules.md`](team-rules.md) · [`docs/architecture.md`](architecture.md)
 
 ---
 
-## 1. 확정 진행 구조 & 방향성 3대 원칙
+## 1. 진행 구조 및 3대 원칙
 
-1. **지식은 `RAG`, 습관은 `SFT`**: 공시 숫자를 외우게 하지 말고, 본문을 읽고 답하는 **4대 약점 교정 + 정상 대조군**을 균형 학습합니다.
-2. **`Colab L4`에서도 `8,192` 전수 학습 가능**: `NVIDIA L4` 스모크 실측 결과 **QLoRA**(Quantized LoRA, 4비트 양자화 저랭크 적응)가 **`7,981`토큰까지 OOM(Out Of Memory) 0건(최대 `17.88 GiB`)** 으로 통과했습니다. *(단, `batch_size=1` 고정 + `grad_accum` 필수)*
-3. **발제 핵심 = 점수보다 '통제된 전후 설명'**: 수치 합격선은 없으며, **공통 실험 기록(타깃 오류·데이터 구성·개선/악화 원문)** 과 정직한 한계 기록이 평가 기준입니다.
+1. **지식은 `RAG`, 습관은 `SFT`**: 공시 수치를 암기시키지 않고 본문 근거 기반의 **[4대 약점](sft-baseline.md#3-sft가-겨냥할-4대-약점-표적-test-200-오답-해부) 교정 + 정상 대조군**을 균형 학습한다. (`DPO` 등 타 정렬 기법은 후순위)
+2. **`Colab L4` 8,192 토큰 전수 학습 가능**: `NVIDIA L4` 스모크 실측에서 `QLoRA`가 `7,981`토큰까지 `OOM 0`건(최대 `17.88 GiB`)으로 통과했다. (`batch_size=1` 고정 + `grad_accum` 필수)
+3. **핵심 평가 관점 = 통제된 전후 설명**: 절대 점수 합격선 대신 **공통 실험 기록(표적 오류·데이터 구성·개선/악화 원문)** 과 한계 기록의 명확성을 기준으로 삼는다.
 
 ```mermaid
 flowchart LR
-    B["0. 기준선 고정 (v1.json)"] --> D["1. 개인 Train/Dev 설계 (Test 제외)"]
+    B["0. 기준선 고정 (v1.json)"] --> D["1. 개인 Train/Dev 설계 (Test 지문 제외)"]
     D --> T["2. 각자 SFT 학습 (L4, batch=1)"]
     T --> P["3. 개인 Dev로 후보 1개 선정"]
     P --> E["4. SFT 공통 Test 200 평가 (동일 P0+greedy)"]
-    E --> F["5. 배포 모델 선정 -> 시연"]
+    E --> F["5. 배포 모델 선정 -> RAG/시연 연결"]
 ```
 
 ---
@@ -29,14 +28,22 @@ flowchart LR
 | 구분 | 팀 공통 고정 (**Lock**) | 각자 자율 (**Free**) |
 | --- | --- | --- |
 | **모델 · 환경** | `unsloth/Qwen3-14B-unsloth-bnb-4bit` (`46105e24`), **`L4 BF16`**, `r<=16`, `batch=1` | `lr`, `epoch`, `grad_accum`, `max_seq_len` |
-| **포맷 · 평가** | [`configs/sft-baseline/v1.json`](../configs/sft-baseline/v1.json) 동일 (`P0`, `thinking=False`, `greedy`) | SFT 학습 방식 (`DPO`는 후순위, 선호쌍 3쌍만 필수) |
-| **데이터 · Dev** | **`Test` 문항 및 지문 학습 절대 제외** (수업 Test 전체 `qa_test_candidates.jsonl` 및 `test.json` 기준) | **개인 `Train`/`Dev` 규모·구성 자유** (통일 불필요) |
-| **실험 기록** | **공통 기록 3요소**: ① 공략 오류 ② 데이터 구성 ③ **실제 개선·악화 답변** | 추가 로그(`W&B` 등) |
-| **최종 비교 · 배포** | **후보 1개 확정 → [SFT 공통 Test 200문항](../configs/evaluation/v1/sets/sft-test-200.json) 1회 평가 → 배포 선정** | 개인 `Dev` 기반 후보 선정 기준 |
+| **포맷 · 평가** | [`configs/sft-baseline/v1.json`](../configs/sft-baseline/v1.json) 동일 (`P0`, `thinking=False`, `greedy`) | SFT 학습 방식 (`DPO`는 후순위, [선호쌍](architecture.md#2-선호쌍-최소-형식) 3쌍+ 필수) |
+| **데이터 · Dev** | **`Test` 문항 및 지문 학습 절대 제외** (`qa_test_candidates.jsonl` 및 `test.json` 기준) | **개인 `Train`/`Dev` 규모·구성 자유** (문서 그룹 단위 분리 필수) |
+| **실험 기록** | **[`report.md` 표준 템플릿](team-rules.md#개인-실험-reportmd-표준-템플릿) 공통 기록 3요소** | 추가 로그 (`W&B`, Langfuse 등) |
+| **최종 비교 · 배포** | **후보 1개 확정 → [SFT 공통 Test 200](../configs/evaluation/v1/sets/sft-test-200.json) 1회 평가 → [어댑터 매니페스트](architecture.md#1-sft-실행-및-어댑터-산출물) 저장** | 개인 `Dev` 기반 후보 선정 기준 |
 
-개인 Dev에서 어댑터 하나를 고른 뒤 [SFT 전용 200개 ID](../configs/evaluation/v1/sets/sft-test-200.json)로 한 번 평가합니다. 기준선과 후보에 같은 지정 지문(Oracle), P0 프롬프트, greedy 설정을 사용합니다. 후보 생성에는 Release의 `questions.jsonl`과 준비한 공시 지문을 사용하고, 이미 생성된 P0 답변은 `predictions.jsonl`에서 받습니다. [P0 답변과 문항 다운로드](https://github.com/kant-finetuning-team3/findart-qa/releases/tag/eval-sft-test-200-p0-v1)
+> [!NOTE]
+> **개인 `Dev` 검수 참고**: `train-dev` [`answer-key.json`](../configs/evaluation/v1/answer-key.json)은 현재 `human_reviewed=0/12,016`이므로, 개인 `Dev` 문항은 원문과 기대답변을 사전 확인하고 사용한다. (`A100` 사용 금지, `r>16` 실험 시 튜터 사전 확인)
 
-프로젝트 루트에서 다음 명령으로 공통 채점표의 SFT 200개 기준을 꺼냅니다. `--split test`의 기본 ID는 프롬프트·RAG용 200개이므로 SFT에서는 `--ids`를 지정합니다.
+---
+
+## 3. SFT 공통 Test 200 최종 평가 절차
+
+개인 Dev에서 최종 어댑터 1개를 선정한 뒤 [SFT 전용 200개 ID](../configs/evaluation/v1/sets/sft-test-200.json)(오류 130개 + 정상 70개)로 1회 평가한다. 기준선과 후보에 동일한 지정 지문(Oracle), `P0` 프롬프트, `greedy` 설정을 적용한다.
+
+- 문항(`questions.jsonl`)과 저장된 기준선 `P0` 답변(`predictions.jsonl`): [SFT Test 200 Release](https://github.com/kant-finetuning-team3/findart-qa/releases/tag/eval-sft-test-200-p0-v1)
+- 프로젝트 루트에서 아래 명령으로 SFT 200개 채점 키를 추출한 뒤 [채점 CLI 안내](train-dev-grading.md#4-judge-실행과-점수-확인)에 따라 P0와 후보를 같은 Judge로 채점·비교한다.
 
 ```bash
 python3 scripts/evaluate.py select-key --split test \
@@ -44,33 +51,13 @@ python3 scripts/evaluate.py select-key --split test \
   --out data/evaluation/sft-test-200-key.v1.json
 ```
 
-P0와 후보의 저장된 답변을 같은 Judge로 채점합니다. 전체 완전 충족률과 함께, 선정 당시 오류 130개와 정상 70개에서 같은 Judge가 관찰한 교정·회귀 건수를 기록합니다. 선정 검수 등급과 최종 Judge 등급은 다를 수 있습니다. [팀 결과표](../reports/test-results.md#sft-공통-test-200-선정-검수)
-
-> [!NOTE]
-> **개인 `Dev` 검수 참고**: `train-dev` [`answer-key.json`](../configs/evaluation/v1/answer-key.json)은 현재 **`human_reviewed=0/12,016`** 이므로, 개인 `Dev`로 쓸 문항은 원문과 기대답변을 사전 확인하고 쓰는 것이 안전합니다. (`A100` 사용 금지, `r>16` 실험 시 튜터 사전 확인)
+전체 완전 충족률과 함께, 선정 당시 오류 130개와 정상 70개 각각에서 같은 Judge가 관찰한 교정·회귀 건수를 기록한다. 선정 검수 등급과 최종 Judge 등급은 다를 수 있다. ([팀 결과표](../reports/test-results.md#sft-공통-test-200-선정-검수))
 
 ---
 
-## 3. 공통 공략 표적: 베이스라인 4대 약점 (`P0 + greedy`)
+## 4. L4 스모크 실측 결과 (`8,192` 무잘림 학습 확인)
 
-```text
-[기존 무작위 Test에서의 베이스라인(P0+greedy, 139/200=69.5%) 오답 52건 4대 약점 (자체 1차 채점 · 중복 태그)]
-1위 요구 · 행 누락    | ████████████████████████████  28건 (항목 23 + 행 5)
-2위 계산 · 방향 오류  | ████████████████████          20건
-3위 대상 · 계정 · 기간| █████████████                 13건 (계정 10 + 기간 3)
-4위 단위 · 환산 오류  | ████████                       8건 (환각은 단 3건=1.5% · Test는 봉인 유지)
-```
-
-- **공통 실험 기록 양식** (각자 `experimentals/<본인-폴더>/` 문서에 필수 기록):
-  1. **공략한 오류 유형**: 위 4대 약점 중 무엇을 줄이려 했는지
-  2. **데이터 구성 방식**: 학습·개인 `Dev` 규모, `document_id` 분리, 오답/정상 배합 및 정답 정제 방식
-  3. **실제 변화 사례**: 개인 `Dev`에서 **실제로 좋아진 답변**과 **오히려 나빠진(또는 미개선) 답변** 원문
-
----
-
-## 4. L4 스모크 실측 결과 (`8,192` 무잘림 학습 가능 확인)
-
-> `qa_train_dev_candidates.jsonl`(`12,016`)에서 보정·기존 개발 지문 `186`개를 제외한 **가용 풀 `8,433`문항** 전수 측정(`>8,192` **`0`건**) + `NVIDIA L4` (`batch=1`, 로드 `10.61 GiB`) 5스텝 실측 결과 **OOM `0`건**.
+`qa_train_dev_candidates.jsonl`(`12,016`)에서 보정·기존 개발 지문 `186`개를 제외한 **가용 풀 `8,433`문항** 전수 측정(`>8,192` **`0`건**) 및 `NVIDIA L4` (`batch=1`, 로드 `10.61 GiB`) 5스텝 실측 결과 **OOM `0`건**을 확인했다.
 
 | 구간 | 가용 문항 (누적) | 실측 ID | 토큰 (정답) | 상태 | `loss` (`1→5`스텝) | 최대 `VRAM` | 소요 |
 | --- | ---: | ---: | ---: | :---: | --- | ---: | ---: |
@@ -78,11 +65,11 @@ P0와 후보의 저장된 답변을 같은 Judge로 채점합니다. 전체 완�
 | `<= 4,096` | `3,053` (`65.1%`) | `9189` | `4,095` (`990`) | `ok` | `0.582 → 0.093` | **`17.43 GiB`** | `35.4s` |
 | `<= 8,192` | `2,942` (`100.0%`) | `1294` | `7,981` (`3,537`) | `ok` | `0.042 → 0.004` | **`17.73 GiB`** | `77.2s` |
 
-- **안전 세팅**: `max_seq_length=8,192` + **`per_device_train_batch_size=1` 고정** + `gradient_accumulation_steps` (가용 풀 `100%` 커버).
+- **안전 세팅**: `max_seq_length=8,192` + **`per_device_train_batch_size=1` 고정** + `gradient_accumulation_steps` (가용 풀 `100%` 커버)
 
 ---
 
-## 5. 12/3 → 12/11 일정 & 발제 필수 체크리스트
+## 5. 일정 및 발제 필수 체크리스트
 
 ```text
 12/03(목) SFT 기준선(PR #14)·방향 확정 · L4 스모크 실측 완료
@@ -94,6 +81,6 @@ P0와 후보의 저장된 답변을 같은 Judge로 채점합니다. 전체 완�
 ```
 
 - [ ] **데이터**: `Test` 문항·지문(`document_id`) 학습 완전 제외 + 개인 `Dev` 키 사전 확인
-- [ ] **학습·기록**: `P0 + greedy` 기준선과 동일 포맷 + 공통 기록 3요소(타깃·데이터·개선/악화 사례) 작성
-- [ ] **최종 평가**: 개인 후보 **1개** 확정 후 **SFT 공통 `Test 200`문항** 1회 평가
-- [ ] **발제 필수**: 선호쌍 3쌍+(학습 문서만) · STEP 5 `RAG` 20+문항 원문 대조 · STEP 6 시연 녹화
+- [ ] **학습·기록**: `P0 + greedy` 기준선과 동일 포맷 + [`report.md` 표준 양식](team-rules.md#개인-실험-reportmd-표준-템플릿) 작성
+- [ ] **최종 평가**: 개인 후보 **1개** 확정 후 **SFT 공통 `Test 200`문항** 1회 평가 + [`run_manifest.json`](architecture.md#1-sft-실행-및-어댑터-산출물) 보관
+- [ ] **발제 필수**: [선호쌍](architecture.md#2-선호쌍-최소-형식) 3쌍+(학습 문서만) · STEP 5 `RAG` 20+문항 원문 대조 · STEP 6 시연 녹화

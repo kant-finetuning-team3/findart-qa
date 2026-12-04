@@ -11,8 +11,13 @@ for p in (str(ROOT), str(PIPELINE_DIR)):
         sys.path.insert(0, p)
 
 from build_dataset import assemble_sft_records, sample_by_group_cap  # noqa: E402
+from curate_dataset import (  # noqa: E402
+    min_fact_token_recall,
+    passes_numeric_contract,
+    synthesize_answer_from_facts,
+)
 from src.baseline import load_baseline  # noqa: E402
-from src.corpus import IsolatedCorpus, disclosure_groups  # noqa: E402
+from src.corpus import IsolatedCorpus, disclosure_groups, load_train_dev_corpus  # noqa: E402
 from src.evaluation import load, text_hash  # noqa: E402
 
 
@@ -98,3 +103,34 @@ class PipelineTests(unittest.TestCase):
         self.assertLessEqual(cfg["lora"]["r"], 16)
         self.assertEqual(cfg["data"]["max_seq_length"], 8192)
         self.assertEqual(cfg["training"]["lr_scheduler_type"], "cosine")
+
+    def test_curate_helpers_and_frozen_dev_isolation(self):
+        facts = [
+            {
+                "id": "f1",
+                "expect": "2024년 매출은 44조 6,216억원이다.",
+                "number": {"value": "446216", "unit": "억원"},
+            },
+            {
+                "id": "f2",
+                "expect": "비중 차이는 75.30%p다.",
+                "number": {"value": "75.30", "unit": "%p"},
+            },
+            {
+                "id": "f3",
+                "expect": "영업이익률은 약 3.90%다.",
+                "number": {"value": "3.898", "unit": "%", "round_places": [2]},
+            },
+        ]
+        synthesized = synthesize_answer_from_facts(facts)
+        self.assertTrue(passes_numeric_contract(facts, synthesized))
+        self.assertFalse(
+            passes_numeric_contract([facts[1]], "비중 차이는 75.30%입니다.")
+        )
+        self.assertGreaterEqual(min_fact_token_recall(facts, synthesized), 0.9)
+
+        # 고정 Dev ID 120건은 Test·Calibration 보호 그룹과 겹치지 않아야 한다.
+        dev_ids = load(PIPELINE_DIR / "configs/dev_ids.json")
+        self.assertEqual(len(dev_ids), 120)
+        corpus = load_train_dev_corpus()
+        corpus.assert_no_leakage([], dev_ids)

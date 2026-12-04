@@ -1,4 +1,5 @@
 """Compare excerpt alternatives and selection instructions with a frozen RRF search history."""
+
 import argparse
 import hashlib
 import json
@@ -13,7 +14,7 @@ from luna_tools import FINISH, selected_evidence
 from models import Models, compact
 from retrieve_eval import RAG_OUT, write_rows
 from retrieval import ratio_evidence
-from run import HERE, ROOT, VECTOR_DIR, lines, read, retrieve
+from run import FIXTURES, HERE, ROOT, VECTOR_DIR, lines, read, retrieve
 
 OUT = ROOT / "data/experiments/issuer-rag-selection-cross-v1"
 ARM = "catalog-first-turn"
@@ -62,18 +63,33 @@ def freeze(row, index, cache, cfg):
                 body = json.loads(compact(data))
             return response, trace
 
-    replay = retrieve(question, {}, ARM, index, Capture(cfg, cache, retrieval_only=True), cfg)
+    replay = retrieve(
+        question, {}, ARM, index, Capture(cfg, cache, retrieval_only=True), cfg
+    )
     if body is None or replay["contexts"] != row["contexts"]:
-        raise ValueError("Cached final request or selected source differs from the frozen run")
-    observed = [c for s in planner["searches"] for c in s["ranks"]] + planner.get("reads", [])
+        raise ValueError(
+            "Cached final request or selected source differs from the frozen run"
+        )
+    observed = [c for s in planner["searches"] for c in s["ranks"]] + planner.get(
+        "reads", []
+    )
     records = {r["source_id"]: r for r in observed}
     known, alternates, by_source = {}, [], {}
     plan = json.loads(body["input"][0]["content"])["interpretation"]
-    literal = question.replace(plan["raw"], plan["company"]) if plan.get("raw") and plan["company"] else question
+    literal = (
+        question.replace(plan["raw"], plan["company"])
+        if plan.get("raw") and plan["company"]
+        else question
+    )
     current_scope = planner["searches"][0]
-    if any((s["company"], s["doc_type"]) != (current_scope["company"], current_scope["doc_type"])
-           for s in planner["searches"]):
-        raise ValueError("Expected the same issuer and filing-type scope throughout the frozen search")
+    if any(
+        (s["company"], s["doc_type"])
+        != (current_scope["company"], current_scope["doc_type"])
+        for s in planner["searches"]
+    ):
+        raise ValueError(
+            "Expected the same issuer and filing-type scope throughout the frozen search"
+        )
     for msg in body["input"]:
         if msg.get("type") != "function_call_output":
             continue
@@ -84,14 +100,31 @@ def freeze(row, index, cache, cfg):
             record = records[sid]
             parent = record["document_id"]
             doc = index.docs[index.positions[parent]]
-            refs = [r for r in doc["source_references"]
-                    if (not current_scope["company"] or r["company"] == current_scope["company"])
-                    and (not current_scope["doc_type"] or r["doc_type"] == current_scope["doc_type"])]
-            if (not refs or digest(c["excerpt"].encode()) != record["excerpt_sha256"]
-                    or ranges(record["full_source_lines"]) != c["source_lines"]):
+            refs = [
+                r
+                for r in doc["source_references"]
+                if (
+                    not current_scope["company"]
+                    or r["company"] == current_scope["company"]
+                )
+                and (
+                    not current_scope["doc_type"]
+                    or r["doc_type"] == current_scope["doc_type"]
+                )
+            ]
+            if (
+                not refs
+                or digest(c["excerpt"].encode()) != record["excerpt_sha256"]
+                or ranges(record["full_source_lines"]) != c["source_lines"]
+            ):
                 raise ValueError("Source identity, scope or exact excerpt changed")
-            known[sid] = {"document_id": parent, "block_start": record["block_start"], "source_references": refs,
-                          "text": c["excerpt"], "full_source_lines": record["full_source_lines"]}
+            known[sid] = {
+                "document_id": parent,
+                "block_start": record["block_start"],
+                "source_references": refs,
+                "text": c["excerpt"],
+                "full_source_lines": record["full_source_lines"],
+            }
             by_source[(parent, c["excerpt"], tuple(record["full_source_lines"]))] = sid
     if set(known) != set(records):
         raise ValueError("Incomplete observation history")
@@ -105,10 +138,17 @@ def freeze(row, index, cache, cfg):
         by_source[signature] = another
         alternate = {**hit, "text": text, "full_source_lines": nums}
         known[another] = alternate
-        card = {"source_id": another, "same_filing_as": sid, "excerpt": text, "source_lines": ranges(nums)}
+        card = {
+            "source_id": another,
+            "same_filing_as": sid,
+            "excerpt": text,
+            "source_lines": ranges(nums),
+        }
         calc = ratio_evidence(literal, [alternate], literal)
         if calc:
-            card["table_calculations"] = [{k: v[k] for k in ("row", "column", "formula")} for v in calc]
+            card["table_calculations"] = [
+                {k: v[k] for k in ("row", "column", "formula")} for v in calc
+            ]
         alternates.append(card)
     return {**item, "body": body, "known": known, "alternates": alternates}
 
@@ -117,26 +157,54 @@ def prepare(args, cfg):
     run = read(args.source / "run.json")
     corpus = ROOT / "data/prepared/rag_documents.jsonl"
     trace = args.source / (ARM + "-dev.jsonl")
-    if (run["config"] != cfg or run["corpus_sha256"] != digest(corpus.read_bytes())
-            or any(digest((HERE / name).read_bytes()) != h for name, h in run["code_sha256"].items())):
-        raise ValueError("Original retrieval code, config and corpus must match the frozen source run")
+    if (
+        run["config"] != cfg
+        or run["corpus_sha256"] != digest(corpus.read_bytes())
+        or any(
+            digest((HERE / name).read_bytes()) != h
+            for name, h in run["code_sha256"].items()
+        )
+    ):
+        raise ValueError(
+            "Original retrieval code, config and corpus must match the frozen source run"
+        )
     frozen = args.out / "frozen.jsonl"
     manifest = args.out / "frozen-manifest.json"
-    signature = {"source_run": digest((args.source / "run.json").read_bytes()), "source_traces": digest(trace.read_bytes())}
+    signature = {
+        "source_run": digest((args.source / "run.json").read_bytes()),
+        "source_traces": digest(trace.read_bytes()),
+    }
     if frozen.exists() and manifest.exists():
         if read(manifest) != {**signature, "frozen": digest(frozen.read_bytes())}:
-            raise ValueError("Source traces or frozen inputs changed; use a new output directory")
+            raise ValueError(
+                "Source traces or frozen inputs changed; use a new output directory"
+            )
         return list(lines(frozen))
     rows = list(lines(trace))
-    if [r["question_id"] for r in rows] != read(HERE / "rag-dev-ids.json"):
+    if [r["question_id"] for r in rows] != read(FIXTURES / "rag-dev-ids.json"):
         raise ValueError("Expected the project's frozen Dev questions in order")
-    idx = HybridIndex(list(lines(corpus)), cfg, None, args.vector_dir, device=args.device, compare_ranks=True)
+    idx = HybridIndex(
+        list(lines(corpus)),
+        cfg,
+        None,
+        args.vector_dir,
+        device=args.device,
+        compare_ranks=True,
+    )
     if idx.dense.manifest != run["dense"]:
         raise ValueError("Frozen vector index changed")
     # Rebuild the exact original request from cached live responses. This phase has no model network access.
-    with patch.dict(os.environ, OPENAI_API_KEY="offline"), patch("models.post", side_effect=ValueError("Missing baseline cache")):
+    with (
+        patch.dict(os.environ, OPENAI_API_KEY="offline"),
+        patch("models.post", side_effect=ValueError("Missing baseline cache")),
+    ):
         with ThreadPoolExecutor(max_workers=args.workers) as pool:
-            write_rows(frozen, pool.map(lambda r: freeze(r, idx, args.source / "planner-cache", cfg), rows))
+            write_rows(
+                frozen,
+                pool.map(
+                    lambda r: freeze(r, idx, args.source / "planner-cache", cfg), rows
+                ),
+            )
     manifest.write_text(compact({**signature, "frozen": digest(frozen.read_bytes())}))
     return list(lines(frozen))
 
@@ -155,7 +223,9 @@ def request_for(item, condition):
             raise ValueError("Expected the last observation before retrieval ended")
         observed = json.loads(last["output"])
         observed["same_filing_alternatives"] = item["alternates"]
-        observed["alternative_instruction"] = "같은 공시의 다른 발췌다. same_filing_as와 대조해 한 공시에서 한 발췌만 선택한다."
+        observed["alternative_instruction"] = (
+            "같은 공시의 다른 발췌다. same_filing_as와 대조해 한 공시에서 한 발췌만 선택한다."
+        )
         history[-1] = {**last, "output": compact(observed)}
         body["input"] = history
         return body, item["known"]
@@ -171,7 +241,10 @@ class Selector(Models):
     def call(self, name, url, body, key=None):
         ident = digest(compact([name, url, body, None]).encode())
         filename = ident + ".json"
-        if self.baseline_cache is not None and (self.baseline_cache / filename).is_file():
+        if (
+            self.baseline_cache is not None
+            and (self.baseline_cache / filename).is_file()
+        ):
             return read(self.baseline_cache / filename), {"id": ident, "cached": True}
         if self.offline and not (self.cache / filename).is_file():
             raise ValueError("Missing selector response for offline replay")
@@ -181,30 +254,73 @@ class Selector(Models):
 def choose(item, condition, client, key):
     basic = {k: item[k] for k in ("question_id", "question", "retrieved_document_ids")}
     if item["body"] is None:
-        return {**basic, "status": "ok", "decision": "presearch_clarify", "contexts": [], "ids": [], "calls": []}
+        return {
+            **basic,
+            "status": "ok",
+            "decision": "presearch_clarify",
+            "contexts": [],
+            "ids": [],
+            "calls": [],
+        }
     body, known = request_for(item, condition)
     calls = []
     for attempt in range(2):
         response, trace = client.call("rag-tools", URL, body, key)
-        calls.append({"id": trace["id"], "response_id": response["id"], "usage": response["usage"]})
-        if response.get("status") == "incomplete" and response.get("incomplete_details", {}).get("reason") == "max_output_tokens":
+        calls.append(
+            {
+                "id": trace["id"],
+                "response_id": response["id"],
+                "usage": response["usage"],
+            }
+        )
+        if (
+            response.get("status") == "incomplete"
+            and response.get("incomplete_details", {}).get("reason")
+            == "max_output_tokens"
+        ):
             # Keep the same live output budget in every condition. This question stays in the denominator.
-            return {**basic, "status": "error", "decision": "output_limit", "contexts": [], "ids": [], "calls": calls}
+            return {
+                **basic,
+                "status": "error",
+                "decision": "output_limit",
+                "contexts": [],
+                "ids": [],
+                "calls": calls,
+            }
         outputs = [v for v in response["output"] if v["type"] == "function_call"]
-        if response.get("status") != "completed" or len(outputs) != 1 or outputs[0]["name"] != FINISH["name"]:
+        if (
+            response.get("status") != "completed"
+            or len(outputs) != 1
+            or outputs[0]["name"] != FINISH["name"]
+        ):
             raise ValueError("Missing completed finish_retrieval function call")
         call = outputs[0]
         try:
             args = json.loads(call["arguments"])
-            contexts = selected_evidence(args, known, client.config["retrieval"]["context_documents"])
+            contexts = selected_evidence(
+                args, known, client.config["retrieval"]["context_documents"]
+            )
         except ValueError as error:
             if attempt:
-                raise ValueError("Invalid source selection after one correction") from error
-            message = {"type": "function_call_output", "call_id": call["call_id"], "output": compact({"error": str(error)})}
+                raise ValueError(
+                    "Invalid source selection after one correction"
+                ) from error
+            message = {
+                "type": "function_call_output",
+                "call_id": call["call_id"],
+                "output": compact({"error": str(error)}),
+            }
             body = {**body, "input": [*body["input"], *response["output"], message]}
             continue
-        return {**basic, "status": "ok", "decision": args["status"], "missing": args.get("missing", []),
-                "contexts": contexts, "ids": args["source_ids"], "calls": calls}
+        return {
+            **basic,
+            "status": "ok",
+            "decision": args["status"],
+            "missing": args.get("missing", []),
+            "contexts": contexts,
+            "ids": args["source_ids"],
+            "calls": calls,
+        }
 
 
 def main():
@@ -216,8 +332,13 @@ def main():
     cli.add_argument("--workers", type=int, choices=range(1, 9), default=6)
     cli.add_argument("--prepare-only", action="store_true")
     cli.add_argument("--cached-only", action="store_true")
-    cli.add_argument("--repeat-ids", type=int, nargs="+", metavar="ID",
-                     help="Independently repeat these frozen questions in a separate response cache")
+    cli.add_argument(
+        "--repeat-ids",
+        type=int,
+        nargs="+",
+        metavar="ID",
+        help="Independently repeat these frozen questions in a separate response cache",
+    )
     args = cli.parse_args()
     key = os.environ.get("OPENAI_API_KEY")
     if not (key or args.prepare_only or args.cached_only):
@@ -237,13 +358,19 @@ def main():
         client = Selector(cfg, args.out / "repeat-cache", offline=args.cached_only)
         prefix = "repeat-"
     else:
-        client = Selector(cfg, args.out / "selector-cache", baseline_cache=args.source / "planner-cache",
-                          offline=args.cached_only)
+        client = Selector(
+            cfg,
+            args.out / "selector-cache",
+            baseline_cache=args.source / "planner-cache",
+            offline=args.cached_only,
+        )
         prefix = ""
     for condition in CONDITIONS:
         with ThreadPoolExecutor(max_workers=args.workers) as pool:
-            write_rows(args.out / (prefix + condition + ".jsonl"),
-                       pool.map(lambda i: choose(i, condition, client, key), items))
+            write_rows(
+                args.out / (prefix + condition + ".jsonl"),
+                pool.map(lambda i: choose(i, condition, client, key), items),
+            )
     print("Four conditions completed", flush=True)
 
 

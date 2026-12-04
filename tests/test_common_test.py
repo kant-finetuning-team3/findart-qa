@@ -1,4 +1,5 @@
-"""Keep the downloadable QA rows and shared scoring IDs on the same frozen Test panel."""
+"""다운로드한 QA 행과 공통 채점 ID가 동일한 동결 Test 패널을 유지하도록 검증한다."""
+
 import unittest
 
 from scripts.prepare_findart import common_test_question_ids

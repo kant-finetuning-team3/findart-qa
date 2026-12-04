@@ -8,10 +8,11 @@ FinDart 공시 질의응답에 적용할 코드·모듈·인터페이스 규약�
 
 | 경로 | 현재 구현 상태 | 역할과 승격 대상 |
 | --- | --- | --- |
-| `src/` | `evaluation.py`, `evaluation_reports.py` 구현 | 팀 공통 모듈. 평가기 외에 **데이터·문서 그룹핑 로더, 기준선 설정·프롬프트 빌더, 모델·LoRA 어댑터 호출부, RAG 그래프**를 기능별로 배치한다. |
-| `scripts/` | `prepare_findart.py`, `evaluate.py` 구현 | 팀 공용 데이터 준비와 배치 평가 CLI 진입점 |
-| `configs/` | `evaluation/v1/`, `sft-baseline/v1.json` 구현 | 평가 기준, 문항 세트, SFT 기준선 고정 설정 |
-| `tests/` | `test_evaluation.py`, `test_common_test.py` 구현 | 채택한 공통 동작·데이터 분할·평가 회귀 검사 |
+| `src/` | `evaluation/` 패키지, `corpus.py`, `baseline.py`, `evaluation_reports.py` 구현 | 팀 공통 모듈. 평가 패키지(`io`, `constants`, `catalog`, `packet`, `numeric`, `grading`, `calibration`, `reporting`)와 데이터 격리·기준선 설정 유틸을 계층별로 배치하며, **모델·LoRA 어댑터 호출부, RAG 그래프**를 기능별로 추가한다. |
+| `scripts/` | `prepare_findart.py`, `evaluate.py` 구현 | 팀 공용 데이터 준비와 배치 평가·보정(`hybrid`/`pure_llm`, `calibrate`) CLI 진입점 |
+| `configs/` | `evaluation/v1/`, `sft-baseline/v1.json` 구현 | 평가 기준(`judge.md`·`pure_judge.md`·`calibration-anchors.json`·`calibration-policy.json`), 문항 세트, SFT 기준선 고정 설정 |
+| `tests/` | `test_evaluation.py`, `test_evaluation_modules.py`, `test_pure_judge_calibration.py`, `test_common_test.py`, `test_shared_utils.py`, `test_repo_conventions.py` 구현 | 채택한 공통 동작·데이터 분할·평가·순수 LLM Judge 보정·저장소 규약 회귀 검사 |
+| `AGENTS.md` / `CLAUDE.md` | 루트 규칙 진입점 구현 | 에이전트 자동 인지용 디렉터리 경계·승격·누수 방지 요약 규약 |
 | `experimentals/` | 팀원별 개인 실험 코드 | `experimentals/<github-id>/<track>/` 아래 개인 실험 ([협업 규약](team-rules.md#개인-실험과-공통-반영) 준수) |
 
 > [!NOTE]
@@ -76,3 +77,14 @@ SFT 학습 결과를 RAG 비교(STEP 5)나 FastAPI 시연(STEP 6)에 연결할 �
 | 3위 대상 · 계정 · 기간 | `대상·계정 혼동`, `사건·기간 혼동` | 연결/별도·회사·행·시점 착오 |
 | 4위 단위 · 환산 오류 | `단위·환산 오류` | 원/백만원/억원/%/%p 혼동·누락 |
 | 기타 · 근거 검증 | `지문 밖 주장`, `근거 한계 처리 오류`, `기타` | 환각, 근거 부족 미고지, 형식·완결성 등 |
+
+### 4. 모델 제출 · 복원 · 서비스 응답 최소 규약
+
+발제 필수 체크리스트(평가표 6·7·10번)에 따라 배포 모델 확정 및 FastAPI 시연 연결 시 아래 최소 계약을 준수한다.
+
+- **비공개 Hugging Face Hub 제출 & 새 Colab 복원**:
+  - 저장소 주소, **40자리 커밋 SHA**, 기본 모델 ID·리비전(`46105e245750aad3be7fd1d81c21cb03a0e438ed`), 어댑터 설정(`r`, `lora_alpha`), 새 코랩 복원 설정과 **실제 답변 1건 재현 결과**를 남긴다.
+  - 튜터 배포 요청 시 **팀·요청 종류 / 저장소·브랜치 / 40자리 커밋 SHA 링크 / 모델 ID·버전(LoRA `r`·학습 방식) / 버전 선택 이유 1줄 / 새 코랩 재현 결과** 6요소를 함께 전달한다.
+- **FastAPI 서비스 응답 & 오류 구분 계약**:
+  - 응답 페이로드에는 **답변(`answer`), 근거 출처(`sources`: `document_id`, 회사·공시 유형·발췌), 모델·어댑터 버전(`model_version`), 처리 시간(`latency_ms`), Langfuse `trace_id`, 상태(`status`)** 를 포함한다.
+  - 입력 검증 실패·검색 근거 없음(`evidence_insufficient`)과 모델 엔드포인트 호출 실패(`model_call_failed`)를 명확히 구분해 반환하고, 동일 `trace_id`로 Langfuse에서 실제 입력·응답·오류를 추적한다.

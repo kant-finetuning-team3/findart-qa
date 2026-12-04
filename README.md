@@ -22,6 +22,8 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 ```text
 .
 ├── .gitignore
+├── AGENTS.md
+├── CLAUDE.md
 ├── pyproject.toml
 ├── README.md
 ├── docs/
@@ -42,14 +44,18 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 │   ├── evaluate.py
 │   └── prepare_findart.py
 ├── src/
+│   ├── AGENTS.md
 │   ├── __init__.py
 │   ├── baseline.py
 │   ├── corpus.py
-│   ├── evaluation.py
-│   └── evaluation_reports.py
+│   ├── evaluation/              # 계층형 평가 패키지 (io, constants, catalog, packet, numeric, grading, calibration, reporting)
+│   └── evaluation_reports.py    # 하위 호환 리포팅 파사드
 └── tests/
     ├── test_common_test.py
     ├── test_evaluation.py
+    ├── test_evaluation_modules.py
+    ├── test_pure_judge_calibration.py
+    ├── test_repo_conventions.py
     └── test_shared_utils.py
 ```
 

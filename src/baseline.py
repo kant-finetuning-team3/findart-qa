@@ -1,8 +1,9 @@
-"""Shared baseline config loader, Oracle message builder, and SFT artifact validators."""
+"""SFT·Oracle 기준선 설정 로더, 메시지 빌더 및 산출물 스키마 검증 모듈."""
 
 from pathlib import Path
 
-from src.evaluation import ROOT, load, require
+from src.evaluation.constants import ROOT
+from src.evaluation.io import load, require
 
 BASELINE_PATH = ROOT / "configs/sft-baseline/v1.json"
 
@@ -31,12 +32,12 @@ _REQUIRED_PAIR_KEYS = {
 
 
 def load_baseline(path=BASELINE_PATH):
-    """Load the pinned SFT/Oracle baseline configuration JSON."""
+    """고정된 SFT·Oracle 기준선 설정 JSON을 읽어 반환한다."""
     return load(Path(path))
 
 
 def build_oracle_messages(qa_row, docs, baseline=None, *, question=None):
-    """Format standard system/user chat messages from a QA row and its expected documents."""
+    """QA 행과 지정 공시 지문으로 표준 system/user 채팅 메시지를 구성한다."""
     cfg = load_baseline() if baseline is None else baseline
     doc_ids = qa_row["expected_document_ids"]
     require(
@@ -62,7 +63,7 @@ def build_oracle_messages(qa_row, docs, baseline=None, *, question=None):
 
 
 def validate_run_manifest(manifest):
-    """Validate minimal SFT adapter manifest fields required by docs/architecture.md."""
+    """docs/architecture.md가 요구하는 최소 SFT 어댑터 매니페스트 필드를 검증한다."""
     require(isinstance(manifest, dict), "run_manifest must be a JSON object")
     missing = _REQUIRED_MANIFEST_KEYS - manifest.keys()
     require(not missing, f"run_manifest missing required keys: {sorted(missing)}")
@@ -93,7 +94,7 @@ def validate_run_manifest(manifest):
 
 
 def validate_preference_pair(pair, *, forbidden_doc_ids=None):
-    """Validate a preference pair record against docs/architecture.md minimal schema."""
+    """docs/architecture.md 최소 스키마 기준으로 선호쌍(preference pair) 레코드를 검증한다."""
     require(isinstance(pair, dict), "Preference pair must be a JSON object")
     missing = _REQUIRED_PAIR_KEYS - pair.keys()
     require(not missing, f"Preference pair missing required keys: {sorted(missing)}")

@@ -1,1 +1,1 @@
-"""Shared FinDart QA evaluation, corpus isolation, and baseline utilities."""
+"""FinDart QA 공용 평가, 코퍼스 격리 및 기준선 유틸리티 패키지."""

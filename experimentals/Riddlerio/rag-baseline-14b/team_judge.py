@@ -7,8 +7,10 @@
   python team_judge.py export  --repo <findart-qa> --run baseline.jsonl --out baseline_v2
   python team_judge.py collect --repo <findart-qa> --out baseline_v2 --judged <평가결과 폴더> --model <평가 모델 이름>
   python team_judge.py compare --repo <findart-qa> --base baseline_v2 --candidate prompt-v1_v2
+SFT 노트북(oracle) 결과: export --mode oracle --run <실행>/p0.mine.predictions.jsonl --split dev --out <폴더>
+  팀 공식 Judge와 맞추려면 Codex gpt-6.2-sol(xhigh)로 채점하고 collect --model gpt-6.2-sol --revision xhigh
 """
-import argparse, json, re, subprocess, sys
+import argparse, json, re, shutil, subprocess, sys
 from pathlib import Path
 
 LABEL = re.compile(r'(?:^|\n\n)(?=\[S\d+\] )')
@@ -37,10 +39,16 @@ def to_predictions(run_path, out):
 
 def export(a):
     out = Path(a.out); out.mkdir(parents=True, exist_ok=False)
-    ids = to_predictions(a.run, out / 'predictions.jsonl')
+    if a.mode == 'oracle':   # SFT 노트북 출력은 이미 팀 oracle 형식
+        shutil.copyfile(a.run, out / 'predictions.jsonl')
+        ids = [json.loads(l)['question_id'] for l in open(a.run, encoding='utf-8')]
+    else:
+        ids = to_predictions(a.run, out / 'predictions.jsonl')
+    if a.ids:                # 예측 파일 중 일부만 채점할 때
+        ids = json.loads(Path(a.ids).read_text())
     (out / 'ids.json').write_text(json.dumps(ids))
     evaluate(a.repo, 'select-key', '--split', a.split, '--ids', out / 'ids.json', '--out', out / 'key.json')
-    evaluate(a.repo, 'prepare', '--mode', 'rag', '--key', out / 'key.json',
+    evaluate(a.repo, 'prepare', '--mode', a.mode, '--key', out / 'key.json',
              '--predictions', out / 'predictions.jsonl', '--out', out / 'packet.json')
     pack = json.loads((out / 'packet.json').read_text(encoding='utf-8'))
     errors = json.loads((Path(a.repo) / 'configs/evaluation/v1/policy.json').read_text(encoding='utf-8'))['errors']
@@ -121,6 +129,8 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser(); s = p.add_subparsers(dest='cmd', required=True)
     e = s.add_parser('export'); e.add_argument('--run', required=True); e.add_argument('--batch', type=int, default=50)
     e.add_argument('--split', default='dev', choices=['dev', 'test'], help='Test 200 결과는 test')
+    e.add_argument('--mode', default='rag', choices=['rag', 'oracle'], help='SFT 노트북 결과는 oracle')
+    e.add_argument('--ids', help='채점할 question_id JSON 배열 (기본: 예측 파일 전체)')
     c = s.add_parser('collect'); c.add_argument('--judged', required=True); c.add_argument('--model', required=True)
     c.add_argument('--revision', default='manual')
     m = s.add_parser('compare'); m.add_argument('--base', required=True); m.add_argument('--candidate', required=True)

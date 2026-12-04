@@ -1,0 +1,11 @@
+# ④ 단위·환산 오류
+extends: base.yaml
+run_id: riddlerio_sft_unit_conversion_v1
+target:
+  errors: [단위·환산 오류]
+  label_source: judge      # 채점기가 wrong_unit·unit_missing을 이 태그로 붙임 (src/evaluation.py grade)
+mining:
+  select: {min_facts: 1, min_numeric_facts: 1, n: 300}
+  history: {path: experimentals/u_10o0o/notes/sft_data/error_ids.json, types: [단위·증감 계산]}
+dev_eval:
+  select: {min_facts: 1, min_numeric_facts: 1, n: 100}

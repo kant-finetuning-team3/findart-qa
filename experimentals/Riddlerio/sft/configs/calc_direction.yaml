@@ -1,0 +1,11 @@
+# ② 계산·방향 오류
+extends: base.yaml
+run_id: riddlerio_sft_calc_direction_v1
+target:
+  errors: [계산·방향 오류]
+  label_source: judge      # 계산 오류는 수치가 '틀린' 경우라 팀 Judge 판정이 필요
+mining:
+  select: {min_facts: 1, min_numeric_facts: 1, n: 300}   # 수치 사실이 있는 문항 (train 497개)
+  history: {path: experimentals/u_10o0o/notes/sft_data/error_ids.json, types: [단위·증감 계산]}
+dev_eval:
+  select: {min_facts: 1, min_numeric_facts: 1, n: 100}

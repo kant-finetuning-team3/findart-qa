@@ -1,0 +1,11 @@
+# ③ 대상·계정·기간 혼동
+extends: base.yaml
+run_id: riddlerio_sft_target_period_v1
+target:
+  errors: [대상·계정 혼동, 사건·기간 혼동]
+  label_source: judge
+mining:
+  select: {min_facts: 1, min_numeric_facts: 0, n: 300}   # 전체 문항에서 추출
+  history: {path: experimentals/u_10o0o/notes/sft_data/error_ids.json, types: [행·기간·대상]}
+dev_eval:
+  select: {min_facts: 1, min_numeric_facts: 0, n: 100}

@@ -4,21 +4,25 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 
 ## 프로젝트 문서
 
-- [팀 협업 규약](docs/team-rules.md)
-- [레포 구조와 설계 원칙](docs/architecture.md)
-- [데이터와 평가 규약](docs/evaluation.md)
-- [공통 Test 결과표와 `init` 기준선](reports/test-results.md)
-- [공통 채점표로 모델 답변 채점하기](docs/train-dev-grading.md) · [등급 기준과 사후 검토](docs/judge.md)
-- [SFT 공식 베이스라인 설정과 가이드](docs/sft-baseline.md) · [설정 JSON](configs/sft-baseline/v1.json)
-- [SFT 팀 확정 기준 및 실험 가이드](docs/sft-experiment-guide.md)
+| 문서 | 역할 | 언제 보는가 |
+| --- | --- | --- |
+| [팀 협업 규약](docs/team-rules.md) | 브랜치·PR, 실험 폴더 구조, `src/` 승격 기준, `report.md` 템플릿 | 새 실험을 시작하거나 리포트를 작성할 때 |
+| [레포 구조와 설계 원칙](docs/architecture.md) | 현재 `src/`·목표 서비스 구조, 어댑터·선호쌍·오류 태그 규약 | 공통 코드를 작성하거나 SFT/RAG를 연결할 때 |
+| [데이터와 평가 규약](docs/evaluation.md) | 문서 단위 분할, 평가 세트(`test-200` / `sft-test-200`), 비교·추적 원칙 | 데이터 분할과 실험 비교 조건을 맞출 때 |
+| [공통 채점 기준과 사후 검토](docs/judge.md) | 등급 판정 기준, 수치·단위·근거 규칙, `human-sheet` 사후 정정 | 채점 결과를 해석하거나 오답을 검토할 때 |
+| [공통 채점 CLI 안내](docs/train-dev-grading.md) | `scripts/evaluate.py` 단계별 실행 명령과 `predictions.jsonl` 형식 | 저장한 모델 답변을 채점·비교할 때 |
+| [SFT 공식 베이스라인](docs/sft-baseline.md) · [`v1.json`](configs/sft-baseline/v1.json) | 고정 기준선(`P0 + greedy`) 스펙, 설정 로더, 4대 약점 표적 | SFT 기준 설정과 공략 표적을 확인할 때 |
+| [SFT 팀 확정 기준 및 실험 가이드](docs/sft-experiment-guide.md) | `Lock`/`Free` 경계, L4 스모크 실측, SFT Test 200 절차, 일정 | SFT 학습·개인 Dev 선정·최종 평가를 진행할 때 |
+| [공통 Test 결과표와 `init` 기준선](reports/test-results.md) | 팀 공통 200문항 비교 결과 및 Release 파일 링크 | 팀 기준선 점수와 산출물을 내려받을 때 |
 
-첫 실험을 시작할 때는 [개인 실험과 공통 반영](docs/team-rules.md#개인-실험과-공통-반영)에서 작업 위치와 PR 절차를 확인하고, [공통 기준선과 실험 비교](docs/evaluation.md#공통-기준선과-실험-비교)에서 비교 조건을 맞춥니다.
+첫 실험을 시작할 때는 [개인 실험 폴더 규약](docs/team-rules.md#개인-실험-폴더와-src-승격-기준)에서 작업 위치와 템플릿을 확인하고, [공통 기준선과 실험 비교](docs/evaluation.md#공통-기준선과-실험-비교)에서 비교 조건을 맞춥니다.
 
-## 초기 파일 구조
+## 프로젝트 파일 구조
 
 ```text
 .
 ├── .gitignore
+├── pyproject.toml
 ├── README.md
 ├── docs/
 │   ├── architecture.md
@@ -26,8 +30,8 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 │   ├── judge.md
 │   ├── sft-baseline.md
 │   ├── sft-experiment-guide.md
-│   ├── train-dev-grading.md
-│   └── team-rules.md
+│   ├── team-rules.md
+│   └── train-dev-grading.md
 ├── experimentals/
 │   └── .gitkeep
 ├── configs/
@@ -38,14 +42,18 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 │   ├── evaluate.py
 │   └── prepare_findart.py
 ├── src/
+│   ├── __init__.py
+│   ├── baseline.py
+│   ├── corpus.py
 │   ├── evaluation.py
 │   └── evaluation_reports.py
 └── tests/
+    ├── test_common_test.py
     ├── test_evaluation.py
-    └── test_common_test.py
+    └── test_shared_utils.py
 ```
 
-GitHub에서 클론하면 위 구조를 받습니다. 데이터 준비 과정에서 각자 환경에 `data/`가 생성됩니다.
+공통 모듈(`src.*`)은 루트에서 `pip install -e .`로 편집 가능 설치를 하면 경로 조작(`sys.path`) 없이 어디서든 import할 수 있습니다. 데이터 준비 과정에서 각자 환경에 `data/`가 생성됩니다.
 
 ## 공통 채점표
 

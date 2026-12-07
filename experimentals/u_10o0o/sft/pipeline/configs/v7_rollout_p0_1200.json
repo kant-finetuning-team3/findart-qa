@@ -1,0 +1,30 @@
+{
+  "run_id": "v7_rollout_p0_1200",
+  "seed": 20261205,
+  "sampling": {
+    "target_total": 1200,
+    "max_per_group": 4,
+    "max_ctx_chars": 7500,
+    "exclude_structural_ceiling": true,
+    "strata_quotas": {
+      "counter_sparse_nonzero": 100,
+      "counter_row_unit_exception": 90,
+      "limit_evidence": 130,
+      "pct_point_and_unit_trap": 140,
+      "calc_and_table": 220,
+      "long_multifact_6k": 240,
+      "general_diverse": 280
+    }
+  },
+  "generation": {
+    "k": 4,
+    "do_sample": true,
+    "temperature": 0.7,
+    "top_p": 0.9,
+    "repetition_penalty": 1.0,
+    "max_new_tokens": 1024,
+    "max_seq_length": 8192,
+    "split_token_threshold": 4500,
+    "checkpoint_every": 25
+  }
+}

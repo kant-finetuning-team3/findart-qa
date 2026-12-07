@@ -1,0 +1,117 @@
+{
+  "suite_id": "u_10o0o_sft_v9_breakthrough",
+  "seed": 42,
+  "incumbent_adapter": "data/experiments/u_10o0o/u_10o0o_sft_v5_clean/runs/v5_sft_c5_core150_a16_acc4/adapter",
+  "incumbent_predictions": "data/experiments/u_10o0o/u_10o0o_sft_v5_clean/runs/v5_sft_c5_core150_a16_acc4/predictions.jsonl",
+  "max_seq_length": 11264,
+  "dpo_data": {
+    "target_pairs": 96,
+    "max_per_group": 2,
+    "min_len_ratio": 0.55,
+    "max_len_ratio": 1.65,
+    "max_seq_length": 8192
+  },
+  "base_arms": [
+    {
+      "run_id": "v9_arm1_p0_think_b256_t06",
+      "description": "무튜닝 P0 + 초저지연 Thinking (think_budget=256, temp=0.6)",
+      "thinking": true,
+      "think_budget": 256,
+      "answer_budget": 512,
+      "do_sample": true,
+      "temperature": 0.6,
+      "top_p": 0.95,
+      "top_k": 20,
+      "answer_do_sample": false,
+      "pinned_table_hints": false
+    },
+    {
+      "run_id": "v9_arm2_p0_think_b512_t06",
+      "description": "무튜닝 P0 + 실용 표준 Thinking (think_budget=512, temp=0.6)",
+      "thinking": true,
+      "think_budget": 512,
+      "answer_budget": 512,
+      "do_sample": true,
+      "temperature": 0.6,
+      "top_p": 0.95,
+      "top_k": 20,
+      "answer_do_sample": false,
+      "pinned_table_hints": false
+    },
+    {
+      "run_id": "v9_arm3_p0_think_b2048_t06",
+      "description": "무튜닝 P0 + 최대 상한 Full Thinking (think_budget=2048, temp=0.6)",
+      "thinking": true,
+      "think_budget": 2048,
+      "answer_budget": 768,
+      "do_sample": true,
+      "temperature": 0.6,
+      "top_p": 0.95,
+      "top_k": 20,
+      "answer_do_sample": false,
+      "pinned_table_hints": false
+    }
+  ],
+  "adapter_arms": [
+    {
+      "run_id": "v9_arm8_c5_nothink_pinned",
+      "description": "대안 D: c5 (thinking=false, greedy) + 문맥 표 단위·헤더·행예외 핀 보강",
+      "thinking": false,
+      "do_sample": false,
+      "temperature": 0.0,
+      "max_new_tokens": 1024,
+      "pinned_table_hints": true
+    },
+    {
+      "run_id": "v9_arm4_c5_think_b512_t06",
+      "description": "현행 챔피언 c5 + 실용 표준 Thinking (think_budget=512, temp=0.6)",
+      "thinking": true,
+      "think_budget": 512,
+      "answer_budget": 512,
+      "do_sample": true,
+      "temperature": 0.6,
+      "top_p": 0.95,
+      "top_k": 20,
+      "answer_do_sample": false,
+      "pinned_table_hints": false
+    },
+    {
+      "run_id": "v9_arm5_c5_think_b512_greedy",
+      "description": "현행 챔피언 c5 + 결정론적 Thinking (think_budget=512, greedy)",
+      "thinking": true,
+      "think_budget": 512,
+      "answer_budget": 512,
+      "do_sample": false,
+      "temperature": 0.0,
+      "answer_do_sample": false,
+      "pinned_table_hints": false
+    }
+  ],
+  "routed_arms": [
+    {
+      "run_id": "v9_arm6_route_c5_to_p0_b512",
+      "description": "대안 A1: 조건부 라우팅 (일반=기존 c5, 산술·표=P0_think_b512)",
+      "fast_preds_rel": "c5_baseline/predictions.jsonl",
+      "think_run": "v9_arm2_p0_think_b512_t06"
+    },
+    {
+      "run_id": "v9_arm7_route_c5_to_c5_b512",
+      "description": "대안 A2: 조건부 라우팅 (일반=기존 c5, 산술·표=c5_think_b512)",
+      "fast_preds_rel": "c5_baseline/predictions.jsonl",
+      "think_run": "v9_arm4_c5_think_b512_t06"
+    }
+  ],
+  "short_ln_dpo": {
+    "run_id": "v9_arm9_c5_short_lndpo_nothink",
+    "description": "대안 B: c5 기반 초단기 길이정규화 On-Policy DPO (기본 비활성)",
+    "enabled": false,
+    "per_device_train_batch_size": 1,
+    "gradient_accumulation_steps": 8,
+    "num_train_epochs": 1,
+    "learning_rate": 5e-6,
+    "weight_decay": 0.01,
+    "warmup_ratio": 0.1,
+    "beta": 0.15,
+    "nll_alpha": 0.2
+  }
+}

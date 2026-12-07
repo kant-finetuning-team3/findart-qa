@@ -1,0 +1,149 @@
+{
+  "suite_id": "u_10o0o_sft_v11_final",
+  "description": "최종 야간 순수 SFT 통합 실험: P0+b512g 기준선 + Post-Think 마스킹 SFT 2종 + 온폴리시 단문 CoT SFT + QR-SVD Soup + Dual-Track Test-200 자동 완결",
+  "seed": 42,
+  "incumbent_adapter": "data/experiments/u_10o0o/u_10o0o_sft_v5_clean/runs/v5_sft_c5_core150_a16_acc4/adapter",
+  "eval_common": {
+    "thinking": true,
+    "think_budget": 512,
+    "answer_budget": 1024,
+    "do_sample": false,
+    "temperature": 0.0,
+    "answer_do_sample": false,
+    "max_seq_length": 11264
+  },
+  "rollout_stage1": {
+    "think_budget": 512,
+    "short_cot_max_tokens": 380,
+    "max_seq_length": 9216
+  },
+  "sft_candidates": [
+    {
+      "run_id": "v11_sft1_c5_postthink150",
+      "description": "정밀 통제 SFT: c5 150건 + P0 온폴리시 <think> -100 마스킹 + 답변 전용 token_mean/KL 0.05",
+      "kind": "post_think_masked",
+      "pool_filter": "c5_only",
+      "max_seq_length": 9216,
+      "lora": {
+        "r": 16,
+        "lora_alpha": 16,
+        "lora_dropout": 0.05,
+        "target_modules": [
+          "q_proj",
+          "k_proj",
+          "v_proj",
+          "o_proj",
+          "gate_proj",
+          "up_proj",
+          "down_proj"
+        ]
+      },
+      "training": {
+        "per_device_train_batch_size": 1,
+        "gradient_accumulation_steps": 4,
+        "num_train_epochs": 1,
+        "learning_rate": 1.5e-05,
+        "weight_decay": 0.01,
+        "warmup_ratio": 0.1,
+        "lr_scheduler_type": "cosine",
+        "loss_reduction": "token_mean",
+        "kl_beta": 0.05,
+        "kl_direction": "forward"
+      }
+    },
+    {
+      "run_id": "v11_sft2_plus210_postthink",
+      "description": "잔여 약점 집중 타격: c5 150건 + 표적 Surgical 60건(요구항목누락·계정·한계·단위) + <think> -100 마스킹 + KL 0.08",
+      "kind": "post_think_masked",
+      "pool_filter": "all_210",
+      "max_seq_length": 9216,
+      "lora": {
+        "r": 16,
+        "lora_alpha": 16,
+        "lora_dropout": 0.05,
+        "target_modules": [
+          "q_proj",
+          "k_proj",
+          "v_proj",
+          "o_proj",
+          "gate_proj",
+          "up_proj",
+          "down_proj"
+        ]
+      },
+      "training": {
+        "per_device_train_batch_size": 1,
+        "gradient_accumulation_steps": 4,
+        "num_train_epochs": 1,
+        "learning_rate": 2.0e-05,
+        "weight_decay": 0.01,
+        "warmup_ratio": 0.1,
+        "lr_scheduler_type": "cosine",
+        "loss_reduction": "token_mean",
+        "kl_beta": 0.08,
+        "kl_direction": "forward"
+      }
+    },
+    {
+      "run_id": "v11_sft3_onpol_shortcot",
+      "description": "온폴리시 사고 압축 SFT: <=380토큰 내 자발 종료된 P0 온폴리시 단문 <think> + 검증 모범 답변 결합 학습(빈 <think> 미혼합)",
+      "kind": "onpolicy_short_cot",
+      "short_cot_max_tokens": 380,
+      "max_seq_length": 9216,
+      "lora": {
+        "r": 16,
+        "lora_alpha": 16,
+        "lora_dropout": 0.05,
+        "target_modules": [
+          "q_proj",
+          "k_proj",
+          "v_proj",
+          "o_proj",
+          "gate_proj",
+          "up_proj",
+          "down_proj"
+        ]
+      },
+      "training": {
+        "per_device_train_batch_size": 1,
+        "gradient_accumulation_steps": 4,
+        "num_train_epochs": 1,
+        "learning_rate": 1.5e-05,
+        "weight_decay": 0.01,
+        "warmup_ratio": 0.1,
+        "lr_scheduler_type": "cosine",
+        "loss_reduction": "token_mean",
+        "kl_beta": 0.02,
+        "kl_direction": "forward"
+      }
+    },
+    {
+      "run_id": "v11_m1_soup_postthink",
+      "description": "QR-SVD 가중치 공간 앙상블: 0.5*sft1 + 0.5*sft2 (target_r=16, alpha=16, 추가 학습 0분)",
+      "kind": "merge",
+      "merge": {
+        "method": "svd_delta",
+        "target_r": 16,
+        "target_alpha": 16,
+        "sources": [
+          {
+            "name": "v11_sft1_c5_postthink150",
+            "weight": 0.5
+          },
+          {
+            "name": "v11_sft2_plus210_postthink",
+            "weight": 0.5
+          }
+        ]
+      }
+    }
+  ],
+  "test200_stage": {
+    "run_c5_nothink": true,
+    "run_winner_b512g": true,
+    "run_p0_b512g": true,
+    "max_auto_finalists": 1,
+    "close_margin_threshold": 1.0,
+    "max_elapsed_hours_for_second_finalist": 5.2
+  }
+}

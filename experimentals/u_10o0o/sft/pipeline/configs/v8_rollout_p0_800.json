@@ -1,0 +1,43 @@
+{
+  "run_id": "v8_rollout_p0_800",
+  "seed": 20261206,
+  "prompts_filename": "rollout_prompts_800.jsonl",
+  "bundle_filename": "colab_v8_rollout_bundle.zip",
+  "sampling": {
+    "target_total": 800,
+    "max_per_group": 4,
+    "max_ctx_chars": 7500,
+    "exclude_structural_ceiling": true,
+    "exclude_rollouts_jsonl": "data/experiments/u_10o0o/u_10o0o_sft_v7_rs/rollouts/rollouts_1200_k4.jsonl",
+    "ctx_bucket_quotas": {
+      "<3k": 139,
+      "3k-6k": 371,
+      "6k+": 290
+    },
+    "prefer_ctx_buckets": [
+      "3k-6k",
+      "6k+",
+      "<3k"
+    ],
+    "strata_quotas": {
+      "counter_sparse_nonzero": 65,
+      "counter_row_unit_exception": 50,
+      "limit_evidence": 60,
+      "pct_point_and_unit_trap": 105,
+      "calc_and_table": 290,
+      "long_multifact_6k": 150,
+      "general_diverse": 80
+    }
+  },
+  "generation": {
+    "k": 4,
+    "do_sample": true,
+    "temperature": 0.7,
+    "top_p": 0.9,
+    "repetition_penalty": 1.0,
+    "max_new_tokens": 1024,
+    "max_seq_length": 8192,
+    "split_token_threshold": 4500,
+    "checkpoint_every": 25
+  }
+}

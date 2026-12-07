@@ -1,0 +1,51 @@
+{
+  "run_id": "v8_sft_b1_rs_tok_b010_lr25e6",
+  "seed": 42,
+  "data": {
+    "target_total": 1050,
+    "max_per_group": 4,
+    "tier_ratios": {
+      "frontier": 0.19,
+      "anchor": 0.57,
+      "surgical": 0.24
+    },
+    "ctx_bucket_quotas": {
+      "<3k": 270,
+      "3k-6k": 430,
+      "6k+": 350
+    },
+    "min_sparse_nonzero": 35,
+    "min_row_unit_exception": 35,
+    "max_median_chars": 270,
+    "min_median_chars": 120,
+    "max_surgical_len_ratio": 1.35,
+    "max_seq_length": 8192
+  },
+  "lora": {
+    "r": 16,
+    "lora_alpha": 16,
+    "lora_dropout": 0.0,
+    "target_modules": [
+      "q_proj",
+      "k_proj",
+      "v_proj",
+      "o_proj",
+      "gate_proj",
+      "up_proj",
+      "down_proj"
+    ]
+  },
+  "training": {
+    "per_device_train_batch_size": 1,
+    "gradient_accumulation_steps": 8,
+    "learning_rate": 2.5e-05,
+    "lr_scheduler_type": "cosine",
+    "warmup_ratio": 0.1,
+    "weight_decay": 0.01,
+    "num_train_epochs": 1,
+    "eval_every_epoch": false,
+    "loss_reduction": "token_mean",
+    "kl_beta": 0.1,
+    "kl_direction": "forward"
+  }
+}

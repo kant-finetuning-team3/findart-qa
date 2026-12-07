@@ -1,0 +1,56 @@
+{
+  "run_id": "v6_m1_soup_c5_c4e1_c2",
+  "mode": "svd_lora_merge",
+  "seed": 42,
+  "data": {
+    "max_seq_length": 8192
+  },
+  "lora": {
+    "r": 16,
+    "lora_alpha": 16,
+    "lora_dropout": 0.05,
+    "target_modules": [
+      "q_proj",
+      "k_proj",
+      "v_proj",
+      "o_proj",
+      "gate_proj",
+      "up_proj",
+      "down_proj"
+    ]
+  },
+  "merge": {
+    "method": "svd_delta",
+    "target_r": 16,
+    "target_alpha": 16,
+    "sources": [
+      {
+        "name": "c5",
+        "weight": 0.6,
+        "local_rel": "data/experiments/u_10o0o/u_10o0o_sft_v5_clean/runs/v5_sft_c5_core150_a16_acc4/adapter",
+        "drive_rel": "findart-qa/data/experiments/u_10o0o/u_10o0o_sft_v5_clean/runs/v5_sft_c5_core150_a16_acc4/adapter"
+      },
+      {
+        "name": "c4_e1",
+        "weight": 0.25,
+        "local_rel": "data/experiments/u_10o0o/u_10o0o_sft_v5_clean/runs/v5_sft_c4_full280_lr1e5_e2/epoch_1/adapter",
+        "drive_rel": "findart-qa/data/experiments/u_10o0o/u_10o0o_sft_v5_clean/runs/v5_sft_c4_full280_lr1e5_e2/epoch_1/adapter"
+      },
+      {
+        "name": "c2",
+        "weight": 0.15,
+        "local_rel": "data/experiments/u_10o0o/u_10o0o_sft_v5_clean/runs/v5_sft_c2_bal180_lr2e5/adapter",
+        "drive_rel": "findart-qa/data/experiments/u_10o0o/u_10o0o_sft_v5_clean/runs/v5_sft_c2_bal180_lr2e5/adapter"
+      }
+    ]
+  },
+  "training": {
+    "per_device_train_batch_size": 1,
+    "gradient_accumulation_steps": 4,
+    "learning_rate": 0.0,
+    "lr_scheduler_type": "cosine",
+    "warmup_ratio": 0.0,
+    "weight_decay": 0.0,
+    "num_train_epochs": 0
+  }
+}

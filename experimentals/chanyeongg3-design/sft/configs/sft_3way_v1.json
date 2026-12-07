@@ -1,0 +1,90 @@
+{
+  "experiment_id": "sft_3way_20261204",
+  "owner": "chanyeongg3-design",
+  "created_date": "2026-12-04",
+  "baseline_config": "configs/sft-baseline/v1.json",
+  "drive_folder": "MyDrive/PROJECT 4/07-SFT-3Way-20261204",
+  "local_data_dir": "data/experiments/chanyeongg3-design/sft_3way_20261204",
+  "local_mirror_dir": "../산출물/07-SFT-3Way-20261204",
+  "seed": 42,
+  "exclude_previous_dataset_dirs": [
+    "../산출물/06-SFT-OptionA/dataset_300"
+  ],
+  "max_context_chars": 20000,
+  "max_per_group_per_split": 1,
+  "quotas": {
+    "train": {
+      "normal": 90,
+      "weak_omission": 35,
+      "weak_calc_unit": 30,
+      "weak_grounding": 35,
+      "weak_event_period": 20
+    },
+    "dev": {
+      "normal": 30,
+      "weak_omission": 18,
+      "weak_calc_unit": 14,
+      "weak_grounding": 18,
+      "weak_event_period": 10
+    }
+  },
+  "curriculum": {
+    "stage1_buckets": ["normal"],
+    "stage2_weak_buckets": [
+      "weak_omission",
+      "weak_calc_unit",
+      "weak_grounding",
+      "weak_event_period"
+    ],
+    "stage2_normal_replay_count": 30
+  },
+  "model_a_single": {
+    "run_id": "chanyeongg3_sft_model_a_single_20261204",
+    "mode": "single",
+    "lora_r": 16,
+    "lora_alpha": 32,
+    "lora_dropout": 0.0,
+    "use_rslora": true,
+    "epochs": 3,
+    "learning_rate": 1e-4,
+    "batch_size": 1,
+    "grad_accum": 8,
+    "warmup_ratio": 0.1,
+    "weight_decay": 0.01
+  },
+  "model_b_curriculum": {
+    "stage1": {
+      "run_id": "chanyeongg3_sft_model_b_stage1_20261204",
+      "mode": "single",
+      "lora_r": 16,
+      "lora_alpha": 32,
+      "lora_dropout": 0.0,
+      "use_rslora": true,
+      "epochs": 1,
+      "learning_rate": 1e-4,
+      "batch_size": 1,
+      "grad_accum": 8,
+      "warmup_ratio": 0.1,
+      "weight_decay": 0.01
+    },
+    "stage2": {
+      "run_id": "chanyeongg3_sft_model_b_stage2_20261204",
+      "mode": "continue",
+      "lora_r": 16,
+      "lora_alpha": 32,
+      "lora_dropout": 0.0,
+      "use_rslora": true,
+      "epochs": 2,
+      "learning_rate": 5e-5,
+      "batch_size": 1,
+      "grad_accum": 8,
+      "warmup_ratio": 0.1,
+      "weight_decay": 0.01
+    }
+  },
+  "judge": {
+    "model": "gpt-6-luna",
+    "revision": "openai-api-2026-12-04",
+    "workers": 12
+  }
+}

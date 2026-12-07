@@ -1,0 +1,4247 @@
+{
+  "protocol": {
+    "key": "0266ec826f4c74f65bab63093760bf98e6548955ce2ee39158f7cd77c9743409",
+    "policy": "5a31dcb8dff059c894897f5172aff8272815c4c0231fde2c3a0f22766853ce53",
+    "judge_prompt": "34cfb81f7f4511d42178fb069a1cfc3131128bba0738f63a8aaa0d7f74f3199c",
+    "scoring_version": 2,
+    "mode": "oracle",
+    "split": "dev",
+    "key_checked": false
+  },
+  "judge": {
+    "model": "gpt-6.2-sol",
+    "revision": "codex-direct-medium-2026-12-06",
+    "reasoning_effort": "medium",
+    "method": "codex_direct",
+    "judge_mode": "pure_llm",
+    "prompt_sha256": "d5949799d1d7843b1757fd241e823ec8bbffd3ecb20f3187e2bbc9223fd757a0"
+  },
+  "key_checked": false,
+  "automatic_complete": true,
+  "review_needed": {
+    "count": 0,
+    "question_ids": []
+  },
+  "agreement": {
+    "paired": 0,
+    "exact": 0,
+    "auto_full_human_fail": 0,
+    "matrix_auto_to_human": {
+      "완전 충족": {
+        "완전 충족": 0,
+        "부분 충족": 0,
+        "미흡": 0
+      },
+      "부분 충족": {
+        "완전 충족": 0,
+        "부분 충족": 0,
+        "미흡": 0
+      },
+      "미흡": {
+        "완전 충족": 0,
+        "부분 충족": 0,
+        "미흡": 0
+      }
+    }
+  },
+  "questions": [
+    {
+      "question_id": 153,
+      "request_id": "3eadc4b35f93527590461144ce27d66c573e49a7d7d8e136956e7cc87f85a8c5",
+      "trace_id": null,
+      "context_digest": "66dfd8e8bb5c14a94d875c312b6b7184487dae632ef02d9b74c8a9ee01d35aba",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 63,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "fact_verdicts": {
+            "f1": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "얼라이언스 3개 선사와 연결 총매출액 대비 합산 12.6%를 정확히 제시했다."
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 794,
+      "request_id": "b79a4edb8ee74bf69724803675a6c997fd5b67f1f88632d6fac6dea8cd07fb70",
+      "trace_id": null,
+      "context_digest": "ba6301ea680101df484b816c405639e0e5bc355d0284e6d58a219fa0446e2598",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 4,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "fact_verdicts": {
+            "f1": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "별도 내부 규정의 마련 및 시행 여부를 부정으로 정확히 답했다."
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 815,
+      "request_id": "f2f2547198b1a716a1e8e7a8213c9e37d90054a36dab0b1fde664d63d8e53bc4",
+      "trace_id": null,
+      "context_digest": "0ae5fe83263e77a0250639ba1a63a37669b0de26ea6323174e2be24694441d6b",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 119,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "missing",
+          "f2": "missing",
+          "f3": "pass",
+          "f4": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "detail": {
+          "grade": "부분 충족",
+          "fact_verdicts": {
+            "f1": "missing",
+            "f2": "missing",
+            "f3": "pass",
+            "f4": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [
+            "요구 항목 누락"
+          ],
+          "reason": "기존 20% 이상 배당 계획 및 이행 완료와 신규 배당 기준의 일회성 이익 제외·지배기업 소유주지분 조건을 빠뜨렸다."
+        }
+      },
+      "human": null,
+      "grade": "부분 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": [
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 849,
+      "request_id": "891dd14276270434421d556d9eb20326b0f4d49525d2dd1a5fb9b79a49303021",
+      "trace_id": null,
+      "context_digest": "9e431d196b29d3e365a02eef3f0920c0e26e97e4048a424a5d03c5383bbe9698",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 208,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "missing",
+          "f2": "pass",
+          "f3": "pass",
+          "f4": "missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "detail": {
+          "grade": "부분 충족",
+          "fact_verdicts": {
+            "f1": "missing",
+            "f2": "pass",
+            "f3": "pass",
+            "f4": "missing"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [
+            "요구 항목 누락"
+          ],
+          "reason": "배당성향·최소 배당 및 반기배당은 맞지만 기본 원칙의 과거 배당 사례 및 배당액 선확정 정관 변경을 빠뜨렸다."
+        }
+      },
+      "human": null,
+      "grade": "부분 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": [
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 956,
+      "request_id": "df6ef7c98e89da68ad302cf355f1df0c45216f3cb0fc40766aae0432600ff6b0",
+      "trace_id": null,
+      "context_digest": "3d2095d7e4b76da3ae2c64ad1bffa342f0bf61b38f1003d1bec8c3ad2a627107",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 29,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "fact_verdicts": {
+            "f1": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "시장을 위한 선제 조치인 잠정 분기실적 공시와 컨퍼런스콜 약 3주 전이라는 시기를 정확히 답했다."
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 1009,
+      "request_id": "70003623d1008fac68e5aa09044f86110af952f31eb44883efcf3589db986d62",
+      "trace_id": null,
+      "context_digest": "5f92f52da27848745324e638e1c28f5c87ebb3cd8679b4ef056cbaf0554a6922",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 97,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "fact_verdicts": {
+            "f1": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "상법에 따른 정기·임시 주총의 의결과 반대주주 전체의 주식매수청구권 행사를 위한 공시를 제시했다."
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 1300,
+      "request_id": "d22f39f2b2c9ad6b9dae4101e4e6c922d507e649a23e93d14b17c13327a23969",
+      "trace_id": null,
+      "context_digest": "7c184ff18093809a8489b9b67d26ba8d35d9123184e43a0842c2f79185f5d8c0",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 46,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "wrong",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_core",
+        "errors": [
+          "대상·계정 혼동"
+        ],
+        "detail": {
+          "grade": "미흡",
+          "fact_verdicts": {
+            "f1": "wrong",
+            "f2": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "unsupported_core",
+          "errors": [
+            "대상·계정 혼동"
+          ],
+          "reason": "필수 이름은 포함했으나 HS전략전자연구소장 오재윤과 MS 소속 오혜원을 HS본부 산하 명단에 잘못 넣었다."
+        }
+      },
+      "human": null,
+      "grade": "미흡",
+      "coverage": "sufficient",
+      "grounding": "unsupported_core",
+      "diagnostics": [
+        "실제 지문 밖 주장",
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 1335,
+      "request_id": "f28893106aaa2a3335153ed0dc0aeea25a6dfdcdd45344685b68b557dc6c5165",
+      "trace_id": null,
+      "context_digest": "2196eaebe1f87190926fa7c15c2cf91407a644ed2c3a64996478014d74d51b1d",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 411,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "detail": {
+          "grade": "부분 충족",
+          "fact_verdicts": {
+            "f1": "missing"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [
+            "요구 항목 누락"
+          ],
+          "reason": "규정, 이사회 절차와 검증 항목은 답했지만 미등기임원도 적용 대상임을 빠뜨렸다."
+        }
+      },
+      "human": null,
+      "grade": "부분 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": [
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 1374,
+      "request_id": "94a9246cdb4e60fd355b499d147d4d0db0fb7d3d4dfa60df61ce2991dcf82db4",
+      "trace_id": null,
+      "context_digest": "8c354ca76b958377b7628837b7b7903fe93fb5fe5b20c7f774f89e37e62b1ffe",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 37,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "detail": {
+          "grade": "부분 충족",
+          "fact_verdicts": {
+            "f1": "missing"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [
+            "요구 항목 누락"
+          ],
+          "reason": "4명의 월 단위 기간을 맞혔지만 당사 기간과 계열회사 포함 기간이 모두 동일하다는 정보를 빠뜨렸다."
+        }
+      },
+      "human": null,
+      "grade": "부분 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": [
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 1412,
+      "request_id": "80b47283b23fc154b107bae09f759ecb7198732a68541d9a05ea7653abbdd46e",
+      "trace_id": null,
+      "context_digest": "75d9c1d2661b97ce670434804bf50d7dcc55c95ed33ec7d8b26d178126695327",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 103,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "detail": {
+          "grade": "부분 충족",
+          "fact_verdicts": {
+            "f1": "pass",
+            "f2": "missing"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [
+            "요구 항목 누락"
+          ],
+          "reason": "류충렬의 본직·대한화섬 겸직 현황 및 최초선임일·만료예정일은 맞지만 감사위원 여부를 빠뜨렸다."
+        }
+      },
+      "human": null,
+      "grade": "부분 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": [
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 1485,
+      "request_id": "e0b2951ccbb55bac5a93dd8c3cb880ebb161976166127f8201ed43bf42045a7b",
+      "trace_id": null,
+      "context_digest": "3b9204f360675c585da0f376cd02e0738e5df8ac3eaf22089d77cba3f6518001",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 83,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "missing",
+          "f2": "missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "detail": {
+          "grade": "부분 충족",
+          "fact_verdicts": {
+            "f1": "missing",
+            "f2": "missing"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [
+            "요구 항목 누락"
+          ],
+          "reason": "평가 부서와 주요 항목은 제시했지만 정량·정성 평가 병행과 실효적인 제언·경영판단 자문을 구체적으로 설명하지 않았다."
+        }
+      },
+      "human": null,
+      "grade": "부분 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": [
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 1676,
+      "request_id": "388a18eced54a00ce7ac8a2152970689a98c7d849f2be5bd5502369238474a17",
+      "trace_id": null,
+      "context_digest": "324d5e4efb33cd10de6da37a5fbeef9888a7629d2cf3a505c81cbcdf300e8069",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 204,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "missing",
+          "f2": "missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "detail": {
+          "grade": "부분 충족",
+          "fact_verdicts": {
+            "f1": "missing",
+            "f2": "missing"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [
+            "요구 항목 누락"
+          ],
+          "reason": "류충렬의 주요 경력은 구체적으로 제시했지만 위원장·회계분야 학위와 나머지 세 위원의 전문 분야 배치를 빠뜨렸다."
+        }
+      },
+      "human": null,
+      "grade": "부분 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": [
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 1711,
+      "request_id": "4b46f5c0aa0d4fbcc07aa636db299f7786c8aaf9797fabc43fc542b1f373785c",
+      "trace_id": null,
+      "context_digest": "2a2f4ee36b9444abca869ac0732cd7512b8472044b1a5e6ff61d47c64c740e31",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 246,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass",
+          "f3": "pass",
+          "f4": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "fact_verdicts": {
+            "f1": "pass",
+            "f2": "pass",
+            "f3": "pass",
+            "f4": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "개최·소집, 결의 정족수, 의사록 작성·보존 및 주주총회에서의 의견 진술 절차를 정확히 설명했다."
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 1762,
+      "request_id": "9c5e56b77cae3a95b69919143d6515c89a1db3be681c8884a7d7e3968ff859d8",
+      "trace_id": null,
+      "context_digest": "0a34de61cefe9bbdd3e8da6a7aca142329acc0847694206f59d72b195ecfe7e4",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 302,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass",
+          "f3": "pass",
+          "f4": "pass",
+          "f5": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "fact_verdicts": {
+            "f1": "pass",
+            "f2": "pass",
+            "f3": "pass",
+            "f4": "pass",
+            "f5": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "총 5회와 각 회의의 날짜 및 논의사항이 정확하며 회의 날짜로 분기별 2·1·1·1회를 확인할 수 있다."
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 1880,
+      "request_id": "cf475a823fbf5dd9e8a338af99e98d7f99ace1573ace075328debb5a4acdb11a",
+      "trace_id": null,
+      "context_digest": "5dc291532a2cd6507c259850c761ff1466432f409d444b59bd4a7d88569a858f",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 6,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "missing",
+          "f2": "wrong"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_core",
+        "errors": [
+          "요구 항목 누락",
+          "계산·방향 오류"
+        ],
+        "detail": {
+          "grade": "미흡",
+          "fact_verdicts": {
+            "f1": "missing",
+            "f2": "wrong"
+          },
+          "coverage": "sufficient",
+          "grounding": "unsupported_core",
+          "errors": [
+            "요구 항목 누락",
+            "계산·방향 오류"
+          ],
+          "reason": "0.09%는 일부 분기의 비중이다. 분기 내역과 연간 거래액 기준 약 0.3745%를 제시하지 못했다."
+        }
+      },
+      "human": null,
+      "grade": "미흡",
+      "coverage": "sufficient",
+      "grounding": "unsupported_core",
+      "diagnostics": [
+        "실제 지문 밖 주장",
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 1996,
+      "request_id": "d9a0334217ba4707807d0426f1918ccfea4143cf9bacffc766cc22d36cb8d2f4",
+      "trace_id": null,
+      "context_digest": "b6a503b31d2cef190a772152a131ad1912899f1e76663fcbc860e28e1e31a014",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 249,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "missing",
+          "f3": "pass",
+          "f4": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "detail": {
+          "grade": "부분 충족",
+          "fact_verdicts": {
+            "f1": "pass",
+            "f2": "missing",
+            "f3": "pass",
+            "f4": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [
+            "요구 항목 누락"
+          ],
+          "reason": "외환·신용·유동성위험 관리 방법을 맞혔지만 내부자금 공유로 외부차입을 줄이는 목적을 명시하지 않았다."
+        }
+      },
+      "human": null,
+      "grade": "부분 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": [
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 2259,
+      "request_id": "40076885a86dd1cc21fa1e0da8cc66f4312403c18ff9de79397ea915c10ecc4c",
+      "trace_id": null,
+      "context_digest": "05dbc499312f80f1ec72f53dc46884ae0d981c424813620c549839d70a8ba3a6",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 213,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass",
+          "f3": "pass",
+          "f4": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "fact_verdicts": {
+            "f1": "pass",
+            "f2": "pass",
+            "f3": "pass",
+            "f4": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "세 회차의 신청기간과 한도를 정확히 제시하고 Zenith가 주주의 매도 신청에 따라 주식을 매수하는 구조를 설명했다."
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 2324,
+      "request_id": "9da177d18c5eb7019da77bb21bf33932845088c3f7df4697f7046af7cddeba2f",
+      "trace_id": null,
+      "context_digest": "68927740b434c1ae172beeba6247e19a8f29a43bb9c022b050a4a4a7df8fec32",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 64,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "missing",
+          "f2": "missing",
+          "f3": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "detail": {
+          "grade": "부분 충족",
+          "fact_verdicts": {
+            "f1": "missing",
+            "f2": "missing",
+            "f3": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [
+            "요구 항목 누락"
+          ],
+          "reason": "AI 보이스봇과 UP가전 2.0·가전OS 명칭은 맞지만 UP가전 2.0의 주요 특징, 온디바이스 AI칩과 올레드 에보 적용 기술을 빠뜨렸다."
+        }
+      },
+      "human": null,
+      "grade": "부분 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": [
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 2517,
+      "request_id": "1d17ed84aa71b057e093abfaec0592d1f33491ac3efa715f110d3dcf8bffbd95",
+      "trace_id": null,
+      "context_digest": "08cae522bd911c3f2588d472a6fa730027f73aca2faee925ea2241474fbaf73d",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 67,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "missing",
+          "f2": "wrong"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_core",
+        "errors": [
+          "요구 항목 누락",
+          "계산·방향 오류"
+        ],
+        "detail": {
+          "grade": "미흡",
+          "fact_verdicts": {
+            "f1": "missing",
+            "f2": "wrong"
+          },
+          "coverage": "sufficient",
+          "grounding": "unsupported_core",
+          "errors": [
+            "요구 항목 누락",
+            "계산·방향 오류"
+          ],
+          "reason": "두 기의 매출액과 증가 방향은 맞지만 차액 30,350억원을 빠뜨렸고 증가율을 허용 반올림과 다른 10.07%로 답했다."
+        }
+      },
+      "human": null,
+      "grade": "미흡",
+      "coverage": "sufficient",
+      "grounding": "unsupported_core",
+      "diagnostics": [
+        "실제 지문 밖 주장",
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 2726,
+      "request_id": "39c48540bfad6f6db3edee9e5a1627b009beb40a4956981cfc63b12b47b4836d",
+      "trace_id": null,
+      "context_digest": "f096777cbc5b529be7b3aea55e78a2be284182c54a248da6910bdae1428ebbee",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 77,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "fact_verdicts": {
+            "f1": "pass",
+            "f2": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "두 기의 영업이익과 941,283백만원 감소를 정확히 밝히고 감소율도 허용 반올림 범위에서 답했다."
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 2791,
+      "request_id": "a518836ccb4dc4e4e5a2b3ed7a36a8b0d124252bf9f6550546dbce1e94345900",
+      "trace_id": null,
+      "context_digest": "7a2e17347284bdf3f7e53966a7ce649618a1f9cba344dfc010d29910e6db9b34",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 147,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "fact_verdicts": {
+            "f1": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "유럽 소재 종속기업 7개와 각 주요사업을 표에 맞게 제시했다."
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 3035,
+      "request_id": "1ddec0539150a2fbb6f13293cb32901218f9b0e5c69ad9431f1a48fe9545a11f",
+      "trace_id": null,
+      "context_digest": "3095cdb12220da5b35cc0cb732e303a875f9837228f084895221be89a1f9f72f",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 52,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "fact_verdicts": {
+            "f1": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "해고급여 제안의 철회가 불가능해진 때와 구조조정 원가 인식일 중 이른 날을 정확히 답했다."
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 3987,
+      "request_id": "cc318aa9e1cfdbb01ea120bf355cd6b1ab149d5be1457fe279e7d60fa83b9a93",
+      "trace_id": null,
+      "context_digest": "da69df256489c85828c0b3fb54746fdaa8e8dc013d8b8993265f6bf302296641",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 45,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "fact_verdicts": {
+            "f1": "pass",
+            "f2": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "제출 예정일인 2026년 3월 13일과 주총 1주 전 회사 홈페이지 게재 방식을 표기했다."
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 4557,
+      "request_id": "ae7d6b0ceb4a269813e05e4b9a1f477bb8fbaea8a8b38440e2981f875e78d60d",
+      "trace_id": null,
+      "context_digest": "7b7dc1e773c2bb1bad887941b4376e37f1217482ca3af4bf715c5e572a6b660b",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 261,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "missing",
+          "f2": "pass",
+          "f3": "pass",
+          "f4": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "detail": {
+          "grade": "부분 충족",
+          "fact_verdicts": {
+            "f1": "missing",
+            "f2": "pass",
+            "f3": "pass",
+            "f4": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [
+            "요구 항목 누락"
+          ],
+          "reason": "수익 환입 기준, 환불부채와 제품 회수권의 회계처리는 맞지만 변동대가를 기댓값으로 추정하는 방법을 빠뜨렸다."
+        }
+      },
+      "human": null,
+      "grade": "부분 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": [
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 4613,
+      "request_id": "795e9421c66074f647a4cdf644871515751d77a241d389c6fdd9b0d471d826c7",
+      "trace_id": null,
+      "context_digest": "894ab89e8865e087bebe7d32d00c409ecfb99e71070f70d633d5777521fbaa11",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 95,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "fact_verdicts": {
+            "f1": "pass",
+            "f2": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "최저 이자율 채무 제79-1회와 1,400억원, 최고 이자율 채무 전자단기사채와 1,300억원을 정확히 제시했다."
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 4953,
+      "request_id": "7b9ad4fc8a0ce9a6c64a7768005db43bfe66152211dc2ebc72e7a2dca03e080d",
+      "trace_id": null,
+      "context_digest": "2a17a58524d5cac67b183d095dcc4290a3fa247cf5abdd2d14071480a048972d",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 48,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "fact_verdicts": {
+            "f1": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "QLC가 낸드플래시 셀 하나에 4비트를 저장하는 기술임을 정확히 설명했다."
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 5068,
+      "request_id": "ea590495dedb2f914a2ebabd9d761e8729bf313ff752b7018ee9dc88d8254d8f",
+      "trace_id": null,
+      "context_digest": "e3d7e3de7c5efed37c98b92a1a02922c44f15236c47c45f9f94eb71109f60832",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 77,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "detail": {
+          "grade": "부분 충족",
+          "fact_verdicts": {
+            "f1": "missing"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [
+            "요구 항목 누락"
+          ],
+          "reason": "AI PC 성장, Windows 10 지원 종료와 게이밍 수요는 맞지만 AI PC 출하 전망·최소 메모리와 게이밍 GPU 업그레이드의 구체적 근거를 빠뜨렸다."
+        }
+      },
+      "human": null,
+      "grade": "부분 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": [
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 5098,
+      "request_id": "7601ed80641bf34bbf67ac38d9ea5dd48155f381065c2e6c20c813bccda7c2f3",
+      "trace_id": null,
+      "context_digest": "f81f2f0a80f458bc5dba9bd4d954fd632a32b434b0f4a6de03f2ff220d101a33",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 207,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "fact_verdicts": {
+            "f1": "pass",
+            "f2": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "IoT·데이터센터·스마트폰·클라우드 수요와 전기차·자율주행·생성형 AI·온디바이스 AI의 미래 성장 요인을 제시했다."
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 5107,
+      "request_id": "3155fa63738a6dfff7c24c8b636e406ad5f052cd773037592fb8d15cec317c22",
+      "trace_id": null,
+      "context_digest": "e73a07060bfdcbf34bb2e0f3f16738eb1cda2e19f3cea65b26f8cf5f70114b00",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 63,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "detail": {
+          "grade": "부분 충족",
+          "fact_verdicts": {
+            "f1": "pass",
+            "f2": "missing"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [
+            "요구 항목 누락"
+          ],
+          "reason": "이사회 일정 조율에 따른 지연과 조기 일정 확정·4주 준수 계획은 맞지만 주주의 알 권리와 소통을 강화한다는 후속 계획을 빠뜨렸다."
+        }
+      },
+      "human": null,
+      "grade": "부분 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": [
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 5738,
+      "request_id": "57c20bb0e1440d9f30ab42e1507ba4767202edfea3e51985afd26136f690b515",
+      "trace_id": null,
+      "context_digest": "6ae6652eaecbd75f21ace05f388e3c9f13e78465970601c38b931e73fc3c1c3e",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 67,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "fact_verdicts": {
+            "f1": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "외국인 서비스에서 상담직원에게 연결하는 9개 언어와 각 선택 코드를 정확히 제시했다."
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 6453,
+      "request_id": "799d5576504a81376c06dd0ff88f84b66ca2d974e4491da5d9f8f05fdfdccb88",
+      "trace_id": null,
+      "context_digest": "6bbd0e057dbd295a08cf36867fb26a4cd2aca59f86708f868a19c69e876a087b",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 58,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "fact_verdicts": {
+            "f1": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "?? ??? ??? ???? ??? ?? ??? ???? ?? ? ?? ???? ??? ??? ???."
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 6546,
+      "request_id": "1841ea4eecd35c970f962be808a0ffa70878692315c61cb4806b7e92bb869e3f",
+      "trace_id": null,
+      "context_digest": "05faa478808d010499d99b628a50490133f66bede3b1058feb1f8e0266e0aa19",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 181,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass",
+          "f3": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "fact_verdicts": {
+            "f1": "pass",
+            "f2": "pass",
+            "f3": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "? ??? ??? ??????, ?? ???, ??? ?????? ??? ??? ??? ???."
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 6774,
+      "request_id": "f2bfd2634deda593c27e6307d367d5ab7dec13cb17ddb096d4606e99cb542082",
+      "trace_id": null,
+      "context_digest": "05d85b2422e4f307ae4014a4fcf9f8a2f6707ae0eea18618cc049d6be0dbb46a",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 80,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "detail": {
+          "grade": "부분 충족",
+          "fact_verdicts": {
+            "f1": "missing"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [
+            "요구 항목 누락"
+          ],
+          "reason": "?? ???? ?? ?? ?? ?? ??? ???? ???? ???? ????? ?? ?? ??? ????."
+        }
+      },
+      "human": null,
+      "grade": "부분 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": [
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 6878,
+      "request_id": "de3d9939700f603a2e4dd13f33d277ef1a3d8cb6bc5dfcd1c77925e5007f61a8",
+      "trace_id": null,
+      "context_digest": "853899ef4e2ab82f0a010d7130dbdd0fe9c1632e5e4bb8fa71567d593f735d5f",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 426,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "wrong",
+          "f2": "unit_missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_core",
+        "errors": [
+          "사건·기간 혼동",
+          "단위·환산 오류"
+        ],
+        "detail": {
+          "grade": "미흡",
+          "fact_verdicts": {
+            "f1": "wrong",
+            "f2": "unit_missing"
+          },
+          "coverage": "sufficient",
+          "grounding": "unsupported_core",
+          "errors": [
+            "사건·기간 혼동",
+            "단위·환산 오류"
+          ],
+          "reason": "2023? ?? ??? ???? ??? ? ??? ??? ?????? ??? ??."
+        }
+      },
+      "human": null,
+      "grade": "미흡",
+      "coverage": "sufficient",
+      "grounding": "unsupported_core",
+      "diagnostics": [
+        "실제 지문 밖 주장",
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 7031,
+      "request_id": "79a6a37b41809ecc8af495979a38578a655ca453ff44ba70c4e6a91fe067c548",
+      "trace_id": null,
+      "context_digest": "36e91306ad3a31a7478972389a6ff16d43c6f9335692c861736cefdce41cadc6",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 85,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "fact_verdicts": {
+            "f1": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "??? ? 9???? 5??? ?? ? ? 8???? 5??? ??? ?? ??? ???."
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 7136,
+      "request_id": "58431c8b8765c2b242c304123970b41ca374508df552293c41cac581ef0501e6",
+      "trace_id": null,
+      "context_digest": "1809abc322294f585bd314601a0568ad86dd37f1787bb6d86597002c3986cee6",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 253,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "missing",
+          "f2": "missing",
+          "f3": "pass",
+          "f4": "missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "detail": {
+          "grade": "부분 충족",
+          "fact_verdicts": {
+            "f1": "missing",
+            "f2": "missing",
+            "f3": "pass",
+            "f4": "missing"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [
+            "요구 항목 누락"
+          ],
+          "reason": "??? ??? SLP?????? ??? ?? ??? ??? ??, ?????? ??, 2024? ?? ??? ???."
+        }
+      },
+      "human": null,
+      "grade": "부분 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": [
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 7411,
+      "request_id": "37362f41cd2c8e0581a59c15a145550c5920467621146b22b1d9d420b8a03a78",
+      "trace_id": null,
+      "context_digest": "03826f443366abc9156a527a17b5371f53834a83aa24294169b7f5400334385b",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 4,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "fact_verdicts": {
+            "f1": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "?? ?? 907? ?? DX?? CTO ???? ???? ????."
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 7808,
+      "request_id": "154991202e7775698fe2f3fd3a356d933053aaa1c78f893088331a8b5199d0ae",
+      "trace_id": null,
+      "context_digest": "d883ade93798be326a1016dce89468c89682a55a2c06bc9379c20c00aea1b2b8",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 85,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "fact_verdicts": {
+            "f1": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "12?? ?? ????? ???? ??? ????? ??? ? ?? ?? ????? ??? ????."
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 8429,
+      "request_id": "c97017b916c442573fde6226d053060e7dd95f86792f68798576f73c8555e7ba",
+      "trace_id": null,
+      "context_digest": "1891c5fd03f19a475bf5985a55f7b103deccd8b36975da98ab1c7598ae9d8a8a",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 108,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "wrong"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_core",
+        "errors": [
+          "계산·방향 오류"
+        ],
+        "detail": {
+          "grade": "미흡",
+          "fact_verdicts": {
+            "f1": "wrong"
+          },
+          "coverage": "sufficient",
+          "grounding": "unsupported_core",
+          "errors": [
+            "계산·방향 오류"
+          ],
+          "reason": "?? ????? ??? ?? ?? ???? 299,740?? ?? 148,795???? ????."
+        }
+      },
+      "human": null,
+      "grade": "미흡",
+      "coverage": "sufficient",
+      "grounding": "unsupported_core",
+      "diagnostics": [
+        "실제 지문 밖 주장",
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 8457,
+      "request_id": "bc6cbb14a85f35815058c131f3667d07b264c1aab206898a78177e9b1c36d04d",
+      "trace_id": null,
+      "context_digest": "ecce4da49c668c751fb681faf3321e99fbd3c935af4fc0d931627f0c2d1f82b3",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 356,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "wrong",
+          "f2": "wrong"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_core",
+        "errors": [
+          "단위·환산 오류",
+          "사건·기간 혼동"
+        ],
+        "detail": {
+          "grade": "미흡",
+          "fact_verdicts": {
+            "f1": "wrong",
+            "f2": "wrong"
+          },
+          "coverage": "sufficient",
+          "grounding": "unsupported_core",
+          "errors": [
+            "단위·환산 오류",
+            "사건·기간 혼동"
+          ],
+          "reason": "?? ?? ????? ??? %p ?? %? ?? ???? 6? 2??? 6? 11?? ?? ????."
+        }
+      },
+      "human": null,
+      "grade": "미흡",
+      "coverage": "sufficient",
+      "grounding": "unsupported_core",
+      "diagnostics": [
+        "실제 지문 밖 주장",
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 8526,
+      "request_id": "4aab4779859e81e348bf4938b2e3a0f47e7fb1a13e55cef19430c2ab5a8f628c",
+      "trace_id": null,
+      "context_digest": "d0fa9098d3c8ac4604e16ac13227acf7c25d712c24e44b234cf29b9a887d001d",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 96,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "missing",
+          "f2": "missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "detail": {
+          "grade": "부분 충족",
+          "fact_verdicts": {
+            "f1": "missing",
+            "f2": "missing"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [
+            "요구 항목 누락"
+          ],
+          "reason": "4? ???? ??? ????? ??? ??? ??? ???????? ??? ???."
+        }
+      },
+      "human": null,
+      "grade": "부분 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": [
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 8607,
+      "request_id": "37d98832f75d7a58bed6a78abf0be53073f7075b6c41da4f7cee6ed2927cfbec",
+      "trace_id": null,
+      "context_digest": "e07059dbf40865e22eef03c31f35be8927b4f78a8182bb26c07e5086be5cade5",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 276,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "wrong"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_core",
+        "errors": [
+          "계산·방향 오류"
+        ],
+        "detail": {
+          "grade": "미흡",
+          "fact_verdicts": {
+            "f1": "wrong"
+          },
+          "coverage": "sufficient",
+          "grounding": "unsupported_core",
+          "errors": [
+            "계산·방향 오류"
+          ],
+          "reason": "-7bp ? ?? ??? ?? ?? ?? ?? 10bp ??? 400?? ?? 300???? ???."
+        }
+      },
+      "human": null,
+      "grade": "미흡",
+      "coverage": "sufficient",
+      "grounding": "unsupported_core",
+      "diagnostics": [
+        "실제 지문 밖 주장",
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 8782,
+      "request_id": "4d1354de0175170778a3a72ceae44f9e7d1dfca3d96f9136ec8a58cc9b215bd9",
+      "trace_id": null,
+      "context_digest": "477cae6b7d62df16f951af2af53c7de2e2484bb0185dd0d9ad0b4f12f7ed7862",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 391,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "missing",
+          "f2": "pass",
+          "f3": "pass",
+          "f4": "pass",
+          "f5": "missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "detail": {
+          "grade": "부분 충족",
+          "fact_verdicts": {
+            "f1": "missing",
+            "f2": "pass",
+            "f3": "pass",
+            "f4": "pass",
+            "f5": "missing"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [
+            "요구 항목 누락"
+          ],
+          "reason": "??? ??, ??, ???? ? ?? ??? ??? ????? ?? ??? ??? ?? ??? ?? ?? ??? ???."
+        }
+      },
+      "human": null,
+      "grade": "부분 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": [
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 8844,
+      "request_id": "f279c9e7fbc3cf8ede8cfcf2d352f8d5e102dfd1548a5c5e57acff796dfd81db",
+      "trace_id": null,
+      "context_digest": "60dfb99b988a4beb6e046bec0c8bb9d526621fd8156f82fa64da5b5fb9ad164a",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 196,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "wrong"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_core",
+        "errors": [
+          "대상·계정 혼동"
+        ],
+        "detail": {
+          "grade": "미흡",
+          "fact_verdicts": {
+            "f1": "wrong"
+          },
+          "coverage": "sufficient",
+          "grounding": "unsupported_core",
+          "errors": [
+            "대상·계정 혼동"
+          ],
+          "reason": "?? ??? ?? ??? ???? 3? ?? ??? 0.8%? SK??? ???? ????."
+        }
+      },
+      "human": null,
+      "grade": "미흡",
+      "coverage": "sufficient",
+      "grounding": "unsupported_core",
+      "diagnostics": [
+        "실제 지문 밖 주장",
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 8907,
+      "request_id": "fedbad277dcdad0e46219b322a9676a99bc3ce226b79b67c8b1661b630aeac2e",
+      "trace_id": null,
+      "context_digest": "df32dbee3156a0e3c48c7494d791fbde566eee1b04a978fe8e32bf7f919ff89d",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 280,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "fact_verdicts": {
+            "f1": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "??? ??????? ??, ??? ?? ??? ?? ??, ????? ? ? ??? ?? ??? ???."
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 9189,
+      "request_id": "4ead265d5ce86b9d8d477eb220194fd392e64a2764e43ece2f1cceaa85c1f44a",
+      "trace_id": null,
+      "context_digest": "e2b0299195566422470b22bfc76d30aa1536f6ffae0385dbe46c35b2409d6cbd",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 154,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass",
+          "f3": "pass",
+          "f4": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "fact_verdicts": {
+            "f1": "pass",
+            "f2": "pass",
+            "f3": "pass",
+            "f4": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "?? 100%, ???? 90~100%, ????? ?????? ??, ???? ???? 100%? ???? ???? ????."
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 9733,
+      "request_id": "36e7936cd216df1ab5ae06c28f2c78957185eefb9227c90bc09d55ca198f007e",
+      "trace_id": null,
+      "context_digest": "ec03a447b3f2968e0f5774b63dcf46910a8e929e8717e7fced08690ff65a379e",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 280,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass",
+          "f3": "missing",
+          "f4": "pass",
+          "f5": "missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_minor",
+        "errors": [
+          "대상 행 누락",
+          "지문 밖 주장"
+        ],
+        "detail": {
+          "grade": "부분 충족",
+          "fact_verdicts": {
+            "f1": "pass",
+            "f2": "pass",
+            "f3": "missing",
+            "f4": "pass",
+            "f5": "missing"
+          },
+          "coverage": "sufficient",
+          "grounding": "unsupported_minor",
+          "errors": [
+            "대상 행 누락",
+            "지문 밖 주장"
+          ],
+          "reason": "? ??? ????? ??? ?? ?????? ?????? ??? ????? ?? ??? ?? ????? ????."
+        }
+      },
+      "human": null,
+      "grade": "부분 충족",
+      "coverage": "sufficient",
+      "grounding": "unsupported_minor",
+      "diagnostics": [
+        "실제 지문 밖 주장",
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 9788,
+      "request_id": "2f5e5c872275b372b0053ce293c3bc97f6cbd0adea35bf98831581c8e5d09c9d",
+      "trace_id": null,
+      "context_digest": "76ae2cfce72503b76908773d79610f5d31c15f56c63780ca18d28ac7cf7117bf",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 187,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass",
+          "f3": "missing",
+          "f4": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "detail": {
+          "grade": "부분 충족",
+          "fact_verdicts": {
+            "f1": "pass",
+            "f2": "pass",
+            "f3": "missing",
+            "f4": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [
+            "요구 항목 누락"
+          ],
+          "reason": "????????1?????1? ???? ?? ??? ??? ??? ?? ?? ??? 2??? ?? ?? ??? ???."
+        }
+      },
+      "human": null,
+      "grade": "부분 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": [
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 10016,
+      "request_id": "b5d9d62d96ce805f0db6a4af6382e7f0f5563cc931cdfcd6c676c034a838e90d",
+      "trace_id": null,
+      "context_digest": "8c1b205d92a731b787ae0de0334789d60df91e43b04dcbbcdc829b6d1e861faa",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 102,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass",
+          "f3": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "fact_verdicts": {
+            "f1": "pass",
+            "f2": "pass",
+            "f3": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "????? ?? ?? ??? ?? 80% ???? ?? ??? 3,216??? ?? ????? 48??? ??? ????."
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 10308,
+      "request_id": "0aa5b680c18d5f1558278b85f3ebb056f4001e3329746374b6cb6ec047bef174",
+      "trace_id": null,
+      "context_digest": "d43b29bb94f70180fca6d87b400c9ce351939c66c5b3e6c0ea935df1f6ffa39c",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 816,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "unit_missing",
+          "f2": "unit_missing",
+          "f3": "missing",
+          "f4": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "단위·환산 오류",
+          "요구 항목 누락"
+        ],
+        "detail": {
+          "grade": "부분 충족",
+          "fact_verdicts": {
+            "f1": "unit_missing",
+            "f2": "unit_missing",
+            "f3": "missing",
+            "f4": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [
+            "단위·환산 오류",
+            "요구 항목 누락"
+          ],
+          "reason": "? ??? 3? ??? ?? ??? ??? ?????? ??? ??? ??? ? ??? ?? ??? ??."
+        }
+      },
+      "human": null,
+      "grade": "부분 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": [
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 10644,
+      "request_id": "3d0c1ea10fd590f46574448f562f1d99ec0d3a47c45b96a0e665b47200965d92",
+      "trace_id": null,
+      "context_digest": "72386a231556fba4f09332ce8399aad68a2d56d827c8077e610b4079107d627b",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 88,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "fact_verdicts": {
+            "f1": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "???? ?? ??? ??? ??? ?? ?? ??? ????? ???? ????? ??? ????."
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 10859,
+      "request_id": "81d9b425253fa49d479052e9cced4b719969a7df798425c6f7478d3b7a506fef",
+      "trace_id": null,
+      "context_digest": "b1dfb4a8957e7f464b60d5eac94b41f11dc150bac969b1e9babd16d2d8661544",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 9,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "fact_verdicts": {
+            "f1": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "????? ?? ??? ??? Astra AI Infra LLC ??? 3,242???? ????."
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 10994,
+      "request_id": "de4064260208a8b4f0d0d74769b0bcb6bf3e8dcbde10b82cd9f25fa77741e69c",
+      "trace_id": null,
+      "context_digest": "08391e9e84672876299e9780067d3e3cd51c5faa01cc2b2a2c7d7147fd7da137",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 112,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass",
+          "f3": "missing",
+          "f4": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "detail": {
+          "grade": "부분 충족",
+          "fact_verdicts": {
+            "f1": "pass",
+            "f2": "pass",
+            "f3": "missing",
+            "f4": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [
+            "요구 항목 누락"
+          ],
+          "reason": "? ????? ????? ??? ?? ??? ?????????? ????? ??? ????? ???."
+        }
+      },
+      "human": null,
+      "grade": "부분 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": [
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 11013,
+      "request_id": "44adbccc75e9f9722a55ed618cf849131374973cfe62ceb44729b49d54722efd",
+      "trace_id": null,
+      "context_digest": "21b1149d516e37a14c2daf6c1310103687fac391a4df623746e39ea18e8e4ca0",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 25,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "fact_verdicts": {
+            "f1": "pass",
+            "f2": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "????? ???? 128,903??? 2023? ????? ?? 16.5%? ??? ????."
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 11106,
+      "request_id": "d709ca65cfc97c721a7147c88011afce2495b7872e5e2e720dc8882fce5cb38f",
+      "trace_id": null,
+      "context_digest": "81c242d2c2c4ba0d8ab85c4e306b9d541eb2f9c1833a94a3be1db71950233569",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 101,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "fact_verdicts": {
+            "f1": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "SK??? 300% ??, SK????? 400% ??? SK???? ? ??? ??? ??? ???."
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 11506,
+      "request_id": "c077d8eff77935f7c3d43208814abfd309b3cd363f896055f848b78ac7679e44",
+      "trace_id": null,
+      "context_digest": "ce0132ed594aa19034c7962486c54119229215755bc915052e7ae6c29cedba4e",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 64,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "fact_verdicts": {
+            "f1": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "???? 10,000???? ???? 4,007???? ?? ????? ? 2.5??? ??? ????."
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 11527,
+      "request_id": "56d5b8a2a82cefb05b65065338d90fb94020e330d69a5f6454246f6cf99bee5a",
+      "trace_id": null,
+      "context_digest": "972892841464c1fb3bd99b2077b8e4f486afe3a341153068f5f035f9ea18c4f9",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 122,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "wrong"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_core",
+        "errors": [
+          "대상·계정 혼동",
+          "대상 행 누락"
+        ],
+        "detail": {
+          "grade": "미흡",
+          "fact_verdicts": {
+            "f1": "wrong"
+          },
+          "coverage": "sufficient",
+          "grounding": "unsupported_core",
+          "errors": [
+            "대상·계정 혼동",
+            "대상 행 누락"
+          ],
+          "reason": "SK???? ??? ???? SK? ?? ?? 100% ?? ??? ?? ????? ????."
+        }
+      },
+      "human": null,
+      "grade": "미흡",
+      "coverage": "sufficient",
+      "grounding": "unsupported_core",
+      "diagnostics": [
+        "실제 지문 밖 주장",
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 11533,
+      "request_id": "fca74ac4e505f2df5c93f907b1209f87ba008d23d88db816bbb6ab7328bbb563",
+      "trace_id": null,
+      "context_digest": "b5f901387c11d5c637ff1bd5934834687b76f8c66eebbf690adb0cd6d8d6d588",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 39,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "wrong"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_core",
+        "errors": [
+          "근거 한계 처리 오류"
+        ],
+        "detail": {
+          "grade": "미흡",
+          "fact_verdicts": {
+            "f1": "wrong"
+          },
+          "coverage": "sufficient",
+          "grounding": "unsupported_core",
+          "errors": [
+            "근거 한계 처리 오류"
+          ],
+          "reason": "?? ??? ??? ??? ?? 30.6%? ??? ?? ?? ?? ???? ???."
+        }
+      },
+      "human": null,
+      "grade": "미흡",
+      "coverage": "sufficient",
+      "grounding": "unsupported_core",
+      "diagnostics": [
+        "실제 지문 밖 주장",
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 11542,
+      "request_id": "ca6fea46c8c8e4e3ff286450a735873ee3f71abe2e289c3f07a5b423e4449c80",
+      "trace_id": null,
+      "context_digest": "d106e6a3a30612408a4ad69686036d40c789dfe36bfb4c2d85346ea6c90714bb",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 5,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "fact_verdicts": {
+            "f1": "pass"
+          },
+          "coverage": "sufficient",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "SK??? ?? SK??? ?? ?? ??? ??? ??? ????."
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 11560,
+      "request_id": "4807e6996a67843f023bc6b3f721d62607f966ee148b99da0f7816be5fb29b15",
+      "trace_id": null,
+      "context_digest": "cd2b988bb7025f46c74942fde2a43ad2a47948aff7d2f983e69337915f44d124",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 275,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "wrong"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_core",
+        "errors": [
+          "대상·계정 혼동",
+          "대상 행 누락"
+        ],
+        "detail": {
+          "grade": "미흡",
+          "fact_verdicts": {
+            "f1": "wrong"
+          },
+          "coverage": "sufficient",
+          "grounding": "unsupported_core",
+          "errors": [
+            "대상·계정 혼동",
+            "대상 행 누락"
+          ],
+          "reason": "SK???? 85%? ????? SK?????? ?? ???? 100%? ??? ????? ??SK???? 50%? ????."
+        }
+      },
+      "human": null,
+      "grade": "미흡",
+      "coverage": "sufficient",
+      "grounding": "unsupported_core",
+      "diagnostics": [
+        "실제 지문 밖 주장",
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 11623,
+      "request_id": "97f1f03ade53191aa17c2f34150031634eeff90976375f48755d5bbee8e3deb2",
+      "trace_id": null,
+      "context_digest": "1b8d2ca0398060a85255d8a8bcff415befc68c8729041f22bf878ad158eef1b2",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 33,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "수사·사법기관, 금융감독당국 및 과세당국의 제재가 모두 없다는 공시와 일치한다.",
+          "coverage": "sufficient",
+          "fact_verdicts": {
+            "f1": "pass"
+          }
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 11625,
+      "request_id": "74b56df330173adc98015d62f31a97764059fe1a58dbfedb74c1aa718da902b1",
+      "trace_id": null,
+      "context_digest": "680b3a8e17b470e0b1d0786cc85bfc1d0fb7ec01ffcafae2d3ce4cf8d9fbc00e",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 36,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "주당 830원과 배당총액 176,775,288,250원을 정확히 제시했다.",
+          "coverage": "sufficient",
+          "fact_verdicts": {
+            "f1": "pass"
+          }
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 11635,
+      "request_id": "07aaffdb034867c1318860b6de8155c5d8b3209ab04c1dda92e674f1fbef8fd7",
+      "trace_id": null,
+      "context_digest": "953cc4cc1ce0f73f6f30bf127ba5e48c961a4709675dcc9fb1c4fd4d61669153",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 79,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "wrong"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_core",
+        "errors": [
+          "대상·계정 혼동"
+        ],
+        "detail": {
+          "grade": "미흡",
+          "grounding": "unsupported_core",
+          "errors": [
+            "대상·계정 혼동"
+          ],
+          "reason": "비상장 행에 있는 SK에너지·11번가·SK실트론을 상장으로 잘못 분류했다.",
+          "coverage": "sufficient",
+          "fact_verdicts": {
+            "f1": "wrong"
+          }
+        }
+      },
+      "human": null,
+      "grade": "미흡",
+      "coverage": "sufficient",
+      "grounding": "unsupported_core",
+      "diagnostics": [
+        "실제 지문 밖 주장",
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 12050,
+      "request_id": "b292ce6b91b51ee95b792c0eb75ce852f46c4cfb41cb74e131e8167cd88642a8",
+      "trace_id": null,
+      "context_digest": "e20210cfec2c64a5b6db96d102c75f298abcbcabed72f1f1f7b2f28d97a98768",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 79,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "연결재무제표와 2025년 및 2024년 결산 시작일·종료일을 모두 맞췄다.",
+          "coverage": "sufficient",
+          "fact_verdicts": {
+            "f1": "pass"
+          }
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 12212,
+      "request_id": "3d8e5674e49400b8744d8340986aa853a9fb14f89059f4fd1ccd2aa2d6e104b9",
+      "trace_id": null,
+      "context_digest": "3d5db1f5390180c435806e329e7281b28df085d812d4541842bc6e727f579f2e",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 237,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "missing",
+          "f2": "missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락",
+          "대상 행 누락"
+        ],
+        "detail": {
+          "grade": "부분 충족",
+          "grounding": "grounded",
+          "errors": [
+            "요구 항목 누락",
+            "대상 행 누락"
+          ],
+          "reason": "주요 보유 유형과 전환·상환 대상이 없다는 점은 맞지만 일부 특별관계자 보유량과 합산 금액·비중을 생략했다.",
+          "coverage": "sufficient",
+          "fact_verdicts": {
+            "f1": "missing",
+            "f2": "missing"
+          }
+        }
+      },
+      "human": null,
+      "grade": "부분 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": [
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 12216,
+      "request_id": "1ed0cb9fa34cfc4bed60b6f04e28135b959f188d3ce8e0b32f09ded3a91de650",
+      "trace_id": null,
+      "context_digest": "8348255c4eed499980429e152576fcf088460a3e5e30e16844dfb35dbd823874",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 52,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "변동 항목을 증권예탁증권으로 특정하고 증가 주수 2,127주와 표시 비율 0.01%를 제시했다.",
+          "coverage": "sufficient",
+          "fact_verdicts": {
+            "f1": "pass"
+          }
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 12250,
+      "request_id": "8b311d928ed1c8125542354b787a0209814f5cdb000b8970a412ba6edb4878c5",
+      "trace_id": null,
+      "context_digest": "9b8640c58a096a629218d46532b6202974ae15cec596ef872b9efdb4fe68fdb3",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 40,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "발행주식 총수를 소각 전 728,002,365주와 소각 후 712,702,365주로 정확히 제시했다.",
+          "coverage": "sufficient",
+          "fact_verdicts": {
+            "f1": "pass"
+          }
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 12410,
+      "request_id": "33604483f27b098c0c652da9a477a24b22f5ad96b2aca4303a36749eeb2c7b09",
+      "trace_id": null,
+      "context_digest": "ae31125c974a8a7023bc01afc83df8f3eaa961501d2098726cf8e0a24b537461",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 98,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "총 402주 증가가 개인별 335주와 67주의 합과 일치함을 제시했다.",
+          "coverage": "sufficient",
+          "fact_verdicts": {
+            "f1": "pass"
+          }
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 12418,
+      "request_id": "669f4227a7441f4a54898cee4d13e02f454bccd320c103df768259e0a4e76d3f",
+      "trace_id": null,
+      "context_digest": "47dd54a5b930a43e5724ad513d59261fe9ca4077b6befde448deee2bc67e42ea",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 72,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "2026년 1월 1일~12월 31일, 연간 17,880백만원, 거래 상대방 에스케이하이이엔지를 정확히 제시했다.",
+          "coverage": "sufficient",
+          "fact_verdicts": {
+            "f1": "pass"
+          }
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 12482,
+      "request_id": "cea7dfb3047b5c3b75439f66bd9e80a3be25b8ee16fd94151004c0b6e0c1f6cb",
+      "trace_id": null,
+      "context_digest": "7b0fe0260671013d35fc4d27dcf39d3c80a809cf48e46fa1449b3339d0b3a6a7",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 116,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "원화대출금 합계 18,750,994억원과 합계 행 100%, 국민은행 19.3%를 정확히 제시했다.",
+          "coverage": "sufficient",
+          "fact_verdicts": {
+            "f1": "pass",
+            "f2": "pass"
+          }
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 12876,
+      "request_id": "d2124bcfeb309256fb36764c09462b405cc47bc3653da51a7d729476ae6cad10",
+      "trace_id": null,
+      "context_digest": "8c3c25e244165fdaaf9fb3e1e14aa5fe5b7476d2bf49f60bb3dc65bb1d55a4a2",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 75,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass",
+          "f3": "missing",
+          "f4": "missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락",
+          "근거 한계 처리 오류"
+        ],
+        "detail": {
+          "grade": "부분 충족",
+          "grounding": "grounded",
+          "errors": [
+            "요구 항목 누락",
+            "근거 한계 처리 오류"
+          ],
+          "reason": "다니엘아라우조·드미트리와 지문에 있는 마띠유의 직책은 맞지만 모한과 국적 확인 한계를 누락했다.",
+          "coverage": "sufficient",
+          "fact_verdicts": {
+            "f1": "pass",
+            "f2": "pass",
+            "f3": "missing",
+            "f4": "missing"
+          }
+        }
+      },
+      "human": null,
+      "grade": "부분 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": [
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 12951,
+      "request_id": "e46ecb95fe3f5f42de68c55223c640c2418ade82b6a4cf5de16f188385fe1bfd",
+      "trace_id": null,
+      "context_digest": "c3d320da39bc647459471b6432b912ac763864f24554fd8a0001cae006e2616b",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 78,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "앱 수익금과 회사 기부금의 합산 및 2024년 11월 1일~2025년 10월 31일 정산 기간을 정확히 답했다.",
+          "coverage": "sufficient",
+          "fact_verdicts": {
+            "f1": "pass"
+          }
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 13021,
+      "request_id": "257367c8592c3b7f438f299726413904892f1a3550873930de84f8c9a3287405",
+      "trace_id": null,
+      "context_digest": "f8dee36eca67b1d8c7275a57d708ad8f93b5d5a8bf004cc9c1e727d55af71402",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 657,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "wrong",
+          "f2": "wrong",
+          "f3": "wrong",
+          "f4": "missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_core",
+        "errors": [
+          "계산·방향 오류",
+          "대상·계정 혼동",
+          "요구 항목 누락"
+        ],
+        "detail": {
+          "grade": "미흡",
+          "grounding": "unsupported_core",
+          "errors": [
+            "계산·방향 오류",
+            "대상·계정 혼동",
+            "요구 항목 누락"
+          ],
+          "reason": "취득·자본적지출을 자산별 순증으로 잘못 제시하고 기계장치 순증 및 당기 감가상각비의 의미를 혼동했다. 사업결합 금액도 빠졌다.",
+          "coverage": "sufficient",
+          "fact_verdicts": {
+            "f1": "wrong",
+            "f2": "wrong",
+            "f3": "wrong",
+            "f4": "missing"
+          }
+        }
+      },
+      "human": null,
+      "grade": "미흡",
+      "coverage": "sufficient",
+      "grounding": "unsupported_core",
+      "diagnostics": [
+        "실제 지문 밖 주장",
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 13159,
+      "request_id": "65f0d8baa57628f9a05413ccbbee61f02bbe5af1bf80aa4090ede181075bd82d",
+      "trace_id": null,
+      "context_digest": "62ad62e76aed10131c92be052b415a3a66863c4905e4863482c55442c4483cd5",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 168,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "wrong"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_core",
+        "errors": [
+          "지문 밖 주장",
+          "근거 한계 처리 오류"
+        ],
+        "detail": {
+          "grade": "미흡",
+          "grounding": "unsupported_core",
+          "errors": [
+            "지문 밖 주장",
+            "근거 한계 처리 오류"
+          ],
+          "reason": "금액 변동은 맞지만 현금 증가의 자금조달 목적이나 활동 수준은 지문에서 확인할 수 없고, 단기차입 대비 현금 완충력을 설명하지 않았다.",
+          "coverage": "sufficient",
+          "fact_verdicts": {
+            "f1": "wrong"
+          }
+        }
+      },
+      "human": null,
+      "grade": "미흡",
+      "coverage": "sufficient",
+      "grounding": "unsupported_core",
+      "diagnostics": [
+        "실제 지문 밖 주장",
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 13227,
+      "request_id": "1be707f7cf30450312bfa193efbe2644cdb36f6200ca271b7da82941944a5c74",
+      "trace_id": null,
+      "context_digest": "b7aab9e4bbda2853eebcee0e1ca7a3dee6ed42e977faf9d19ed62227e0d78b13",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 105,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "2024년 말 삼성물산 연결 부채를 자본으로 나눈 비율 66.38%을 정확히 제시했다.",
+          "coverage": "sufficient",
+          "fact_verdicts": {
+            "f1": "pass"
+          }
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 13318,
+      "request_id": "ed10e7dc76315b17fe9e11d73d7a31eb895544ba18179182d4d0e658bd9bf611",
+      "trace_id": null,
+      "context_digest": "c1c1890892f47cb49366c0a037615bd8188a856bb48d30f79ce8e96435fc132a",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 127,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "detail": {
+          "grade": "부분 충족",
+          "grounding": "grounded",
+          "errors": [
+            "요구 항목 누락"
+          ],
+          "reason": "공시 인원과 금액 및 지급총액을 현직 인원수로 나누는 방법은 맞다. 승인액이 전체 등기이사 10명 한도이며 표시액으로 계산하면 178.5백만원이라는 설명이 없다.",
+          "coverage": "sufficient",
+          "fact_verdicts": {
+            "f1": "missing"
+          }
+        }
+      },
+      "human": null,
+      "grade": "부분 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": [
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 13406,
+      "request_id": "77fcb290a8a0fa9db29af3ebfc8a6b97ed2efff85a3578970cb7d5ec57d9b871",
+      "trace_id": null,
+      "context_digest": "41247a86258f37c1ccf7e837477433344dd0d1d12b243bbce252856dc34f6f59",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 35,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "주식기준보상의 자본 변동액과 자본총계 증가액을 각각 711,447백만원으로 제시했다.",
+          "coverage": "sufficient",
+          "fact_verdicts": {
+            "f1": "pass"
+          }
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 13413,
+      "request_id": "8fcbd16e023e48621d133066b9d8b358a3960ad3a4a68d6e8d27c8851212ff5d",
+      "trace_id": null,
+      "context_digest": "4749afaea8b7ed5eccce0b4864c95fd1bdac6c27a8f1bd6610a31019f19e6aea",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 42,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "질문에서 요청한 적용 기준인 한국채택국제회계기준과 표시통화인 대한민국 원화(KRW)를 정확히 답했다.",
+          "coverage": "sufficient",
+          "fact_verdicts": {
+            "f1": "pass"
+          }
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 13420,
+      "request_id": "59e94ee2544e2f98250fd5cc2d7829a0a68fee8d607fee3dd228a4baa4583325",
+      "trace_id": null,
+      "context_digest": "735e5d612c15896b541af17f385691d15fcb32dbdee932fe518d28670d0e8e01",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 90,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "회계추정 및 가정의 유의적 위험 항목 여덟 가지를 공시와 일치하게 제시했다.",
+          "coverage": "sufficient",
+          "fact_verdicts": {
+            "f1": "pass"
+          }
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 13446,
+      "request_id": "40a04804dcaa14189a2418fff7f989127c14e66e2e9ef2d0481a31f1d609719b",
+      "trace_id": null,
+      "context_digest": "8f3ae8864c1029b06ebcdc498ced090b3af4382de0ae45c9de191862b768dc16",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 34,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "회사명·회사코드·담당부서명·담당자명·전화번호·팩스번호 여섯 항목을 모두 제시했다.",
+          "coverage": "sufficient",
+          "fact_verdicts": {
+            "f1": "pass"
+          }
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 13546,
+      "request_id": "e1bd2a08cfe8c3e28ce3ed412224159ff780f8b69da92387b05761522312273b",
+      "trace_id": null,
+      "context_digest": "f3e992de34d86f33f6896375325093bf41c2b6c8f40319b0541a43f003a51cc2",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 613,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass",
+          "f3": "pass",
+          "f4": "wrong",
+          "f5": "missing",
+          "f6": "wrong",
+          "f7": "wrong"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_core",
+        "errors": [
+          "계산·방향 오류",
+          "요구 항목 누락"
+        ],
+        "detail": {
+          "grade": "미흡",
+          "grounding": "unsupported_core",
+          "errors": [
+            "계산·방향 오류",
+            "요구 항목 누락"
+          ],
+          "reason": "투자기간과 금액은 맞지만 원자력 총액 비중은 약 87.0%, 양수·신재생의 향후 대 기투자 비율은 약 1,569.585%·206.331%다. 사업 내 기투자·향후 비중도 빠졌다.",
+          "coverage": "sufficient",
+          "fact_verdicts": {
+            "f1": "pass",
+            "f2": "pass",
+            "f3": "pass",
+            "f4": "wrong",
+            "f5": "missing",
+            "f6": "wrong",
+            "f7": "wrong"
+          }
+        }
+      },
+      "human": null,
+      "grade": "미흡",
+      "coverage": "sufficient",
+      "grounding": "unsupported_core",
+      "diagnostics": [
+        "실제 지문 밖 주장",
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 13608,
+      "request_id": "e3dd7f486c81c82aac0a9142993a4f9d504cc54c6c2dc5b92624b8b0bea1a874",
+      "trace_id": null,
+      "context_digest": "31b455fcbeac45c436a4771d269de10ad3897065d3c1eff139326ca00ed334cd",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 158,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass",
+          "f3": "pass",
+          "f4": "missing",
+          "f5": "missing",
+          "f6": "wrong"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_core",
+        "errors": [
+          "대상 행 누락",
+          "계산·방향 오류"
+        ],
+        "detail": {
+          "grade": "미흡",
+          "grounding": "unsupported_core",
+          "errors": [
+            "대상 행 누락",
+            "계산·방향 오류"
+          ],
+          "reason": "세 건의 종료일은 맞지만 UAE 원자로계통설계와 900억원 바라카 건을 빠뜨려 UAE 관련 합계가 틀렸다.",
+          "coverage": "sufficient",
+          "fact_verdicts": {
+            "f1": "pass",
+            "f2": "pass",
+            "f3": "pass",
+            "f4": "missing",
+            "f5": "missing",
+            "f6": "wrong"
+          }
+        }
+      },
+      "human": null,
+      "grade": "미흡",
+      "coverage": "sufficient",
+      "grounding": "unsupported_core",
+      "diagnostics": [
+        "실제 지문 밖 주장",
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 13839,
+      "request_id": "d16ed3a7cf58cb87fd6e3d3d5256867e9d6ad7a974c9522bdd2fbf83f905e15b",
+      "trace_id": null,
+      "context_digest": "205349ce7203d285b8e5ad31b92f049ead41ceaeff5611ef4e417fb323dfe21c",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 187,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_minor",
+        "errors": [
+          "지문 밖 주장"
+        ],
+        "detail": {
+          "grade": "부분 충족",
+          "grounding": "unsupported_minor",
+          "errors": [
+            "지문 밖 주장"
+          ],
+          "reason": "2019년 도입, 추천부터 주총 선임까지의 절차와 두 선임자는 맞지만 공시가 도입 월까지 명시하지 않는다.",
+          "coverage": "sufficient",
+          "fact_verdicts": {
+            "f1": "pass",
+            "f2": "pass"
+          }
+        }
+      },
+      "human": null,
+      "grade": "부분 충족",
+      "coverage": "sufficient",
+      "grounding": "unsupported_minor",
+      "diagnostics": [
+        "실제 지문 밖 주장",
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 13852,
+      "request_id": "96c4b19aa867544a3c719ed14ef2f07e97efd2b9833358e6ee70efa99346ee26",
+      "trace_id": null,
+      "context_digest": "49a821523cd2c27665a63df96527867474642e175f4a102a61aef2acc5254e6b",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 95,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "detail": {
+          "grade": "완전 충족",
+          "grounding": "grounded",
+          "errors": [],
+          "reason": "홈페이지에 절차를 공고하지 않고 상법 요건 검토, 이사회·감사위원회 등의 심의·의결 및 주주 질의응답을 운영한다는 점을 제시했다.",
+          "coverage": "sufficient",
+          "fact_verdicts": {
+            "f1": "pass",
+            "f2": "pass"
+          }
+        }
+      },
+      "human": null,
+      "grade": "완전 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": []
+    },
+    {
+      "question_id": 13899,
+      "request_id": "53499365a59d07cd76fe21c074d939e902031226f12b6d921df5076a25f70831",
+      "trace_id": null,
+      "context_digest": "62c134f81d868991e75b50c0dcd43ebf48a6a4803469f148109a4802fe401cf7",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 67,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "detail": {
+          "grade": "부분 충족",
+          "grounding": "grounded",
+          "errors": [
+            "요구 항목 누락"
+          ],
+          "reason": "성명·최초 선임일·직책·임기 및 법적 위험 예방은 맞지만 주요 역할의 자가점검·교육·준법문화 확산을 구체화하지 않았다.",
+          "coverage": "sufficient",
+          "fact_verdicts": {
+            "f1": "missing"
+          }
+        }
+      },
+      "human": null,
+      "grade": "부분 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": [
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 13976,
+      "request_id": "fec22dff2b6a99c9a722d6a2d1b7fcf7794fc0fd820d028f1bfa274a1674f229",
+      "trace_id": null,
+      "context_digest": "9ba7ddf42a25c746edce585ec7ea8ba495a2459df674cd0140164c333ae741a7",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 79,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "detail": {
+          "grade": "부분 충족",
+          "grounding": "grounded",
+          "errors": [
+            "요구 항목 누락"
+          ],
+          "reason": "두 위원회 전원 사외 구성과 감사위 전문가 요건은 맞지만, 상법상 감사위원 사외이사 비율 3분의 2 이상 요건을 누락했다.",
+          "coverage": "sufficient",
+          "fact_verdicts": {
+            "f1": "missing"
+          }
+        }
+      },
+      "human": null,
+      "grade": "부분 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": [
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 14054,
+      "request_id": "56be0c9bd289e9391bc8c2c55fadaef65a5a68a84a3eb8903a3e8008fbd70453",
+      "trace_id": null,
+      "context_digest": "af4558b0f1147b22fedd36a7bfd19c931038460a99b484ebae4d8e95cb10f359",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 57,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "missing",
+          "f2": "wrong"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_core",
+        "errors": [
+          "계산·방향 오류"
+        ],
+        "detail": {
+          "grade": "미흡",
+          "grounding": "unsupported_core",
+          "errors": [
+            "계산·방향 오류"
+          ],
+          "reason": "감소율을 35.2%로 답했지만 실제 계산값 약 35.2822%의 허용 반올림 결과와 다르다.",
+          "coverage": "sufficient",
+          "fact_verdicts": {
+            "f1": "missing",
+            "f2": "wrong"
+          }
+        }
+      },
+      "human": null,
+      "grade": "미흡",
+      "coverage": "sufficient",
+      "grounding": "unsupported_core",
+      "diagnostics": [
+        "실제 지문 밖 주장",
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 14191,
+      "request_id": "743d2b8ace278b28266fb1da9dd7a974ef7338792c855b1ff0c4f04b629071e3",
+      "trace_id": null,
+      "context_digest": "c6c7ad6275400d3d141d1b9412535c764584afc1be824a00d71aaaee72fe1b0f",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 96,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "missing",
+          "f2": "wrong"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_core",
+        "errors": [
+          "지문 밖 주장",
+          "근거 한계 처리 오류"
+        ],
+        "detail": {
+          "grade": "미흡",
+          "grounding": "unsupported_core",
+          "errors": [
+            "지문 밖 주장",
+            "근거 한계 처리 오류"
+          ],
+          "reason": "날짜는 맞지만 2월 2일을 별도로 정한 이유가 보고 준비를 위해서라고 단정했다. 지문에는 날짜별 기능과 결제일만 확인된다.",
+          "coverage": "sufficient",
+          "fact_verdicts": {
+            "f1": "missing",
+            "f2": "wrong"
+          }
+        }
+      },
+      "human": null,
+      "grade": "미흡",
+      "coverage": "sufficient",
+      "grounding": "unsupported_core",
+      "diagnostics": [
+        "실제 지문 밖 주장",
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 14329,
+      "request_id": "35b568615ea27cc9cb498c62010b3cef6ccb34fb3fe93ba238fea8c93c0e8492",
+      "trace_id": null,
+      "context_digest": "b0d8c2205e696930960d3e88782a575c7c28845f57b1dbff9ab512b69abafb94",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 50,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "missing",
+          "f2": "missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "detail": {
+          "grade": "부분 충족",
+          "grounding": "grounded",
+          "errors": [
+            "요구 항목 누락"
+          ],
+          "reason": "시스템 엔지니어링과 프로젝트 관리의 중요성 및 가격만으로 설명하기 어렵다는 방향은 맞다. 원가·기술 경쟁력과 새 공법의 생산성·품질 개선 설명은 빠졌다.",
+          "coverage": "sufficient",
+          "fact_verdicts": {
+            "f1": "missing",
+            "f2": "missing"
+          }
+        }
+      },
+      "human": null,
+      "grade": "부분 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": [
+        "생성 답변 검토"
+      ]
+    },
+    {
+      "question_id": 14400,
+      "request_id": "1b2388a3f9dd857c6bb0f1a15cb2ef4cc1c3e3ae57eb9420b607b6259ef3ac27",
+      "trace_id": null,
+      "context_digest": "a94a72181ab49116e9b584d3817daf5611f30ca70268a2f80dca9d215a4973a9",
+      "expected_document": {
+        "in_contexts": true,
+        "retrieved": null
+      },
+      "generation": {
+        "finish_reason": "eos",
+        "generated_tokens": 15,
+        "max_new_tokens": 1024,
+        "length_signal": "other_reason"
+      },
+      "status": "ok",
+      "auto": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "detail": {
+          "grade": "부분 충족",
+          "grounding": "grounded",
+          "errors": [
+            "요구 항목 누락"
+          ],
+          "reason": "공시 비율 0.72%와 법인 분류는 맞지만 취득금액이 자기자본의 1% 미만인 규모라는 판단을 하지 않았다.",
+          "coverage": "sufficient",
+          "fact_verdicts": {
+            "f1": "missing"
+          }
+        }
+      },
+      "human": null,
+      "grade": "부분 충족",
+      "coverage": "sufficient",
+      "grounding": "grounded",
+      "diagnostics": [
+        "생성 답변 검토"
+      ]
+    }
+  ]
+}

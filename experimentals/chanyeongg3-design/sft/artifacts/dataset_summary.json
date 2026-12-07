@@ -1,0 +1,29 @@
+{
+  "created_at_utc": "2026-12-04T01:41:12.420726+00:00",
+  "train_total": 210,
+  "stage1_total": 90,
+  "stage2_total": 150,
+  "stage2_weak": 120,
+  "stage2_replay_normal": 30,
+  "gold_gate_grades": {
+    "완전 충족": 207,
+    "미흡": 1,
+    "판정 보류": 1,
+    "부분 충족": 1
+  },
+  "gold_gate_full_rate_pct": 98.57,
+  "train_bucket_counts": {
+    "weak_calc_unit": 30,
+    "weak_omission": 35,
+    "weak_event_period": 20,
+    "weak_grounding": 35,
+    "normal": 90
+  },
+  "dev_bucket_counts": {
+    "weak_calc_unit": 14,
+    "weak_omission": 18,
+    "weak_event_period": 10,
+    "weak_grounding": 18,
+    "normal": 30
+  }
+}

@@ -20,6 +20,7 @@
 |---|---|---|
 | [SFT_실험_종합_정리.md](SFT_%EC%8B%A4%ED%97%98_%EC%A2%85%ED%95%A9_%EC%A0%95%EB%A6%AC.md) | `Baseline` 및 `A~F` 12개 모델 비교표, 모델별 장단점, 산출물 맵 | **가장 먼저 보기 추천** |
 | [sft/](sft) | QLoRA 학습(`train_sft.py`), 추론(`eval_p0.py`), 데이터 구축(`dataset.py`, `build_*.py`), 실행기(`run_model_*.py`) | `tests/test_repo_conventions.py` 한국어 주석 규약 준수 |
+| [sft/artifacts/](sft/artifacts) | 경량 핵심 산출물 (`run_manifest.json`, `dataset_summary.json`, `preference_pairs.jsonl`, 12개 모델 `score.json`, `HANDOFF.md`) | `gpt-6.2-sol medium` 집계 결과 포함 |
 | [prompt-v0-v6/](prompt-v0-v6) | 프롬프트 누적 튜닝(`V0~V6`) 프롬프트·설정·오류 분석 리포트 | PR #12 `main` 머지 완료분 |
 | [02_PROJECT4_튜닝_및_실험_모음.ipynb](02_PROJECT4_튜닝_및_실험_모음.ipynb) | 현재 사용 중인 Colab `L4` 실행 노트북 | SFT 학습·추론 전용 |
 | [01_PROJECT4_메인_파이프라인.ipynb](01_PROJECT4_메인_파이프라인.ipynb) | 초기 파이프라인 노트북 *(보관용)* | 재실행 비권장 |

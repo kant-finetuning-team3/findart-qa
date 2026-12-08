@@ -71,11 +71,14 @@ from .numeric import ParsedAmount, normalize_unit, number_verdict, parse_amount
 from .packet import generation_meta, input_contexts, packet, verify_packet
 from .reporting import (
     agreement,
+    clean_subset,
     compare,
     counts,
     diagnostics,
     human_decision,
     human_sheet,
+    is_stripped_header_artifact,
+    rag_breakdown,
     review_needed,
     score,
 )
@@ -157,6 +160,7 @@ __all__ = [
     "parse_amount",
     # 계층 4: 리포팅 및 Judge 보정
     "agreement",
+    "clean_subset",
     "cohens_kappa",
     "compare",
     "compare_calibration_reports",
@@ -165,8 +169,10 @@ __all__ = [
     "evaluate_calibration",
     "human_decision",
     "human_sheet",
+    "is_stripped_header_artifact",
     "load_calibration_panel",
     "normalize_calibration_row",
+    "rag_breakdown",
     "render_calibrated_prompt",
     "review_needed",
     "score",

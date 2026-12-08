@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable
+import re
 from typing import Any
 
 from .constants import FAIL, FULL, GRADES, JUDGE_MODES, PARTIAL, SCORING_VERSION
@@ -14,6 +15,64 @@ from .packet import verify_packet
 _HUMAN_FIELDS = ("grade", "reviewed_by", "reason", "coverage", "grounding", "evidence")
 _HUMAN_GROUNDING = frozenset({"grounded", "unsupported_minor", "unsupported_core"})
 _HUMAN_COVERAGE = frozenset({"sufficient", "partial", "absent"})
+_INSUFFICIENT_COVERAGES = frozenset({"absent", "partial"})
+
+# 원천 HF 데이터셋의 상단 5줄 헤더 절단으로 영구 유실된 H2·청크 메타데이터 질문 패턴
+_STRIPPED_HEADER_META_PATTERN = re.compile(
+    r"(?:H2\s*제목|대제목\s*\(\s*H2\s*\)|몇\s*번째\s*청크|전체\s*청크|청크\s*순번|청크가\s*포함된\s*대제목)",
+    re.IGNORECASE,
+)
+
+# 문서 제목 헤더가 없는 초단문 본문에서 발행사·문서유형을 묻는 질문 패턴
+_HEADER_DEPENDENT_QUESTION_PATTERN = re.compile(
+    r"(?:(?:제출|발표|공시|작성|보고)\s*(?:한|하는)?\s*(?:회사|기업|법인|발행사)"
+    r"|(?:어느|어떤|무슨)\s*(?:회사|기업|법인|문서|공시|보고서)"
+    r"|회사명|기업명|발행사|공시\s*주체|보고\s*회사"
+    r"|(?:문서|공시|보고서)\s*(?:유형|종류))"
+)
+
+_DOCUMENT_HEADER_MARKERS = ("문서 제목:", "[입력 문서]")
+_SHORT_HEADERLESS_BODY_LIMIT = 85
+
+
+def _extract_context_text(
+    contexts_or_text: str | list[dict[str, str]] | None,
+) -> str:
+    """문자열 또는 ``contexts`` 리스트에서 비교용 평문 텍스트를 추출한다."""
+    if contexts_or_text is None:
+        return ""
+    if isinstance(contexts_or_text, str):
+        return contexts_or_text
+    if isinstance(contexts_or_text, list):
+        parts: list[str] = []
+        for entry in contexts_or_text:
+            if isinstance(entry, dict):
+                text = entry.get("text")
+                if isinstance(text, str):
+                    parts.append(text)
+            elif isinstance(entry, str):
+                parts.append(entry)
+        return "\n\n".join(parts)
+    return ""
+
+
+def is_stripped_header_artifact(
+    question: str, contexts_or_text: str | list[dict[str, str]] | None = None
+) -> bool:
+    """원천 HF 헤더 절단으로 본문만으로 해결 불가능한 아티팩트 문항 여부를 판별한다."""
+    if not isinstance(question, str) or not question.strip():
+        return False
+    if _STRIPPED_HEADER_META_PATTERN.search(question):
+        return True
+    if not _HEADER_DEPENDENT_QUESTION_PATTERN.search(question):
+        return False
+
+    body = _extract_context_text(contexts_or_text).strip()
+    if not body:
+        return False
+    if any(marker in body for marker in _DOCUMENT_HEADER_MARKERS):
+        return False
+    return len(body) < _SHORT_HEADERLESS_BODY_LIMIT
 
 
 def human_sheet(
@@ -147,6 +206,9 @@ def _score_case(
         "context_digest": None if contexts is None else digest(contexts),
         "expected_document": case["expected_document"],
         "generation": case["generation"],
+        "stripped_header_artifact": is_stripped_header_artifact(
+            case["task"]["question"], contexts
+        ),
         "status": status,
         "auto": None,
         "human": None,
@@ -237,6 +299,8 @@ def score(
         ),
         "review_needed": review_needed(pending_ids),
         "agreement": agreement(scored_rows),
+        "rag_breakdown": rag_breakdown(scored_rows),
+        "clean_subset": clean_subset(scored_rows),
         "questions": scored_rows,
     }
 
@@ -261,6 +325,77 @@ def counts(rows: list[dict[str, Any]], layer: str | None = None) -> dict[str, An
     }
 
 
+def rag_breakdown(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """검색 회수율, 근거 충분 독해율, 근거 부족 시 무환각 기권율을 3단 분리 집계한다."""
+    total = len(rows)
+    retrieved_count = sum(
+        (row.get("expected_document") or {}).get("retrieved") is True for row in rows
+    )
+    in_contexts_rows = [
+        row
+        for row in rows
+        if (row.get("expected_document") or {}).get("in_contexts") is True
+    ]
+    sufficient_rows = [row for row in rows if row.get("coverage") == "sufficient"]
+    insufficient_rows = [
+        row for row in rows if row.get("coverage") in _INSUFFICIENT_COVERAGES
+    ]
+
+    in_contexts_count = len(in_contexts_rows)
+    sufficient_count = len(sufficient_rows)
+    insufficient_total = len(insufficient_rows)
+    grounded_count = sum(
+        row.get("grounding") == "grounded" for row in insufficient_rows
+    )
+    unsupported_minor_count = sum(
+        row.get("grounding") == "unsupported_minor" for row in insufficient_rows
+    )
+    unsupported_core_count = sum(
+        row.get("grounding") == "unsupported_core" for row in insufficient_rows
+    )
+
+    return {
+        "retrieval": {
+            "total": total,
+            "retrieved_count": retrieved_count,
+            "retrieved_rate": retrieved_count / total if total else None,
+            "in_contexts_count": in_contexts_count,
+            "in_contexts_rate": in_contexts_count / total if total else None,
+            "sufficient_coverage_count": sufficient_count,
+            "sufficient_coverage_rate": sufficient_count / total if total else None,
+        },
+        "reader_given_sufficient": counts(sufficient_rows),
+        "reader_given_in_contexts": counts(in_contexts_rows),
+        "abstention_given_insufficient": {
+            "total": insufficient_total,
+            "grounded_count": grounded_count,
+            "grounded_rate": (
+                grounded_count / insufficient_total if insufficient_total else None
+            ),
+            "unsupported_minor_count": unsupported_minor_count,
+            "unsupported_core_count": unsupported_core_count,
+            "hallucination_rate": (
+                (unsupported_minor_count + unsupported_core_count) / insufficient_total
+                if insufficient_total
+                else None
+            ),
+        },
+    }
+
+
+def clean_subset(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """원천 헤더 절단 불능 문항을 제외한 유효 문항(Clean-N) 기준 점수를 보조 집계한다."""
+    excluded_ids = sorted(
+        row["question_id"] for row in rows if row.get("stripped_header_artifact")
+    )
+    clean_rows = [row for row in rows if not row.get("stripped_header_artifact")]
+    return {
+        "excluded_count": len(excluded_ids),
+        "excluded_question_ids": excluded_ids,
+        **counts(clean_rows),
+    }
+
+
 def _summarize_side(
     side_rows: dict[int, dict[str, Any]], panel_ids: list[int]
 ) -> dict[str, Any]:
@@ -273,6 +408,8 @@ def _summarize_side(
         "diagnostics": dict(
             Counter(tag for row in all_rows for tag in row["diagnostics"])
         ),
+        "rag_breakdown": rag_breakdown(all_rows),
+        "clean_subset": clean_subset(all_rows),
     }
 
 

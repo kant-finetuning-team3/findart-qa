@@ -93,14 +93,55 @@ class SharedPureJudgeCalibrationTest(unittest.TestCase):
         self.assertEqual(len(anchors), 6)
         cal_pool = set(default_ids("calibration"))
         test_pool = set(default_ids("test"))
+        self.assertEqual(len(cal_pool), 57)
         anchor_ids = {item["question_id"] for item in anchors}
+        self.assertIn(38, anchor_ids)
+        self.assertIn(13714, anchor_ids)
+        self.assertNotIn(8717, anchor_ids)
         self.assertTrue(anchor_ids <= cal_pool)
         self.assertTrue(anchor_ids.isdisjoint(test_pool))
+
+        # 6개 앵커의 등급 균형(완전 2, 부분 2, 미흡 2)을 검증한다.
+        grade_counts = {grade: 0 for grade in (FULL, PARTIAL, FAIL)}
+        for item in anchors:
+            grade_counts[item["human"]["grade"]] += 1
+        self.assertEqual(grade_counts, {FULL: 2, PARTIAL: 2, FAIL: 2})
+
+        # 13714번 앵커가 answer-key.json의 facts/notes 및 지정 판정 메타데이터와 일치하는지 검증한다.
+        anchor_13714 = next(item for item in anchors if item["question_id"] == 13714)
+        self.assertEqual(anchor_13714["human"]["grade"], FAIL)
+        self.assertEqual(anchor_13714["human"]["coverage"], "sufficient")
+        self.assertEqual(anchor_13714["human"]["grounding"], "grounded")
+        self.assertEqual(anchor_13714["human"]["errors"], ["대상·계정 혼동"])
+        answer_key = load(
+            Path(__file__).resolve().parents[1]
+            / "configs/evaluation/v1/answer-key.json"
+        )
+        key_13714 = next(
+            item for item in answer_key["items"] if item["question_id"] == 13714
+        )
+        self.assertEqual(anchor_13714["key"]["facts"], key_13714["facts"])
+        self.assertEqual(anchor_13714["key"]["notes"], key_13714["notes"])
+
+        # 보강된 pure_judge.md의 입력 필드 및 메타데이터·타사 오검색 채점 규칙 키워드를 검증한다.
         self.assertIn("thresholds", policy)
         self.assertIn("fact_verdicts", prompt)
+        for keyword in (
+            "source_scope",
+            "context_sources",
+            "source_references",
+            "대상·계정 혼동",
+            "absent",
+            "grounded",
+            "unsupported_core",
+            "H2",
+        ):
+            self.assertIn(keyword, prompt)
 
         rendered = render_calibrated_prompt(prompt, anchors)
         self.assertIn("Calibration Anchors", rendered)
+        self.assertIn("13714", rendered)
+        self.assertNotIn("8717", rendered)
 
     def test_score_and_compare_isolate_hybrid_and_pure_llm_modes(self):
         preds = [

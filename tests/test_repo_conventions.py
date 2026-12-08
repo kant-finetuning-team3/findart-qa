@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import tokenize
 import unittest
+from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[1]
 _MARKDOWN_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)#]+)")
@@ -129,7 +130,19 @@ class RepositoryConventionsTest(unittest.TestCase):
                 link = match.group(1)
                 if link.startswith(("http://", "https://", "mailto:", "file://")):
                     continue
-                target = (md_file.parent / link).resolve()
+                decoded = unquote(link)
+                target = (md_file.parent / decoded).resolve()
+                try:
+                    rel_target = target.relative_to(ROOT)
+                except ValueError:
+                    rel_target = None
+                if (
+                    rel_target is not None
+                    and rel_target.parts
+                    and rel_target.parts[0] == "data"
+                ):
+                    # Git 추적 제외 로컬 산출물 경로(data/)는 클린 체크아웃·워크트리에서 생략한다.
+                    continue
                 if not target.exists():
                     broken.append((str(md_file.relative_to(ROOT)), link))
 

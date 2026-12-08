@@ -13,9 +13,8 @@
 
 | 세트 | 파일 | 규모 / 용도 |
 | --- | --- | --- |
-| Train/Dev 후보 | [`train-dev.json`](../configs/evaluation/v1/sets/train-dev.json) | `12,016`문항 · 개인 학습 및 Dev 구성 풀 (지문 중복 제외) |
+| Train/Dev 후보 | [`train-dev.json`](../configs/evaluation/v1/sets/train-dev.json) | `12,016`문항 · 개인 학습 및 Dev 자유 구성 풀 (지문 중복 제외; 개인 RAG Dev 추출 시 `scripts/prepare_rag_eval.py select-dev-ids` 활용) |
 | 보정용 | [`calibration.json`](../configs/evaluation/v1/sets/calibration.json) | `57`문항 · Judge 보정·일치율 점검용 (Train/Dev 풀 내부 포함) |
-| 공용 RAG Dev | [`rag-dev-120.json`](../configs/evaluation/v1/sets/rag-dev-120.json) | `120`문항 · Test·Calibration 및 저장소 추적 SFT/Dev 매니페스트(`run_manifest.json`, `p0_mining_manifest.json`, `sft_dev_100_ids.json`, `dev_ids.json`, `dev2_holdout60_ids.json`, `rag-dev-ids.json`) 공시 전이 그룹 완전 격리, 헤더 절단 불능 문항 제외(`seed=20261208`, `max_per_group=5`, 회사명 미포함 비율 층화). `scripts/prepare_rag_eval.py`로 고정 입력 재현 |
 | 수업 Test 전체 | [`test.json`](../configs/evaluation/v1/sets/test.json) | `1,299`문항 · SFT 학습·튜닝 노출 엄금 |
 | 프롬프트·RAG Test 200 | [`test-200.json`](../configs/evaluation/v1/sets/test-200.json) | `200`문항 · ID 오름차순 `Random(42).sample` 고정. 프롬프트·RAG 비교용 (`init`은 1,299개 전수 결과에서 추출 재사용) |
 | SFT Test 200 | [`sft-test-200.json`](../configs/evaluation/v1/sets/sft-test-200.json) | `200`문항 · P0 오류 130개 + 정상 대조 70개. SFT 후보 1회 최종 평가용 ([SFT 가이드](sft-experiment-guide.md)) |

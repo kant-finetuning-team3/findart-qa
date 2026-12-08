@@ -14,17 +14,7 @@ from src.evaluation.catalog import checked_ids
 from src.evaluation.constants import ROOT
 from src.evaluation.io import load, text_hash
 from src.evaluation.packet import packet, verify_packet
-from src.evaluation.reporting import is_stripped_header_artifact
 from scripts import prepare_rag_eval
-
-_TRACKED_EXCLUDE_FILES = (
-    ROOT / "experimentals/chanyeongg3-design/sft/artifacts/run_manifest.json",
-    ROOT / "experimentals/kokoball-eval/sft-data-prep/p0_mining_manifest.json",
-    ROOT / "experimentals/kokoball-eval/sft-data-prep/sft_dev_100_ids.json",
-    ROOT / "experimentals/u_10o0o/sft/pipeline/configs/dev_ids.json",
-    ROOT / "experimentals/u_10o0o/sft/pipeline/configs/dev2_holdout60_ids.json",
-    ROOT / "experimentals/u_10o0o/rag/company_resolution/fixtures/rag-dev-ids.json",
-)
 
 
 def _write_jsonl(path: Path, rows: list[dict]) -> None:
@@ -184,48 +174,45 @@ def _make_synthetic_prepared(root: Path) -> Path:
 
 
 class RagEvalCliTests(unittest.TestCase):
-    """공용 rag-dev-120.json 불변식과 prepare_rag_eval CLI 동작을 검증한다."""
+    """Test·Calibration 고정 및 Dev 자유 분할 원칙과 prepare_rag_eval CLI 동작을 검증한다."""
 
-    def test_rag_dev_120_set_invariants(self) -> None:
-        """확정된 rag-dev-120.json의 정렬·개수·중복 0건 및 무누수 불변식을 확인한다."""
-        set_path = ROOT / "configs/evaluation/v1/sets/rag-dev-120.json"
-        self.assertTrue(set_path.is_file(), f"rag-dev-120.json 파일이 없습니다: {set_path}")
-        ids = checked_ids(load(set_path))
-        self.assertEqual(len(ids), 120)
-        self.assertEqual(ids, sorted(ids))
+    def test_no_fixed_rag_dev_set_and_default_ids_contract(self) -> None:
+        """공용 고정 Dev 파일이 없으며 build-inputs 기본 ID 해석 규약이 맞는지 확인한다."""
+        fixed_dev_path = ROOT / "configs/evaluation/v1/sets/rag-dev-120.json"
+        self.assertFalse(
+            fixed_dev_path.exists(),
+            "공식 고정 Dev 세트(rag-dev-120.json)는 두지 않고 개인 자유 분할 원칙을 따라야 합니다.",
+        )
 
-        id_set = set(ids)
-        for protected_name in ("test.json", "test-200.json", "sft-test-200.json", "calibration.json"):
-            protected_ids = set(load(ROOT / "configs/evaluation/v1/sets" / protected_name))
-            self.assertTrue(
-                id_set.isdisjoint(protected_ids),
-                f"rag-dev-120.json이 {protected_name}와 겹칩니다.",
-            )
+        # --split dev는 --ids 생략 시 전체 12,016건 빌드 사고를 막기 위해 오류를 발생시켜야 한다.
+        with self.assertRaisesRegex(ValueError, "--ids"):
+            prepare_rag_eval.resolve_build_ids("dev", None)
 
-        prepared_dir = ROOT / "data/prepared"
-        if (prepared_dir / "rag_documents.jsonl").is_file():
-            isolated = load_train_dev_corpus(prepared=prepared_dir, include_calibration=True)
-            isolated.assert_no_leakage([], ids)
+        # --split test 기본값은 test-200.json(200문항), calibration 기본값은 calibration.json(57문항)
+        test_ids, test_stem, test_path = prepare_rag_eval.resolve_build_ids("test", None)
+        self.assertEqual(test_stem, "test-200")
+        self.assertEqual(test_path, ROOT / "configs/evaluation/v1/sets/test-200.json")
+        self.assertEqual(len(test_ids), 200)
 
-            excluded_qids = prepare_rag_eval.load_excluded_ids(_TRACKED_EXCLUDE_FILES)
-            excluded_groups = {
-                isolated.group(qid) for qid in excluded_qids if qid in isolated.qa
-            }
-            selected_groups = {isolated.group(qid) for qid in ids}
-            self.assertTrue(
-                id_set.isdisjoint(excluded_qids),
-                "rag-dev-120.json이 기존 SFT/Dev 제외 ID와 직접 겹칩니다.",
-            )
-            self.assertTrue(
-                selected_groups.isdisjoint(excluded_groups),
-                "rag-dev-120.json이 기존 SFT/Dev 제외 공시 그룹과 전이적으로 겹칩니다.",
-            )
-            for qid in ids:
-                row = isolated.qa[qid]
-                doc = isolated.docs[row["expected_document_ids"][0]]
-                self.assertFalse(
-                    is_stripped_header_artifact(row["question"], doc["text"]),
-                    f"헤더 절단 불능 문항이 포함되었습니다: {qid}",
+        cal_ids, cal_stem, cal_path = prepare_rag_eval.resolve_build_ids(
+            "calibration", None
+        )
+        self.assertEqual(cal_stem, "calibration")
+        self.assertEqual(cal_path, ROOT / "configs/evaluation/v1/sets/calibration.json")
+        self.assertEqual(len(cal_ids), 57)
+
+    def test_build_inputs_dev_requires_ids_flag(self) -> None:
+        """합성 코퍼스에서 build-inputs --split dev가 --ids 없이 실행되면 실패하는지 검증한다."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prepared = _make_synthetic_prepared(root)
+            with self.assertRaisesRegex(ValueError, "--ids"):
+                prepare_rag_eval.build_rag_inputs(
+                    split="dev",
+                    ids_path=None,
+                    preset="top1_p0",
+                    out_dir=root / "out",
+                    prepared=prepared,
                 )
 
     def test_select_dev_ids_cli_synthetic_corpus(self) -> None:

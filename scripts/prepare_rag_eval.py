@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
 
 from src.corpus import load_train_dev_corpus  # noqa: E402
 from src.evaluation.catalog import checked_ids, corpus, default_ids  # noqa: E402
-from src.evaluation.io import digest, load, require, text_hash  # noqa: E402
+from src.evaluation.io import digest, load, require, rows, text_hash  # noqa: E402
 from src.evaluation.reporting import is_stripped_header_artifact  # noqa: E402
 from src.rag import (  # noqa: E402
     BM25RetrieverAssembler,
@@ -47,34 +47,49 @@ _ITEM_LIST_KEYS = ("dropped", "items", "cases")
 
 
 def _extract_ids_from_obj(data: Any) -> set[int]:
-    """JSON 객체(정수 배열·매니페스트·dropped 메타데이터 등)에서 문항 ID를 수집한다."""
+    """JSON 객체(정수 배열·중첩 매니페스트 *_ids·JSONL 레코드 등)에서 문항 ID를 재귀 수집한다."""
     found: set[int] = set()
     if isinstance(data, list):
         for entry in data:
             if type(entry) is int:
                 found.add(entry)
-            elif isinstance(entry, dict) and type(entry.get("question_id")) is int:
-                found.add(entry["question_id"])
+            elif isinstance(entry, dict):
+                if type(entry.get("question_id")) is int:
+                    found.add(entry["question_id"])
+                else:
+                    found.update(_extract_ids_from_obj(entry))
         return found
 
     if isinstance(data, dict):
-        for key in _ID_LIST_KEYS:
-            value = data.get(key)
+        if type(data.get("question_id")) is int:
+            found.add(data["question_id"])
+        for key, value in data.items():
             if isinstance(value, list):
-                found.update(_extract_ids_from_obj(value))
-        for key in _ITEM_LIST_KEYS:
-            value = data.get(key)
-            if isinstance(value, list):
+                if (
+                    key in _ID_LIST_KEYS
+                    or key in _ITEM_LIST_KEYS
+                    or key.endswith("_ids")
+                ):
+                    found.update(_extract_ids_from_obj(value))
+            elif isinstance(value, dict):
                 found.update(_extract_ids_from_obj(value))
     return found
 
 
 def load_excluded_ids(paths: Iterable[str | Path]) -> set[int]:
-    """하나 이상의 JSON 파일에서 제외 대상 문항 ID 집합을 읽어 합친다."""
+    """하나 이상의 JSON·JSONL 파일에서 제외 대상 문항 ID 집합을 읽어 검증·병합한다."""
     excluded: set[int] = set()
     for raw_path in paths:
         path = Path(raw_path)
-        excluded.update(_extract_ids_from_obj(load(path)))
+        payload: Any = (
+            list(rows(path)) if path.suffix.lower() == ".jsonl" else load(path)
+        )
+        file_ids = _extract_ids_from_obj(payload)
+        require(
+            bool(file_ids),
+            f"제외 ID 파일에서 문항 ID를 찾지 못했습니다(요약 메타 파일 여부를 확인하세요): {path}",
+        )
+        excluded.update(file_ids)
     return excluded
 
 

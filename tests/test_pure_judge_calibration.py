@@ -6,10 +6,12 @@ from contextlib import redirect_stderr, redirect_stdout
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import io
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
 import unittest
+from unittest.mock import patch
 
 from scripts.evaluate import main as evaluate_main
 from src.evaluation import (
@@ -383,7 +385,16 @@ class SharedPureJudgeCalibrationTest(unittest.TestCase):
             score_out = self.root / "pure.score.json"
             cal_out = self.root / "cal.report.json"
 
-            with redirect_stdout(io.StringIO()):
+            with (
+                patch.dict(
+                    os.environ,
+                    {
+                        "NO_PROXY": "127.0.0.1,localhost",
+                        "no_proxy": "127.0.0.1,localhost",
+                    },
+                ),
+                redirect_stdout(io.StringIO()),
+            ):
                 evaluate_main(
                     [
                         "judge",
@@ -452,7 +463,16 @@ class SharedPureJudgeCalibrationTest(unittest.TestCase):
             )  # 기본 6-앵커(qid=38 포함) 자동 로드 확인
             self.assertNotIn("Calibration Anchors", seen_prompts[8])
 
-            with redirect_stdout(io.StringIO()):
+            with (
+                patch.dict(
+                    os.environ,
+                    {
+                        "NO_PROXY": "127.0.0.1,localhost",
+                        "no_proxy": "127.0.0.1,localhost",
+                    },
+                ),
+                redirect_stdout(io.StringIO()),
+            ):
                 evaluate_main(
                     [
                         "score",

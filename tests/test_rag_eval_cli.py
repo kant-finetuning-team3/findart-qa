@@ -19,9 +19,8 @@ from scripts import prepare_rag_eval
 
 _TRACKED_EXCLUDE_FILES = (
     ROOT / "experimentals/chanyeongg3-design/sft/artifacts/run_manifest.json",
+    ROOT / "experimentals/kokoball-eval/sft-data-prep/p0_mining_manifest.json",
     ROOT / "experimentals/kokoball-eval/sft-data-prep/sft_dev_100_ids.json",
-    ROOT / "experimentals/kokoball-eval/sft-exp1/sft_train_v1_meta.json",
-    ROOT / "experimentals/kokoball-eval/sft-exp2/sft_train_v2_meta.json",
     ROOT / "experimentals/u_10o0o/sft/pipeline/configs/dev_ids.json",
     ROOT / "experimentals/u_10o0o/sft/pipeline/configs/dev2_holdout60_ids.json",
     ROOT / "experimentals/u_10o0o/rag/company_resolution/fixtures/rag-dev-ids.json",
@@ -289,6 +288,37 @@ class RagEvalCliTests(unittest.TestCase):
                     omitted += 1
             self.assertTrue(all(cnt <= 2 for cnt in group_counts.values()))
             self.assertEqual(omitted, 4)
+
+    def test_load_excluded_ids_nested_jsonl_and_empty_file_error(self) -> None:
+        """중첩 *_ids·JSONL 파일 수집과 ID가 없는 요약 파일에 대한 실패 검증을 확인한다."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            nested = root / "p0_manifest.json"
+            nested.write_text(
+                json.dumps(
+                    {
+                        "purpose": "nested split manifest",
+                        "splits": {
+                            "pre_train_core_ids": [10, 20],
+                            "pre_train_buffer_ids": [30],
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            jsonl_file = root / "train.jsonl"
+            _write_jsonl(jsonl_file, [{"question_id": 40}, {"question_id": 50}])
+            summary_only = root / "summary_meta.json"
+            summary_only.write_text(
+                json.dumps({"total": 267, "error_ratio": 0.67}), encoding="utf-8"
+            )
+
+            self.assertEqual(
+                prepare_rag_eval.load_excluded_ids([nested, jsonl_file]),
+                {10, 20, 30, 40, 50},
+            )
+            with self.assertRaisesRegex(ValueError, "제외 ID 파일에서 문항 ID를 찾지 못했습니다"):
+                prepare_rag_eval.load_excluded_ids([summary_only])
 
     def test_build_inputs_cli_synthetic_corpus_and_packet_compat(self) -> None:
         """build-inputs가 두 프리셋 JSONL을 생성하고 RAG 패킷 검증까지 통과하는지 확인한다."""

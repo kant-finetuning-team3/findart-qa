@@ -14,7 +14,7 @@ python3 scripts/evaluate.py check-key
 | 위치 | 역할 |
 | --- | --- |
 | [`configs/evaluation/v1/answer-key.json`](../configs/evaluation/v1/answer-key.json) | `question_id`별 지정 지문, 필수 사실, 근거 행, 수치·단위 예외 |
-| [`sets/train-dev.json`](../configs/evaluation/v1/sets/train-dev.json) · [`test.json`](../configs/evaluation/v1/sets/test.json) · [`calibration.json`](../configs/evaluation/v1/sets/calibration.json) · [`rag-dev-120.json`](../configs/evaluation/v1/sets/rag-dev-120.json) | 각각 `12,016`개, `1,299`개, `57`개, `120`개 ID 배열 (`calibration`·`rag-dev-120`은 Train/Dev 내 포함, `rag-dev-120`은 기존 SFT/Dev·Test·Calibration 공시 전이 그룹 완전 격리) |
+| [`sets/train-dev.json`](../configs/evaluation/v1/sets/train-dev.json) · [`test.json`](../configs/evaluation/v1/sets/test.json) · [`calibration.json`](../configs/evaluation/v1/sets/calibration.json) · [`rag-dev-120.json`](../configs/evaluation/v1/sets/rag-dev-120.json) | 각각 `12,016`개, `1,299`개, `57`개, `120`개 ID 배열 (`calibration`·`rag-dev-120`은 Train/Dev 내 포함, `rag-dev-120`은 Test·Calibration 및 저장소 추적 SFT/Dev 매니페스트 공시 전이 그룹 완전 격리) |
 | `data/prepared/rag_documents.jsonl` | 지정 문서와 1부터 시작하는 근거 행 번호로 공시 원문 복원 |
 | [`judge.md`](../configs/evaluation/v1/judge.md) · [`pure_judge.md`](../configs/evaluation/v1/pure_judge.md) · [`policy.json`](../configs/evaluation/v1/policy.json) | `hybrid` / `pure_llm` Judge 프롬프트와 공식 등급·오류 태그 정책 |
 | [`calibration-anchors.json`](../configs/evaluation/v1/calibration-anchors.json) · [`calibration-policy.json`](../configs/evaluation/v1/calibration-policy.json) | `pure_llm` 기본 6-앵커 예시와 Calibration 게이트 임계치 |
@@ -45,9 +45,16 @@ python3 scripts/evaluate.py check-key --key "$KEY"
 - **고정 RAG 평가 입력 생성 (`scripts/prepare_rag_eval.py`)**: 공용 `src/rag.py`의 `top1_p0`(단일문서 P0 호환, 5,200자) 및 `top3_multidoc`(상위 3후보, 10,800자) 프리셋으로 모델 입력과 헤더 포함 `contexts`를 고정 JSONL로 생성한다(기본 출력 `data/evaluation/rag_eval_sets/`).
 
 ```bash
-# 공용 무누수 RAG Dev 120문항 세트 재추출(필요 시 --exclude-ids 추가)
+# 공용 무누수 RAG Dev 120문항 세트 재현 추출(저장소 추적 SFT/Dev 제외 목록 전체 적용)
 python3 scripts/prepare_rag_eval.py select-dev-ids \
-  --exclude-ids experimentals/chanyeongg3-design/sft/artifacts/run_manifest.json \
+  --exclude-ids \
+    experimentals/chanyeongg3-design/sft/artifacts/run_manifest.json \
+    experimentals/kokoball-eval/sft-data-prep/p0_mining_manifest.json \
+    experimentals/kokoball-eval/sft-data-prep/sft_dev_100_ids.json \
+    experimentals/u_10o0o/sft/pipeline/configs/dev_ids.json \
+    experimentals/u_10o0o/sft/pipeline/configs/dev2_holdout60_ids.json \
+    experimentals/u_10o0o/rag/company_resolution/fixtures/rag-dev-ids.json \
+  --count 120 --seed 20261208 --max-per-group 5 \
   --out data/evaluation/custom-rag-dev-120.json
 
 # 고정 RAG 평가 입력(top1_p0 + top3_multidoc) 생성

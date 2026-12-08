@@ -2,10 +2,12 @@ from contextlib import redirect_stderr
 import io
 import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
 import unittest
+from unittest.mock import patch
 from unittest.mock import patch
 
 from scripts.evaluate import main
@@ -731,8 +733,12 @@ class EvaluationTest(unittest.TestCase):
                 "--cache",
                 str(self.root / "cache"),
             ]
-            for i in (1, 2):
-                main(args + ["--out", str(self.root / f"r{i}.json")])
+            with patch.dict(
+                os.environ,
+                {"NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"},
+            ):
+                for i in (1, 2):
+                    main(args + ["--out", str(self.root / f"r{i}.json")])
             self.assertEqual(len(calls), 1)
             self.assertEqual(
                 set(calls[0]),

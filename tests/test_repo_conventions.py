@@ -138,10 +138,11 @@ class RepositoryConventionsTest(unittest.TestCase):
                     rel_target = None
                 if (
                     rel_target is not None
-                    and rel_target.parts
-                    and rel_target.parts[0] == "data"
+                    and len(rel_target.parts) >= 2
+                    and rel_target.parts[:2]
+                    in {("data", "experiments"), ("data", "evaluation")}
                 ):
-                    # Git 추적 제외 로컬 산출물 경로(data/)는 클린 체크아웃·워크트리에서 생략한다.
+                    # Git 추적 제외 아티팩트 폴더(data/experiments, data/evaluation) 링크만 클린 워크트리에서 생략한다.
                     continue
                 if not target.exists():
                     broken.append((str(md_file.relative_to(ROOT)), link))

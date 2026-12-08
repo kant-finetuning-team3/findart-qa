@@ -79,7 +79,7 @@ def collect(a):
     missing = sorted(want[r] for r in set(want) - seen)
     print(f'판정 {len(rows)} / {len(want)}' + (f', 빠진 question_id {missing}' if missing else ''))
     reviews = {'protocol': pack['protocol'], 'judge': {'model': a.model, 'revision': a.revision, 'temperature': 0,
-                                                        'endpoint': 'manual'}, 'rows': rows}
+                                                        'endpoint': 'manual', 'judge_mode': a.judge_mode}, 'rows': rows}
     (out / 'judge.json').write_text(json.dumps(reviews, ensure_ascii=False), encoding='utf-8')
     evaluate(a.repo, 'score', '--packet', out / 'packet.json', '--reviews', out / 'judge.json', '--out', out / 'score.json')
 
@@ -133,6 +133,8 @@ if __name__ == '__main__':
     e.add_argument('--ids', help='채점할 question_id JSON 배열 (기본: 예측 파일 전체)')
     c = s.add_parser('collect'); c.add_argument('--judged', required=True); c.add_argument('--model', required=True)
     c.add_argument('--revision', default='manual')
+    c.add_argument('--judge-mode', default='hybrid', choices=['hybrid', 'pure_llm'],
+                   help='평가 모델에 준 지시: judge.md(hybrid) 또는 pure_judge.md+앵커(pure_llm)')
     m = s.add_parser('compare'); m.add_argument('--base', required=True); m.add_argument('--candidate', required=True)
     m.add_argument('--file', default='score.json', help='score.json 또는 score.corrected.json')
     m.add_argument('--scope', default='pipeline', choices=['pipeline', 'sft'])

@@ -1,0 +1,7 @@
+# ①+④ 조합: omission_big(학습 250)과 unit_conversion_big(65)의 학습 데이터 합집합(겹친 정상 26개는 한 번), reports/big.md
+# ②③은 데이터 확대로도 목표 오류가 줄지 않아 빼고, 목표 오류가 준 ①④만 합친다. 학습 설정은 base.yaml 그대로.
+extends: big.yaml
+run_id: riddlerio_sft_omission_unit_big
+target:
+  errors: [요구 항목 누락, 대상 행 누락, 단위·환산 오류]
+  label_source: judge

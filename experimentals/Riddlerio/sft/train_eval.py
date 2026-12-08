@@ -1,5 +1,6 @@
 """GPU 단계: 기준선 v1 모델 로드, P0 생성(팀 oracle 예측 형식), QLoRA 학습. Colab L4에서 실행한다."""
 import json
+import os
 import time
 
 from src.baseline import build_oracle_messages
@@ -63,7 +64,8 @@ def generate(model, tokenizer, corpus, baseline, ids, out_path, run):
             f.flush()
             if k % 20 == 0:
                 print(f"[{k}/{len(ids)}] qid={q} out={len(new)}")
-    return read_jsonl(out_path)
+    wanted = set(ids)  # 이전 실행 파일을 재사용할 때 이번 ids 밖의 문항이 섞이지 않게
+    return [r for r in read_jsonl(out_path) if r["question_id"] in wanted]
 
 
 def train(model, tokenizer, baseline, cfg, sft_rows, adapter_dir):
@@ -74,6 +76,10 @@ def train(model, tokenizer, baseline, cfg, sft_rows, adapter_dir):
     from unsloth.chat_templates import train_on_responses_only
 
     lora, t = cfg["lora"], cfg["train"]
+    # Unsloth 2026.11.13은 packing을 기본으로 켜고(_default_packing_env_on, 기본 "1"), 묶인 행 수에 맞춰
+    # grad_accum을 다시 고른다(_default_packing_batch: omission 66행 → 21묶음, accum 8 → 2, 22 step).
+    # 팀 Lock(batch 1)·설정값을 그대로 쓰려고 환경변수와 SFTConfig 양쪽에서 끈다.
+    os.environ["UNSLOTH_DEFAULT_PACKING"] = "0"
     model = FastLanguageModel.get_peft_model(
         model, r=lora["r"], lora_alpha=lora["alpha"], lora_dropout=lora["dropout"],
         target_modules=lora["target_modules"], bias="none",
@@ -82,7 +88,7 @@ def train(model, tokenizer, baseline, cfg, sft_rows, adapter_dir):
              for r in sft_rows]
     trainer = SFTTrainer(
         model=model, tokenizer=tokenizer, train_dataset=Dataset.from_dict({"text": texts}),
-        args=SFTConfig(dataset_text_field="text", max_seq_length=t["max_seq_length"],
+        args=SFTConfig(dataset_text_field="text", max_seq_length=t["max_seq_length"], packing=False,
                        per_device_train_batch_size=t["batch_size"], gradient_accumulation_steps=t["grad_accum"],
                        num_train_epochs=t["epochs"], learning_rate=t["learning_rate"], warmup_ratio=t["warmup_ratio"],
                        weight_decay=t["weight_decay"], lr_scheduler_type=t["lr_scheduler"], optim=t["optim"],
@@ -90,8 +96,20 @@ def train(model, tokenizer, baseline, cfg, sft_rows, adapter_dir):
                        save_strategy="no", report_to="none"))
     trainer = train_on_responses_only(trainer, instruction_part="<|im_start|>user\n",
                                       response_part="<|im_start|>assistant\n")
+    # 1차 실행(omission)에서 66행이 21개로 묶이고 accumulation 8이 2로 바뀌어 학습됐다. 설정과 다르면 학습 전에 멈춘다.
+    actual = {"examples": len(trainer.train_dataset), "batch_size": trainer.args.per_device_train_batch_size,
+              "grad_accum": trainer.args.gradient_accumulation_steps, "epochs": trainer.args.num_train_epochs}
+    expected = {"examples": len(texts), "batch_size": t["batch_size"], "grad_accum": t["grad_accum"], "epochs": t["epochs"]}
+    if actual != expected:
+        raise RuntimeError(f"학습 설정이 설정 파일과 다름: 실제 {actual} / 설정 {expected}")
     stats = trainer.train()
+    batches = -(-len(texts) // t["batch_size"])
+    expected_steps = max(-(-batches // t["grad_accum"]), 1) * t["epochs"]
     model.save_pretrained(str(adapter_dir))
     tokenizer.save_pretrained(str(adapter_dir))
-    (adapter_dir / "train_log.json").write_text(json.dumps(trainer.state.log_history, indent=1), encoding="utf-8")
+    (adapter_dir / "train_log.json").write_text(json.dumps(
+        {"actual": {**actual, "global_step": trainer.state.global_step}, "expected_steps": expected_steps,
+         "log_history": trainer.state.log_history}, indent=1), encoding="utf-8")
+    if trainer.state.global_step != expected_steps:  # 학습 중에 바뀐 경우도 잡는다(어댑터는 저장해 둠)
+        raise RuntimeError(f"업데이트 횟수 {trainer.state.global_step} ≠ 예상 {expected_steps}. train_log.json 확인")
     return stats

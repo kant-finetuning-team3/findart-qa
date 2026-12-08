@@ -10,7 +10,7 @@ import yaml
 from src.baseline import build_oracle_messages, load_baseline, validate_preference_pair, validate_run_manifest
 from src.corpus import load_train_dev_corpus
 from src.evaluation import (AMOUNT, CATALOG, MONEY, POLICY, ROOT, UNIT_PATTERN, candidate_questions, decimal,
-                            load, normalize_unit, require)
+                            load, normalize_unit, require, text_hash)
 
 UNIT_HEAD = re.compile(rf"\s*({UNIT_PATTERN})", re.IGNORECASE)
 FULL = "완전 충족"
@@ -63,11 +63,11 @@ def numeric_facts(item):
 
 
 def pick(ids, key, sel, seed, extra=()):
-    """sel(min_facts·min_numeric_facts·n) 조건의 문항에서 n개를 뽑고, extra(이력 ID) 중 대상에 있는 것을 더한다."""
+    """sel(min_facts·min_numeric_facts·n) 조건의 문항에서 n개를 뽑고, extra(이력 ID) 중 같은 조건을 통과한 것을 더한다."""
     pool = [q for q in ids if len(key[q]["facts"]) >= sel.get("min_facts", 1)
             and len(numeric_facts(key[q])) >= sel.get("min_numeric_facts", 0)]
     chosen = set(Random(seed).sample(pool, min(sel["n"], len(pool))))
-    return sorted(chosen | (set(extra) & set(ids)))
+    return sorted(chosen | (set(extra) & set(pool)))  # 이력 문항도 조건을 지켜야 라벨이 의미 있음
 
 
 def history_ids(cfg):
@@ -79,11 +79,22 @@ def history_ids(cfg):
     return [q for t in h["types"] for q in data[t]["current"] + data[t]["historical"]]
 
 
+KOREAN_SPLIT = ((re.compile(r"(\d[\d,]*)\s*조\s*(\d[\d,]*)\s*억"), "억"),   # 4조 3,766억 → 43,766억
+                (re.compile(r"(\d[\d,]*)\s*억\s*(\d[\d,]*)\s*만"), "만"))   # 2억 3,000만 → 23,000만
+
+
+def merge_korean_amounts(text):
+    """'4조 3,766억원'처럼 큰 단위로 쪼갠 금액을 한 숫자로 합친다(조→억, 억→만 순서라 세 토막도 처리)."""
+    for pattern, unit in KOREAN_SPLIT:
+        text = pattern.sub(lambda m: f"{int(m[1].replace(',', '')) * 10000 + int(m[2].replace(',', '')):,}{unit}", text)
+    return text
+
+
 def fact_present(answer, number):
     """답 안에 기대 수치가 (단위 환산·반올림 허용) 한 번이라도 나오면 참. 단위 누락은 누락으로 보지 않는다."""
     target, value = number["unit"], decimal(number["value"])
     tol = decimal(number.get("tolerance", "0"))
-    for m in AMOUNT.finditer(answer):
+    for m in AMOUNT.finditer(merge_korean_amounts(answer)):
         actual = Decimal(m[1].replace(",", "").replace("−", "-"))
         head = UNIT_HEAD.match(m[2] or "")
         unit = normalize_unit(head[1]) if head else ""
@@ -98,10 +109,12 @@ def fact_present(answer, number):
 
 
 def screen(answer, item):
-    """수치 필수 사실 대조로 1차 분류. omission=일부만 있음, normal=모두 있음, other=하나도 없음.
-    shortcut: '26조 6,153억'처럼 쪼갠 한글 금액은 못 읽어 누락으로 잡힐 수 있음, 최종 판정은 Judge로 확인."""
+    """수치 필수 사실 대조로 1차 분류. omission=일부만 있음, normal=모두 있음, other=하나도 없음 또는 수치 사실이 없어 판단 불가.
+    틀린 숫자(계산 실수)도 '없음'으로 세므로 누락과 계산 오류를 가르지 못한다. 교정 정답은 Judge 검증(verify_targets)으로 거른다."""
     facts = numeric_facts(item)
     hits = sum(fact_present(answer, f["number"]) for f in facts)
+    if not facts:  # 0 == 0 이라 무엇이든 normal이 되던 문제
+        return {"numeric": 0, "present": 0, "label": "other"}
     label = "normal" if hits == len(facts) else "other" if hits == 0 else "omission"
     return {"numeric": len(facts), "present": hits, "label": label}
 
@@ -137,7 +150,11 @@ def clean(text):
 def build_target(qa_row, item):
     """필수 수치를 모두 포함한 참조 답변 중 가장 짧은 것. 없으면 채점표 expect 문장을 잇는다.
     shortcut: 문장형 사실은 자동 확인이 안 됨, 학습 전 일부를 사람이 검수(2차 기준 라벨 품질)."""
-    ok = [clean(r["answer"]) for r in qa_row["reference_answers"] if screen(r["answer"], item)["label"] == "normal"]
+    refs = qa_row["reference_answers"]
+    # 수치 사실이 없는 문장형 문항은 수치로 거를 수 없어 질문 구조를 갖춘 가장 짧은 참조 답변을 쓰고 Judge 검증(label.mine)으로 거른다.
+    # 키 문장 이어 붙이기는 PR #18 u_10o0o/archive/sft_v2에서 학습 후 Dev 완전 충족이 줄었다(질문에 맞춘 답이 가장 나음).
+    ok = [clean(r["answer"]) for r in refs
+          if not numeric_facts(item) or screen(r["answer"], item)["label"] == "normal"]
     if ok:
         return min(ok, key=len), "reference"
     return " ".join(f["expect"] for f in item["facts"]), "key_expect"
@@ -158,6 +175,11 @@ def write_jsonl(path, rows):
         f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
 
 
+def n_normal(s, n_target):
+    """정상 리플레이 수. 대상이 목표(n_target)보다 적으면 대상:정상 비율(기본 60:40)을 지키도록 줄인다."""
+    return min(s["n_normal"], round(n_target * s["n_normal"] / s["n_target"]))
+
+
 def build_sft(cfg, corpus, key, baseline, preds, score_path=None):
     """P0 답(preds)을 라벨대로 나눠 대상 오류·정상 학습 데이터와 선호쌍을 만든다."""
     s, rng = cfg["sft_data"], Random(cfg["split"]["seed"])
@@ -166,9 +188,8 @@ def build_sft(cfg, corpus, key, baseline, preds, score_path=None):
     target = rng.sample(sorted(q for q, v in labels.items() if v == "target"),
                         min(s["n_target"], sum(v == "target" for v in labels.values())))
     normal = rng.sample(sorted(q for q, v in labels.items() if v == "normal"),
-                        min(s["n_normal"], sum(v == "normal" for v in labels.values())))
-    forbidden, tag = test_document_ids(), cfg["target"]["errors"][0]
-    rows, pairs = [], []
+                        min(n_normal(s, len(target)), sum(v == "normal" for v in labels.values())))
+    rows = []
     for q in target + normal:
         qa = corpus.qa[q]
         messages = build_oracle_messages(qa, corpus.docs, baseline)
@@ -178,15 +199,55 @@ def build_sft(cfg, corpus, key, baseline, preds, score_path=None):
             answer, source = build_target(qa, key[q])
         rows.append({"question_id": q, "kind": "target" if q in target else "normal", "target_source": source,
                      "messages": messages + [{"role": "assistant", "content": answer}]})
-        if q in target and len(pairs) < s["n_preference_pairs"]:
-            pair = {"pair_id": f"p{len(pairs) + 1:02d}", "question_id": q, "document_id": qa["expected_document_ids"][0],
-                    "split": "train", "target_error": tag, "prompt": messages[-1]["content"],
-                    "chosen": answer, "rejected": by_id[q]["answer"]}
-            validate_preference_pair(pair, forbidden_doc_ids=forbidden)
-            pairs.append(pair)
     counts = {"target": len(target), "normal": len(normal), "labeled": len(preds),
-              "labels": {k: sum(v == k for v in labels.values()) for k in ("target", "normal", "other")}}
-    return rows, pairs, counts
+              "labels": {k: sum(v == k for v in labels.values()) for k in ("target", "normal", "other")},
+              "target_source": {k: sum(r["target_source"] == k for r in rows if r["kind"] == "target")
+                                for k in ("reference", "key_expect")}}
+    return rows, make_pairs(cfg, corpus, rows, preds), counts
+
+
+def make_pairs(cfg, corpus, rows, preds):
+    """선호쌍: 대상 행 앞에서부터 rejected = P0 오답, chosen = 교정 정답. Test 문서가 섞이면 멈춘다."""
+    by_id, forbidden, tag = {p["question_id"]: p for p in preds}, test_document_ids(), cfg["target"]["errors"][0]
+    pairs = []
+    for r in rows:
+        if r["kind"] != "target" or len(pairs) >= cfg["sft_data"]["n_preference_pairs"]:
+            continue
+        qa = corpus.qa[r["question_id"]]
+        pair = {"pair_id": f"p{len(pairs) + 1:02d}", "question_id": r["question_id"],
+                "document_id": qa["expected_document_ids"][0], "split": "train", "target_error": tag,
+                "prompt": r["messages"][-2]["content"], "chosen": r["messages"][-1]["content"],
+                "rejected": by_id[r["question_id"]]["answer"]}
+        validate_preference_pair(pair, forbidden_doc_ids=forbidden)
+        pairs.append(pair)
+    require(len(pairs) >= cfg["sft_data"]["n_preference_pairs"] or not rows,
+            f"선호쌍 {len(pairs)}쌍: 팀 기준(sft-experiment-guide) 3쌍 이상 필요, 대상 오류가 부족함")
+    return pairs
+
+
+def write_target_predictions(rows, corpus, path):
+    """교정 정답(대상 행)을 팀 채점기 oracle 예측 형식으로 저장한다. judge_packets.py로 P0와 같은 Judge에 채점한다."""
+    out = []
+    for r in rows:
+        if r["kind"] != "target":
+            continue
+        qa, answer = corpus.qa[r["question_id"]], r["messages"][-1]["content"]
+        doc = qa["expected_document_ids"][0]
+        out.append({"question_id": r["question_id"], "question": qa["question"], "run": "label", "status": "ok",
+                    "answer": answer, "answer_sha256": text_hash(answer), "document_ids": [doc],
+                    "context_sha256": text_hash(corpus.docs[doc]["text"]), "finish_reason": "stop"})
+    write_jsonl(path, out)
+    return len(out)
+
+
+def verify_targets(cfg, corpus, rows, preds, score_path):
+    """Judge가 완전 충족으로 본 교정 정답만 남기고 선호쌍을 다시 만든다. 정상 리플레이(P0 답)는 그대로 둔다."""
+    full = {q for q, (grade, _) in judge_labels(score_path).items() if grade == FULL}
+    targets = [r for r in rows if r["kind"] == "target" and r["question_id"] in full]
+    normals = [r for r in rows if r["kind"] == "normal"][:n_normal(cfg["sft_data"], len(targets))]  # 검증 후에도 비율 유지
+    dropped = sorted(r["question_id"] for r in rows if r["kind"] == "target" and r["question_id"] not in full)
+    kept = targets + normals
+    return kept, make_pairs(cfg, corpus, kept, preds), dropped
 
 
 def compare(cfg, key, base_preds, cand_preds, base_score=None, cand_score=None):
@@ -220,6 +281,12 @@ def _self_check():
     assert screen("10,147,727백만원, 비중 86.73%", item)["label"] == "normal"
     assert screen("10,147,727백만원", item)["label"] == "omission"
     assert screen("모름", item)["label"] == "other"
+    assert screen("아무 말", {"facts": [{"expect": "서술형"}]})["label"] == "other"   # 수치 사실 0개는 판단 불가
+    s = {"n_target": 60, "n_normal": 40}
+    assert (n_normal(s, 60), n_normal(s, 21), n_normal(s, 80), n_normal(s, 0)) == (40, 14, 40, 0)
+    assert merge_korean_amounts("4조 3,766억원") == "43,766억원"
+    assert merge_korean_amounts("4조 3,766억 5,000만원") == "437,665,000만원"
+    assert fact_present("매출은 4조 3,766억원", {"value": "43766", "unit": "억원", "tolerance": "0"})
     require(clean("**굵게**\n## 제목") == "굵게\n제목", "clean")
 
 

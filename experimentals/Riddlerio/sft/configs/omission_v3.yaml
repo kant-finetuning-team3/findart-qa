@@ -1,0 +1,11 @@
+# ① 요구·행 누락 v3: 라벨을 Gemini 판정으로 바꾸고, 이미 채점한 P0 답을 모아 학습 데이터와 공통 Dev를 키운다.
+# v1 근거: reports/omission_v1_evidence.md (수치 대조 라벨 26%가 틀림, Dev 누락 4개로는 효과 측정 불가)
+extends: base.yaml
+run_id: riddlerio_sft_omission_v3
+target:
+  errors: [요구 항목 누락, 대상 행 누락]
+  label_source: judge      # Gemini-4-Neon(medium) 판정. 대상 = 위 태그, 정상 = 완전 충족
+mining:                    # pooled.py가 calc_direction·target_period·omission_v1의 P0 채점을 모아 씀(새 생성 없음)
+  select: {min_facts: 1, min_numeric_facts: 0, n: 0}
+dev_eval:                  # 공통 Dev = 세 실험 P0 Dev의 합집합(219문항)
+  select: {min_facts: 1, min_numeric_facts: 0, n: 0}

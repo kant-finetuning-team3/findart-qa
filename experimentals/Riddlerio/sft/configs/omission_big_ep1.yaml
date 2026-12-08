@@ -1,0 +1,6 @@
+# ① omission_big 데이터 그대로, 학습 설정 하나만 바꿈: epochs 2 -> 1 (단일 변인), reports/omission_unit.md
+# 목적: 답 길이·지문 밖 주장 부작용(과학습 의심)이 줄어드는지. 나머지 lora·train 값은 base.yaml 그대로.
+extends: omission_big.yaml
+run_id: riddlerio_sft_omission_big_ep1
+train:
+  epochs: 1

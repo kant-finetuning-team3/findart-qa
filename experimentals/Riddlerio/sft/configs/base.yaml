@@ -8,8 +8,8 @@ split:                     # src.corpus: Test 1,299·보정 세트 공시 묶음
   seed: 42
 
 sft_data:
-  n_target: 60             # 대상 오류 문항
-  n_normal: 40             # 정상 리플레이(망각 방지). 실험 간 총량·정상 비율 고정
+  n_target: 60             # 대상 오류 문항 (상한. 교정 정답은 Judge 완전 충족만 남김)
+  n_normal: 40             # 정상 리플레이(망각 방지) 상한. 대상이 60보다 적으면 60:40 비율로 줄임(dataset.n_normal)
   normal_target: p0_answer # 정상 문항 정답 = P0 자신의 답 (기존 습관 유지)
   n_preference_pairs: 3    # 발제 필수 선호쌍 (rejected=P0 오답, chosen=교정 정답)
 

@@ -3,6 +3,7 @@
 > - 1차 기준으로 바뀐 점: 데이터 분리는 `src.corpus`(Test·보정 공시 묶음 제외) 후 train 7 : dev 3, 비교는 개인 Dev(`valid 300` 대신), 최종 평가는 **SFT 공통 Test 200** 1회(`Test 2,000` 대신), 선호쌍 3쌍 필수, 기록은 `report.md` 표준 양식.
 > - 실행 순서: 오류 유형별 단독 실험(`notebooks/omission`, `calc_direction`, `target_period`, `unit_conversion`)을 먼저 하고, 그 결과로 아래 Step 1~4의 합친 실험(Exp-0 · Exp-A · Exp-B · Final)을 진행한다.
 > - 아래 고정값은 `configs/base.yaml`에 그대로 들어 있다.
+> - 노트북 `[1]` 셀 수정(2026-12-04, 설정값 변경 없음): ① 코드는 GitHub 토큰 대신 zip 업로드로 받음. PC에서 `python experimentals/Riddlerio/sft/make_colab_zip.py`로 `findart-qa-colab.zip`(.git·data 제외, 커밋 기록 `COMMIT.txt` 포함)을 만들어 `[1]`에서 올리고, 런타임 재시작 뒤에는 풀린 폴더를 그대로 씀. 결과는 PC로 받아 PC에서 커밋·푸시, ② 두 번째 `pip install`에 `torch==2.14.1`을 다시 적고 `-e .`를 같은 줄로 합쳐 torch 버전이 바뀌지 않게 함, 설치 후 `pip list`로 버전 출력. 확인: 단위 테스트 27개 통과, `[2]`(분리·후보 선정)를 설정 4개 모두 로컬에서 실행해 오류·누수 0, SFT Test 200(#16)은 전부 Test 후보 안에 있어 학습에서 제외됨.
 
 # SFT(QLoRA) 오류 기반 파인튜닝 실행 계획 및 근거
 

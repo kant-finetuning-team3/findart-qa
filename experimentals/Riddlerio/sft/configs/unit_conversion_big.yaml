@@ -1,0 +1,6 @@
+# ④ 단위·환산 오류, 데이터 확대(big.yaml)
+extends: big.yaml
+run_id: riddlerio_sft_unit_conversion_big
+target:
+  errors: [단위·환산 오류]
+  label_source: judge

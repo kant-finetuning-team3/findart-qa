@@ -1,0 +1,109 @@
+{
+  "suite_id": "u_10o0o_sft_v14_rag_postthink",
+  "created_at": "2026-12-08",
+  "description": "트랙 1(Top-3 다중 후보 기업 판별 RAG-SFT + 8k 표 보존 조립) + 트랙 2(Post-Think -100 마스킹 + 무압축 Clean 데이터) 통합 스위트",
+  "budget_guard": {
+    "account_balance_usd": 5.0,
+    "hard_cap_usd": 4.1,
+    "default_max_hours": 2.8,
+    "pod_finish_action": "stop"
+  },
+  "retrieval": {
+    "top_k": 3,
+    "total_char_budget": 10800,
+    "shares": [0.48, 0.30, 0.22],
+    "k1": 1.2,
+    "b": 0.9
+  },
+  "dataset_spec": {
+    "oracle_clean_source": "v12_wide420",
+    "rag_disambig_target_count": 110,
+    "rag_cross_company_quota": 80,
+    "rag_same_company_multi_doc_quota": 18,
+    "rag_absent_limit_quota": 12,
+    "max_per_filing_group": 4,
+    "seed": 20261208
+  },
+  "stage1_think_rollout": {
+    "error_think_budget": 448,
+    "normal_think_budget": 256,
+    "seed_base": 42
+  },
+  "sft_candidates": [
+    {
+      "run_id": "v14_a1_postthink_dual",
+      "description": "100% Post-Think(-100 사고 마스킹) + 무압축 Clean Oracle + Top-3 기업 판별 RAG 통합 학습",
+      "direct_nothink_ratio": 0.0,
+      "training": {
+        "r": 16,
+        "lora_alpha": 32,
+        "lora_dropout": 0.0,
+        "target_modules": [
+          "q_proj",
+          "k_proj",
+          "v_proj",
+          "o_proj",
+          "gate_proj",
+          "up_proj",
+          "down_proj"
+        ],
+        "learning_rate": 7e-05,
+        "epochs": 2.0,
+        "warmup_ratio": 0.06,
+        "weight_decay": 0.01,
+        "max_grad_norm": 1.0,
+        "per_device_train_batch_size": 1,
+        "gradient_accumulation_steps": 8,
+        "max_seq_length": 9216,
+        "loss_mode": "sample_mean",
+        "kl_beta": 0.0,
+        "seed": 42
+      }
+    },
+    {
+      "run_id": "v14_a2_dualmode_dual",
+      "description": "70% Post-Think + 30% 비사고 직답 Dual-Mode 학습 (Thinking·No-Think 양용 및 QR-SVD Soup 결합 축)",
+      "direct_nothink_ratio": 0.3,
+      "training": {
+        "r": 16,
+        "lora_alpha": 32,
+        "lora_dropout": 0.0,
+        "target_modules": [
+          "q_proj",
+          "k_proj",
+          "v_proj",
+          "o_proj",
+          "gate_proj",
+          "up_proj",
+          "down_proj"
+        ],
+        "learning_rate": 8e-05,
+        "epochs": 2.0,
+        "warmup_ratio": 0.06,
+        "weight_decay": 0.01,
+        "max_grad_norm": 1.0,
+        "per_device_train_batch_size": 1,
+        "gradient_accumulation_steps": 8,
+        "max_seq_length": 9216,
+        "loss_mode": "sample_mean",
+        "kl_beta": 0.0,
+        "seed": 1042
+      }
+    }
+  ],
+  "soup": {
+    "enabled": true,
+    "run_id": "v14_m1_soup_a1_a2",
+    "weights": [0.55, 0.45],
+    "rank": 16,
+    "lora_alpha": 32
+  },
+  "evaluation": {
+    "think_budget": 512,
+    "max_answer_tokens": 768,
+    "nothink_max_new_tokens": 1024,
+    "seed_base": 42,
+    "dev_rag_weight": 0.6,
+    "dev_oracle_weight": 0.4
+  }
+}

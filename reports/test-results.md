@@ -94,3 +94,16 @@ f9f2c28d9168fee5f139b07680b2f26f1469f6f716689123a6b6c20bbcbab042  qwen3-14b-best
 완전 충족 35.0%(70/200)는 오류 사례를 골라 구성한 이 표본에서의 선정용 검수 결과입니다. SFT의 최종 점수는 저장된 P0 답변과 후보 답변을 같은 Judge로 채점해 비교합니다. [실행 가이드](../docs/sft-experiment-guide.md)
 
 팀 Release에서 [평가용 질문·지문 ID](https://github.com/kant-finetuning-team3/findart-qa/releases/download/eval-sft-test-200-p0-v1/questions.jsonl), [P0 답변 200개](https://github.com/kant-finetuning-team3/findart-qa/releases/download/eval-sft-test-200-p0-v1/predictions.jsonl), [문항별 선정 판정과 사유](https://github.com/kant-finetuning-team3/findart-qa/releases/download/eval-sft-test-200-p0-v1/p0-review.jsonl), [생성 설정](https://github.com/kant-finetuning-team3/findart-qa/releases/download/eval-sft-test-200-p0-v1/run-settings.json), [전체 선정 실험·로그](https://github.com/kant-finetuning-team3/findart-qa/releases/download/eval-sft-test-200-p0-v1/selection-audit.zip)를 받을 수 있습니다. 각 파일은 `question_id`로 연결하고, 내려받은 파일은 [SHA-256 목록](https://github.com/kant-finetuning-team3/findart-qa/releases/download/eval-sft-test-200-p0-v1/SHA256SUMS)으로 확인합니다.
+
+## 팀 합의 SFT Post-Think (`v14_a1_postthink_dual`) `sft-test-200` 평가 결과
+
+팀 합의 후보인 **`v14_a1_postthink_dual`**([`configs/sft-postthink/v14.json`](../configs/sft-postthink/v14.json) · [`src/postthink.py`](../src/postthink.py))의 공식 `sft-test-200` (`N=200`, Oracle 지정 지문) 듀얼 트랙 평가 결과입니다. 동일 어댑터(`r=16, α=32, batch_size=1`, 비압축 메타정제 Oracle 419건 + 다중 후보 기업 판별 110건 = 무누수 529건 Post-Think QLoRA)로 **`b512g` (2-Stage Post-Think)**와 **`p0lock` (Strict `P0` Lock `thinking=False`)** 두 모드를 전수 200문항 추론하고, 공식 `scripts/evaluate.py` + 4-샤드 격리 모델-블라인드 `pure_llm` 6-Anchor 프로토콜로 채점했습니다 (`pending=0`).
+
+| 평가일 | 실행 (`v14_a1_postthink_dual`) | 추론 모드 | 완전 충족 (`N=200`) | 부분 / 미흡 | `Err130` (교정) | `Pass70` (유지) | `Clean-196` | vs `P0 (73)` |
+| --- | --- | --- | ---: | :---: | ---: | ---: | ---: | :---: |
+| 2026-12-08 | `v14_oracle_b512g` | **2-Stage Post-Think** (`b512g`, `greedy`) | **118 (59.0%)** | 42 / 40 | **51/130 (39.2%)** | **67/70 (95.7%)** | **118/196 (60.20%)** | **`+45 (+22.5%p, p<0.0001)`** |
+| 2026-12-08 | `v14_oracle_p0lock` | **Strict `P0` Lock** (`thinking=False`, `greedy`) | **105 (52.5%)** | 37 / 58 | **43/130 (33.1%)** | 62/70 (88.6%) | **105/196 (53.57%)** | **`+32 (+16.0%p, p<0.0001)`** |
+
+- **동일 가중치 Thinking 절제 (`compare --scope pipeline`)**: `p0lock (105)` → `b512g (118)` 순증 **`+13 (+6.5%p, both=91, +27/-14, p=0.0596)`**이며 `계산·방향 오류`가 `38 → 23건(-15건)`으로 대폭 감소했습니다 (`empty=0`, `think_leak=0`).
+- **해석 유의점**: `v14_a1` 두 트랙은 기존 `6-way`(`P0 73`, `v13_a4 95`, `v12_a3 Adj 97`, `kokoball_exp2 102`)·`4-way`(`Riddlerio minedit_think 114`)와 동일한 `pure_llm` 6-Anchor 루브릭을 사용했으나 별도 블라인드 배치로 채점되었습니다. `P0`·`v12_a3`·`v13_a4` 대비 향상은 큰 폭으로 유의하지만 근소 격차 비교 시 교차 배치 분산을 함께 고려합니다.
+- **상세 분석 및 재현 코드**: [`experimentals/u_10o0o/sft/pipeline/report.md`](../experimentals/u_10o0o/sft/pipeline/report.md) · [`configs/sft-postthink/v14.json`](../configs/sft-postthink/v14.json) · [`src/postthink.py`](../src/postthink.py)

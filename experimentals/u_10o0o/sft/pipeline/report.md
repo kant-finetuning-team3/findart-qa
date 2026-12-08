@@ -1,6 +1,6 @@
-# `u_10o0o` SFT 전체 실험 리포트 (`v4_scaled` → `v5_clean` → `v6` → `v7` → `v8` → `v9` → `v10` → `v11_final_overnight` → `v12_p0_final` → `v13_final`)
+# `u_10o0o` SFT 전체 실험 리포트 (`v4_scaled` → `v5_clean` → `v6` → `v7` → `v8` → `v9` → `v10` → `v11_final_overnight` → `v12_p0_final` → `v13_final` → `v14_rag_postthink`)
 
-## 전체 실험 진화 흐름 요약 (`v4 → v13`)
+## 전체 실험 진화 흐름 요약 (`v4 → v14`)
 
 | 회차 (날짜) | 핵심 가설 및 실험 설계 | `Dev-1 (120)` 결과 | 핵심 발견 · 병목 진단 → 다음 단계 연결 |
 | :--- | :--- | ---: | :--- |
@@ -15,13 +15,14 @@
 | **`v12_p0_final`** (`12-08`) | **팀 Lock(`P0 + greedy + thinking=False`) 100% 고정 최종 스윕**: 고밀도 표·수식·불릿 오류집중(`core280`/`wide420`, 오류 67%) + 강한 업데이트(`r16/α32, lr=6e-5~1e-4, 2~2.5ep`) + `Dev-1/Dev-2` 퍼널 | **`v12_a3` & `v12_a4` 모두 `89/120 (74.2%)`** *(thinking=False!)* | **비사고 `c5` 천장 완전 돌파**: `sft-test-200` 동배치 4-way에서 **`v12_a3` `111/200 (55.5%, +21 vs P0_nothink 90)`** · A100 평균 `4.64s` · `<think>=0` 달성 *(동배치 `kokoball_exp2 120/200` 대비 `-9`, 원인 정밀 규명)* |
 | **`v13_final`** (`12-08`) | **RunPod 4× A40 8-Arm 병렬 스윕 + 하이브리드 Minimal-Edit 정제(`compact280`/`compact360`, 회사명 서두 `0`건, `2k-4k` 40%, 오류 239자 압축) + 가드레일·`pure_llm` 선별** | **`v13_a4` `79/120` · `Dev-2 30/60` (`109/180`, 60.6%)** *(엄격 6-anchor)* | **6-way 동일 블라인드 `sft-test-200`에서 `v13_a4`/`v13_a1` `95/200 (+22 vs P0 73, p=0.0007)`**: `지문 밖 주장 21→10건`·`미흡 56건`·`대상 혼동 29건` 전 모델 최저 달성. 다만 강한 압축의 대가로 `요구 항목 누락 34→43건` 증가하며 `kokoball_exp2(102/200)` 대비 `-7 (p=0.337)` 트레이드오프 규명 |
 | **`meta-adjudication`** (`12-08`) | **FinDartBench HF 커밋 포렌식 + 6-way/4-way `sft-test-200` 모델 비공개(Blind) `human-sheet` 사후 정정 및 `Clean-196` 민감도 검증** | *(사후 정정, 재학습 없음)* | `P0` 첫 줄(`문서 제목: {company} {doc_type}`) 인용만으로 억울 강등된 `v12_a3` 3건(`Q6013`, `Q9059`, `Q13450`) 복원 → **6-way `v12_a3` `94→97/200` (`Clean-196: 97/196 = 49.49%`)으로 `v13_a4`(`95/200`, `Clean-196: 94/196`) 역전**, `kokoball_exp2`(`102/200`)와 격차 `-5 (p=0.4731)`. 타 8개 실행 억울 감점 `0건` 교차 검증 |
+| **`v14_rag_postthink`** (`12-08`) | **"1+2" 통합 RunPod 실험**: `[후보 문서 k] 문서 제목: {company} {doc_type}` 헤더 복원·표 보존 Top-3 RAG + 비압축 메타정제 Oracle 419건 & 다중 후보 기업 판별 RAG 110건(`529`건) Post-Think QLoRA(`r16/α32, batch=1`) | **`sft-test-200` (`N=200`)**: **Strict `P0` Lock `105/200 (52.5%)`** / **Post-Think `b512g` `118/200 (59.0%, Clean-196 60.20%)`** *(+ `test-200` RAG `Paired-158`: Base+전략1 `81/158`, `v14_a1` `77/158`)* | **Oracle SFT 역대 최고치 갱신**: 비압축 메타정제(`0` 비근거 서두, 세부 불릿·단위 보존) 효과로 **`thinking=false` `P0` Lock에서 `105/200 (+32 vs P0, Err130 43/130)`**, **Post-Think `b512g`에서 `118/200 (+45 vs P0, Pass70 95.7%)`** 기록 *(독립 배치 블라인드 채점; 근소 격차는 교차 배치 분산 유의)*. End-to-End RAG에서는 전략 1(헤더·표 보존 Top-3) 단독으로 `41.5~42.5% → 51.3%` 도약 확인 |
 
 - **팀 Lock 기준 (`P0 + greedy + thinking=false`) `u_10o0o` 최종 비교 결론**:
-  - **자동 채점(`Auto-200`) 기준**: 동일 6-way 블라인드 `sft-test-200`에서 `v13_a4_c280_lr1e4_smp`([`configs/v13_runpod_final_suite.json`](configs/v13_runpod_final_suite.json))는 `P0(73)` 대비 **`+22건(95/200, p=0.0007)`** 및 **전 모델 최저 `미흡(56건)`·최저 `지문 밖 주장(10건)`·최저 평균 토큰(`174.0`)**을 달성했다.
-  - **메타데이터 사후 정정(`Adj-200` / `Clean-196`) 기준**: `P0` 프롬프트 헤더(`문서 제목: {company} {doc_type}`)와 Judge 입력(`contexts`) 간 계약 불일치를 공식 `human-sheet`로 블라인드 정정한 결과, **`u_10o0o` 개인 트랙 내 실질 독해 1위는 `v12_a3`(`97/200, +24 vs P0, p=0.0003`; `Clean-196: 97/196 = 49.49%`)**로 `v13_a4`(`95/200`; `Clean-196: 94/196 = 47.96%`)를 `+2 ~ +3건` 앞섰다. (`v13`의 서두 정제는 자동 Judge 감점 회피에 성공했으나 데이터 축소 과정에서 소폭의 독해 손실이 동반됨.)
-  - 동일 배치에서 PR #19 `kokoball_exp2`가 `102/200 (+29 vs P0, Clean-196: 52.04%)`으로 팀 내 `thinking=false` 1위를 유지하며(`v12_a3` 대비 `-5, p=0.4731`), `v13_a4 ∪ kokoball_exp2 = 118/200`으로 상호보완 구조(간결·저환각 vs 누락 방지)가 뚜렷하다.
-- **Thinking 트랙 주력 후보 (`thinking=true, budget=512/1024, greedy`)**: **`v11_sft2_plus210_postthink`** — `Dev-1` **`84/120 (70.0%)`**, **`sft-test-200` `111~113/200 (55.5~56.5%)`** *(1:1 동배치 `--scope sft` 기준 `P0_b512g 105` 대비 **`+8`**, `P0_nothink 73` 대비 **`+40`**, 오류 130개 교정 **`4.6% → 38.5%`**)*.
-- **참고 (v4~v13 코드 링크)**:
+  - **최신 `v14_a1_postthink_dual` (`sft-test-200`, `N=200`, 독립 4-샤드 블라인드 `pure_llm` 6-Anchor)**: 비압축 메타정제 Oracle `419`건 + 다중 후보 판별 `110`건 학습 어댑터를 **`P0 + greedy + thinking=False` (`max_new_tokens=1024`, `r=16`, `batch_size=1`)** 팀 Lock으로 평가한 결과 **`105/200 (52.5%, Clean-196: 105/196 = 53.57%)`**, **`Err130 43/130 (33.1%)` · `Pass70 62/70 (88.6%)`**, 평균 **`3.25초` · `174.7`토큰 · `think_leak=0`**을 달성했다. 기존 `6-way` `P0(73)` 대비 **`+32 (+16.0%p, p<0.0001)`**, `v13_a4(95)` 대비 **`+10 (p=0.1325)`**, `v12_a3 Adj(97)` 대비 **`+8 (p=0.2800)`**, `kokoball_exp2(102)` 대비 **`+3 (p=0.7493)`**이다 *(단, `v14_a1`은 별도 블라인드 배치로 채점되어 `+3` 같은 근소 격차에는 교차 배치 분산이 존재함)*.
+  - **동일 6-way 블라인드 배치 통제 비교 (`v12/v13/kokoball/P0`)**: 동일 6-way 배치 내에서는 자동 채점 기준 `v13_a4`가 `95/200 (+22 vs P0, p=0.0007)` 및 최저 환각(`지문 밖 주장 10건`)을 기록했고, 공식 `human-sheet` 블라인드 사후 정정(`Adj-200`) 기준으로는 `v12_a3`(`97/200`, `Clean-196: 49.49%`)가 `v13_a4`(`95/200`)를 `+2건` 앞섰다 (`kokoball_exp2` `102/200`).
+- **Thinking 트랙 주력 후보 (`thinking=true, budget=512, greedy`)**: **`v14_a1_postthink_dual` (`b512g`)** — **`sft-test-200` `118/200 (59.0%)`**, **`Clean-196: 118/196 (60.20%)`** (`Err130 51/130 = 39.2%`, `Pass70 67/70 = 95.7%`, `미흡 40건`, `단위·환산 오류 3건`, `지문 밖 주장 9건`). 기존 `6-way` `P0(73)` 대비 **`+45 (+22.5%p, p<0.0001)`**, `v13_a4(95)` 대비 **`+23 (p=0.0004)`**, `v12_a3 Adj(97)` 대비 **`+21 (p=0.0019)`**, `kokoball_exp2(102)` 대비 **`+16 (p=0.0139)`**, 동일 가중치 `v14_p0lock(105)` 대비 **`+13 (+6.5%p, p=0.0596)`**이며, `v11_sft2`(`113/200`)와 `4-way` `Riddlerio minedit_think`(`114/200`, `p=0.6177`, 교차 배치 분산 범위 내)를 상회했다.
+- **참고 (v4~v14 코드 링크)**:
+  - `v14_rag_postthink`: [`configs/v14_rag_postthink_suite.json`](configs/v14_rag_postthink_suite.json) · [`build_v14_rag_postthink.py`](build_v14_rag_postthink.py) · [`run_v14_runpod.py`](run_v14_runpod.py) · [`runpod_v14_launcher.sh`](runpod_v14_launcher.sh) · [`manage_v14_runpod.py`](manage_v14_runpod.py) · [`tests/test_v14_rag_postthink.py`](tests/test_v14_rag_postthink.py)
   - `v13_final`: [`configs/v13_runpod_final_suite.json`](configs/v13_runpod_final_suite.json) · [`build_v13_final.py`](build_v13_final.py) · [`run_v13_runpod.py`](run_v13_runpod.py) · [`runpod_v13_launcher.sh`](runpod_v13_launcher.sh) · [`tests/test_v13_final.py`](tests/test_v13_final.py)
   - `v12_p0_final`: [`configs/v12_p0_final_suite.json`](configs/v12_p0_final_suite.json) · [`build_v12_p0_final.py`](build_v12_p0_final.py) · [`run_v12_p0_final.py`](run_v12_p0_final.py) · [`runpod_v12_launcher.sh`](runpod_v12_launcher.sh) · [`notebooks/colab_v12_p0_final_runner.ipynb`](notebooks/colab_v12_p0_final_runner.ipynb)
   - `v11_final_overnight`: [`configs/v11_final_suite.json`](configs/v11_final_suite.json) · [`build_v11_final.py`](build_v11_final.py) · [`run_v11_final_overnight.py`](run_v11_final_overnight.py) · [`notebooks/colab_v11_final_overnight_runner.ipynb`](notebooks/colab_v11_final_overnight_runner.ipynb)
@@ -32,6 +33,53 @@
   - `v6_targeted`: [`configs/v6_m1_soup_c5_c4e1_c2.json`](configs/v6_m1_soup_c5_c4e1_c2.json) · [`configs/v6_sft_a1_quota180_a16_acc4.json`](configs/v6_sft_a1_quota180_a16_acc4.json) · [`configs/v6_sft_a2_quota240_a16_acc4.json`](configs/v6_sft_a2_quota240_a16_acc4.json) · [`configs/v6_sft_b1_from_c5_delta80_lr5e6.json`](configs/v6_sft_b1_from_c5_delta80_lr5e6.json) · [`configs/dev2_holdout60_ids.json`](configs/dev2_holdout60_ids.json) · [`build_v6_targeted.py`](build_v6_targeted.py) · [`merge_eval.py`](merge_eval.py) · [`ab_compare.py`](ab_compare.py) · [`notebooks/colab_v6_targeted_runner.ipynb`](notebooks/colab_v6_targeted_runner.ipynb)
   - `v5_clean`: [`configs/v5_sft_c1_bal180_lr1e5.json`](configs/v5_sft_c1_bal180_lr1e5.json) · [`configs/v5_sft_c2_bal180_lr2e5.json`](configs/v5_sft_c2_bal180_lr2e5.json) · [`configs/v5_sft_c3_r8_norm135_err95.json`](configs/v5_sft_c3_r8_norm135_err95.json) · [`configs/v5_sft_c4_full280_lr1e5_e2.json`](configs/v5_sft_c4_full280_lr1e5_e2.json) · [`configs/v5_sft_c5_core150_a16_acc4.json`](configs/v5_sft_c5_core150_a16_acc4.json) · [`configs/dev_ids.json`](configs/dev_ids.json) · [`build_v5_clean.py`](build_v5_clean.py) · [`train_eval.py`](train_eval.py) · [`sweep_eval.py`](sweep_eval.py) · [`notebooks/colab_v5_sft_sweep_runner.ipynb`](notebooks/colab_v5_sft_sweep_runner.ipynb)
   - `v4_scaled` & 기준선: [`configs/sft-baseline/v1.json`](../../../../configs/sft-baseline/v1.json) (`P0 + greedy`) · [`sft_v2`](../../archive/sft_v2/report.md) · [`sft_v3`](../../archive/sft_v3/report.md)
+
+---
+
+## 0-000000. `v14_rag_postthink` ("1+2" 통합: 헤더 복원·표 보존 Top-3 RAG + 비압축 메타정제 Post-Think SFT) 최종 실험 결과 (`2026-12-08`)
+
+### 1) 실험 목적 및 데이터·아키텍처 설계
+- **해결 대상 2대 구조적 병목**:
+  1. **전략 1 (RAG·Judge 메타데이터 정합 + Top-3 표 보존 검색)**: `test-200` 질문의 `75.0%`에 회사명이 생략되어 단일 Top-1 검색 시 타사 공시 오검색이 발생하고, Oracle과 달리 `--mode rag`에서는 [`src/evaluation/packet.py`](../../../../src/evaluation/packet.py)가 `contexts[k]["text"]` 원문을 그대로 Judge 근거로 인정한다는 점에 착안하여 각 후보 지문을 `[후보 문서 k] 문서 제목: {company} {doc_type}\n{표 머리글·단위 보존 발췌}`(총 `10,800`자 예산)로 구성했다.
+  2. **전략 2 (비압축 메타정제 + 다중 후보 기업 판별 Post-Think SFT)**: `v13`의 과도한 문장 압축 부작용(`요구 항목 누락` 증가)을 막기 위해 비근거 회사명·공시명 서두만 제거하고 본문 세부 불릿·수치·단위는 보존한 **Oracle 정제 419건**(비근거 회사명 서두 `0`건, 원천 헤더 절단 불능 문항 `Q12009` 격리)에 **Top-3 기업 판별 RAG 110건**(2·3위 타사 복구 `45`건 + 동사 기간 판별 `18`건 + 근거 부재 기권 `12`건)을 결합해 무누수 **529건**(`IsolatedCorpus.assert_no_leakage` 통과)을 구축했다.
+- **RunPod 2회 실행 및 완전 회수 (`1× NVIDIA A100-SXM4-80GB`)**:
+  - **1회차 (\$5 초기 예산, `Pod=sf02n0meipigji`)**: 학습 `per_device_train_batch_size=1`, `r=16, lora_alpha=32, lr=7e-5, 1.4 epochs`(`134` step, `ce_loss: 0.9293 → 0.3084`) 팀 Lock 준수 완료 및 `251 MiB` 어댑터 로컬 회수 + Stage-1 `<think>` 봉인 캐시 `400/400`건 + `test-200` RAG Base `200/200` & `v14_a1` `158/200` 회수.
+  - **2회차 (충전 후 `sft-test-200` 완결, `Pod=zfz370f7uc1ykc`, `~\$1.05` 소요)**: 로컬 어댑터(`251 MiB`) + Oracle `<think>` 캐시(`200/200`건)만 경량 업로드(`--stage sft_test200_finish`)해 `sft-test-200` **Post-Think `b512g` (`200/200`, `11.25분`)**과 **Strict `P0` Lock `thinking=False` (`200/200`, `10.83분`)**를 완주·동기화한 직후 Pod 완전 종료(`podTerminate`, 잔액 `\$8.8562`, 실행 중 인스턴스 `0`).
+
+### 2) `sft-test-200` 공식 Oracle SFT 전수 평가 (`N=200`, `pending=0`)
+회수된 `v14_a1_postthink_dual` 단일 LoRA 어댑터로 **`P0 + greedy + thinking=False` (`max_new_tokens=1024`)**와 **Post-Think `b512g` (`thinking=True`, Base Stage-1 `<think>` + `v14_a1` Stage-2)** 두 트랙을 전수 `200`문항 추론한 뒤, 공식 [`scripts/evaluate.py`](../../../../scripts/evaluate.py) `prepare --mode oracle` → 4-샤드 격리 모델-블라인드 `pure_llm` 6-Anchor 채점(`400`건) → `score` → `compare --scope pipeline`로 집계했다.
+
+| 구분 / 트랙 (`sft-test-200`, `N=200`) | 완전 충족 (비율) | 부분 / **미흡** | `Err130` (교정) | `Pass70` (유지) | **`Clean-196`** | vs `P0 (73)` (`+승/-패, p`) | 평균 토큰 (시간) |
+| :--- | ---: | :---: | ---: | ---: | ---: | :---: | ---: |
+| **Strict `P0` Lock** (`v14_a1 p0lock`)\* | **`105/200 (52.5%)`** | `37 / 58` | **`43/130 (33.1%)`** | `62/70 (88.6%)` | **`105/196 (53.57%)`** | **`+32 (+41/-9, p<0.0001)`** | **`174.7`** (`3.25s`) |
+| *(참고 6-way)* `kokoball_exp2` (`thinking=False`) | `102/200 (51.0%)` | `35 / 63` | `38/130 (29.2%)` | `64/70 (91.4%)` | `102/196 (52.04%)` | `+29 (+36/-7, p<0.0001)` | `179.8` |
+| *(참고 6-way Adj)* `u_10o0o v12_a3` (`thinking=False`) | `97/200 (48.5%)` | `44 / 59` | `35/130 (26.9%)` | `62/70 (88.6%)` | `97/196 (49.49%)` | `+24 (+33/-9, p=0.0003)` | `199.0` |
+| *(참고 6-way)* `u_10o0o v13_a4` (`thinking=False`) | `95/200 (47.5%)` | `49 / 56` | `34/130 (26.2%)` | `61/70 (87.1%)` | `94/196 (47.96%)` | `+22 (+31/-9, p=0.0007)` | `174.0` |
+| *(참고 6-way)* `P0` 기준선 (`Base nothink`) | `73/200 (36.5%)` | `57 / 70` | `4/130 (3.1%)` | `69/70 (98.6%)` | `73/196 (37.24%)` | 기준 | `140.6` |
+| **Thinking 트랙** (`v14_a1 b512g`)\* | **`118/200 (59.0%)`** | `42 / 40` | **`51/130 (39.2%)`** | **`67/70 (95.7%)`** | **`118/196 (60.20%)`** | **`+45 (+49/-4, p<0.0001)`** | `563.0` (`3.38s` S2) |
+| *(참고 4-way)* `Riddlerio minedit_think` (`think=on`) | `114/200 (57.0%)` | - | `49/130 (37.7%)` | `65/70 (92.9%)` | `114/196 (58.16%)` | `+43` *(vs `4way P0 71`)* | - |
+| *(참고 v11)* `u_10o0o v11_sft2` (`b512g`) | `113/200 (56.5%)` | - | `50/130 (38.5%)` | `63/70 (90.0%)` | - | `+40` *(동배치 `P0_b512g +8`)* | - |
+
+- **(\* 교차 배치 유의점)**: `v14_a1` 두 트랙은 동일한 공식 `scripts/evaluate.py` + `pure_llm` 6-Anchor 블라인드 프로토콜로 채점되었으나 기존 `6-way`/`4-way` 배치와 별도 실행된 독립 배치이므로, `kokoball_exp2(+3, p=0.7493)` 및 `Riddlerio(+4, p=0.6177)`와의 근소 격차는 교차 배치 분산 범위 내(통계적 동률)로 해석한다. 반면 `P0(+32/+45, p<0.0001)`와 `v14_b512g`의 `v13_a4(+23, p=0.0004)`·`v12_a3 Adj(+21, p=0.0019)`·`kokoball_exp2(+16, p=0.0139)` 격차는 명확한 통계적 유의 우위다.
+- **Oracle SFT 돌파 핵심 원인 (오류 태그·절제 비교)**:
+  1. **비압축 메타정제 + 다중 후보 판별의 시너지**: `v13`의 과도한 압축 부작용(`요구 항목 누락 43건`) 없이 서두 환각만 제거한 결과 `v14_p0lock`은 `grounded 175/200 (87.5%)` · `지문 밖 주장 10건` · `대상·계정 혼동 25건` · `단위·환산 오류 4건` · `요구 항목 누락 37건`으로 전 항목이 균형 개선되었고, `v14_b512g`는 `요구 항목 누락 31건` · `대상 혼동 21건` · `지문 밖 주장 9건` · `단위 오류 3건`으로 전 영역 최저 수준에 도달했다.
+  2. **동일 LoRA 가중치 Thinking 절제 (`compare --scope pipeline`: `p0lock 105 → b512g 118`)**: 순증 **`+13 (+6.5%p, both=91, +27/-14, p=0.0596)`**의 주 원천은 **`계산·방향 오류 38 → 23건(-15건)`** 감축과 `Pass70` 유지율 향상(`88.6% → 95.7%`)이었다 (`empty=0`, `think_leak=0`).
+
+### 3) `test-200` End-to-End RAG 동일 158문항(`Paired-158`) 공식 블라인드 채점 결과
+동일 158문항(`315`개 고유 익명 응답)을 모델 식별자 제거·난수 셔플(`Random(20261208)`) 후 4개 격리 `pure_llm` 6-Anchor Judge로 채점하고 공식 [`scripts/evaluate.py`](../../../../scripts/evaluate.py) `prepare --mode rag` → `score` → `compare --scope sft`로 집계했다 (`different_context_ids: []`, `pending: 0`).
+
+| 비교 기준 (`test-200` `Paired-158`, `--mode rag`) | 완전 충족 (비율) | 부분 / 미흡 | 가중 평균 | `Top-3 Hit (122)` 완전 | `Rank-2/3 복구 (36)` | `Top-3 Miss (36)` 핵심환각 | `단위·환산 오류` | 출력 중앙 토큰 |
+| :--- | ---: | :---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| *(참고)* 기존 팀 RAG 기준선 (`Riddlerio` `test-200` 전체) | `41.5% ~ 42.5%` | - | - | *(in_ctx 71.0%)* | - | - | - | `120~155` |
+| *(참고)* 공식 Oracle 천장 (`init` Base, 동일 158문항) | `99/158 (62.66%)` | `16 / 28` *(보류15)* | - | *(단일 정답 지문)* | - | - | - | - |
+| **`base_qwen3_14b` + `v14` 전략 1 (헤더복원 Top-3 + `b512g`)** | **`81/158 (51.27%)`** | `24 / 53` | **`58.86%`** | **`78/122 (63.93%)`** | `20/36 (55.6%)` | `14/36 (38.9%)` | `7건` | `107.0` |
+| **`v14_a1_postthink_dual` (전략 1 + 전략 2 QLoRA 529건)** | **`77/158 (48.73%)`** | `23 / 58` | **`56.01%`** | `74/122 (60.66%)` | `20/36 (55.6%)` | **`11/36 (30.6%)`** | **`0건 (-100%)`** | **`94.5`** |
+
+- **쌍대 비교 (`compare --scope sft`)**: `both=61`, `base_only=20`, `candidate_only=16`, `neither=61` (양측 이항 부호검정 $p = 0.618$, 통계적 동률).
+- **3가지 핵심 실증 결론**:
+  1. **전략 1(헤더 복원·표 보존 Top-3 문맥 + `enable_thinking=True` `b512g`)의 압도적 도약**: 검색 커버리지를 `Rank-1 54.4% (86/158)`에서 **`Top-3 77.2% (122/158, +22.8%p)`**로 끌어올리고 회사명·공시명 헤더와 표 단위를 복원한 것만으로, 무튜닝 Base 모델의 End-to-End RAG 완전 충족률이 기존 `41.5~42.5%`에서 **`51.27%`**로 급등했다. 특히 검색에 성공한 `Top-3 Hit (122문항)` 구간에서는 **`63.93%` (`78/122`)**를 기록해 단일 문서 Oracle 천장(`62.66%`)과 대등한 수준에 도달했다.
+  2. **전략 2(`v14_a1` SFT)의 명확한 성과 (`+16` 승)**: **`단위·환산 오류`를 `7건 → 0건(-100%)`으로 완전 소멸**시켰고(`Q494` 백만원/억원 100배 오기 교정, `Q2020` `%` 단위 복원, `Q3501` 표 열 혼동 교정), 검색 실패(`Top-3 Miss 36문항`) 시 타사 수치를 끌어다 쓰는 핵심 환각(`unsupported_core`)을 **`38.9%(14건) → 30.6%(11건)`으로 `21.4%` 감축**했으며, 불필요한 장황 서술 및 다중 후보 나열(`Q4856`, `Q3870`)을 억제해 중앙 답변 토큰을 `107.0 → 94.5`로 줄였다.
+  3. **전략 2(`v14_a1` SFT)의 상쇄 요인 진단 (`-20` 패 → 차기 개선 포인트)**: (a) 기존 간결형 SFT 교사(`281`건) 비중과 `lr=7e-5` 업데이트 강도로 인해 포괄 서술형 문항에서 부차 항목 생략(`요구 항목 누락 20 → 29건`, 예: `Q11782`, `Q12296`, `Q13595`)이 발생했고, (b) 근거 부재 기권 학습 12건이 단일 수치형 템플릿(`"수치가 포함되어 있지 않아..."`)을 사용해 비수치 한계 문항(`Q11918`)에서 `완전 충족 → 부분 충족` 감점을 받았으며, (c) Stage-1 `<think>` 강제 종료 구간에서 `계산·방향 오류`(`13 → 21건`)가 증가했다. 따라서 **End-to-End RAG 최고 성능 조합은 `v14` 전략 1 문맥 조립기 + 저학습률(`lr=2e-5~3e-5` + `KL-Anchor 0.10`) 또는 `v11_sft2`(210건 자연문 Post-Think) 결합**임이 규명되었다.
 
 ---
 

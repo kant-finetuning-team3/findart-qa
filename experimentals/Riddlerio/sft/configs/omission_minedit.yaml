@@ -1,0 +1,4 @@
+# ① omission_big_ep1과 같은 설정(epoch 1), 대상 행 정답만 'P0 답 최소 수정 + 필요한 경우만 산식·근거'로 바꿈 (단일 변인)
+# 대상 146(1572·11560 과수정 제외, label.mine 채점 완전 충족만) + 정상 100 = 246행. 만든 스크립트: make_minedit.py·build_minedit_train.py
+extends: omission_big_ep1.yaml
+run_id: riddlerio_sft_omission_minedit

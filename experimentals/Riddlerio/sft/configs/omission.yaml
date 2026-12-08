@@ -1,0 +1,11 @@
+# ① 요구·행 누락
+extends: base.yaml
+run_id: riddlerio_sft_omission_v1
+target:
+  errors: [요구 항목 누락, 대상 행 누락]   # docs/architecture.md 4대 약점 ↔ policy.json 태그
+  label_source: numeric    # A: numeric(수치 일부 누락) | B: judge(팀 Judge 태그). 결정 대기 중, B면 judge + min_numeric_facts 0
+mining:
+  select: {min_facts: 2, min_numeric_facts: 2, n: 300}   # 수치 대조는 수치 사실 2개 이상 문항에서만 가능 (train 141개)
+  history: {path: experimentals/u_10o0o/notes/sft_data/error_ids.json, types: [요청 항목 누락]}
+dev_eval:
+  select: {min_facts: 2, min_numeric_facts: 2, n: 100}

@@ -1,0 +1,32 @@
+# 공통 설정. 오류별 설정은 `extends: base.yaml`로 이 값을 받고 run_id·target·mining·dev_eval만 바꾼다.
+# 1차 기준(팀 PR #14~#17) 위에 2차 기준(plan.md) 고정값을 적용한다. 부딪히면 1차 기준을 따른다.
+baseline: configs/sft-baseline/v1.json        # 모델·리비전·P0·greedy·8192/1024 (팀 고정, 바꾸지 않음)
+output_root: data/experiments/Riddlerio       # git 제외 경로 (team-rules.md)
+
+split:                     # src.corpus: Test 1,299·보정 세트 공시 묶음 제외 후 묶음 단위 분리 (모든 실험 공통)
+  train_ratio: 0.7
+  seed: 42
+
+sft_data:
+  n_target: 60             # 대상 오류 문항 (상한. 교정 정답은 Judge 완전 충족만 남김)
+  n_normal: 40             # 정상 리플레이(망각 방지) 상한. 대상이 60보다 적으면 60:40 비율로 줄임(dataset.n_normal)
+  normal_target: p0_answer # 정상 문항 정답 = P0 자신의 답 (기존 습관 유지)
+  n_preference_pairs: 3    # 발제 필수 선호쌍 (rejected=P0 오답, chosen=교정 정답)
+
+lora:                      # 2차 기준 고정값 (Unsloth 권장)
+  r: 16                    # 팀 Lock r <= 16
+  alpha: 16
+  dropout: 0
+  target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+
+train:
+  learning_rate: 2.0e-4
+  epochs: 2
+  batch_size: 1            # 팀 Lock (L4 8,192 토큰 OOM 방지)
+  grad_accum: 8
+  max_seq_length: 8192
+  warmup_ratio: 0.05       # Unsloth 권장 5~10%
+  weight_decay: 0.01       # Unsloth 권장
+  lr_scheduler: linear
+  optim: adamw_8bit
+  seed: 42

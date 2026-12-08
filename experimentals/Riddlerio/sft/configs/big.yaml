@@ -1,0 +1,22 @@
+# 데이터 확대 공통 설정(① v3 결과: 늘리자 누락 27 → 13, reports/omission_v3.md). 오류별 *_big 설정이 이 파일을 extends 한다.
+# 학습 후보 = 이미 채점한 P0 답(626) + pool2 새 P0 답(train 600), 공통 Dev = 기존 218 + pool2 Dev 200.
+# 라벨은 Gemini-4-Neon(medium) 판정. 학습 설정(lora·train)은 base.yaml 그대로(단일 변인: 데이터).
+extends: base.yaml
+mine:                      # pooled.py mine: 아직 안 푼 문항 수. 수치 사실 문항을 먼저 다 넣고 나머지는 무작위
+  train: 600
+  dev: 200
+pool:                      # [SFT_exp_judge 폴더, 채점 이름], 앞 출처 우선
+  train:
+    - [calc_direction, p0.mine]
+    - [target_period, p0.mine]
+    - [omission_v1, p0.train]
+    - [pool2, p0.mine]
+  dev:
+    - [calc_direction, p0.dev]
+    - [target_period, p0.dev]
+    - [omission_v1, p0.dev]
+    - [pool2, p0.dev]
+mining:
+  select: {min_facts: 1, min_numeric_facts: 0, n: 0}
+dev_eval:
+  select: {min_facts: 1, min_numeric_facts: 0, n: 0}

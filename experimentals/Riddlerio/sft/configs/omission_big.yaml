@@ -1,0 +1,6 @@
+# ① 요구·행 누락, 데이터 확대(big.yaml)
+extends: big.yaml
+run_id: riddlerio_sft_omission_big
+target:
+  errors: [요구 항목 누락, 대상 행 누락]
+  label_source: judge

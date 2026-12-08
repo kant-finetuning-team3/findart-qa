@@ -60,11 +60,16 @@
 - **진행 상태 (`12/08` 기준)**:
   - ✅ 조건부 채택 결정, 사전 기준 이탈 공개, Base 입력 수용 확인, `test-200` 동결 2종 완료.
   - ✅ 사람 판정 시트(`human_sheet.md`)와 집계 스크립트(`tally_human.py`)를 만들었다. Judge 등급으로 채운 모의 시트로 돌려 `30→38`(`+8`), 회귀 `1`이 그대로 재현되는 것을 확인했다.
-  - ⏳ **사람 판정 대기**: 시트 `22`칸 모두 미기입. 다 적은 뒤 `python -X utf8 dev100_budget_scoring\human_review\tally_human.py`를 실행하면 확정 여부가 나온다.
-- **남은 일 (사람 판정 뒤)**:
-  1. 확정이면 본안, 미달이면 대비 동결 파일로 `12/09` 평가: 워밍업 1회 → Base·`Exp 2` 각 `infer --limit 0` 1회 → 같은 Judge 한 묶음 블라인드 채점.
-  2. 서비스 `/ask` 기본 모드·예산을 평가 설정과 맞춘다.
-  3. `AGENTS.md` §1·변경 기록을 갱신한다.
+  - ✅ **사람 판정 완료 → `b6000` 확정 (`12/08`)**: 사용자가 `11`문항 `22`칸을 A/B 블라인드로 판정(브라우저 판정 화면 `human_review.html`, 원본 기록 `human_verdicts_raw.json`)한 뒤 `human_key.json`을 열지 않은 상태로 `tally_human.py`를 실행했다. 사람 판정 대체 후에도 완전 충족 `b3400 30 → b6000 38`(**순증가 `+8`**), **회귀 `1`**(`4218`)로 확정 조건(`+3` 이상·회귀 `2`건 이하)을 통과했다(`tally_result.txt`).
+  - 사람-Judge 등급 일치 `15/22`. 불일치 `7`칸은 모두 `미흡↔부분` 또는 `보류→미흡`이며 **완전 충족 여부가 바뀐 칸은 `0`**이다. 회귀 `4218`은 사람도 `b3400 완전 / b6000 부분`으로 보아 회귀가 유지됐고, 보류 `4221`은 사람이 두 조건 모두 `미흡`으로 판정했다.
+- **`12/09` 준비 추가 (`12/08`)**:
+  - 채점 도구(`tools/build_eval_in.py`, `build_blind.py`, `deblind.py`)가 문항 수·조건 이름을 인자로 받는다(`<이름>=<packet.json>`, 묶음 수, Judge 표기). Dev 산출물 `eval_in`·블라인드 묶음·`reviews`를 바이트 단위로 다시 만들어 기존 파일과 같음을 확인했다.
+  - 역질문 `ON` test-200 동결: `test_fw_top2_clarify_b6000_frozen.jsonl`(`SHA-256 93d2df98…054e`), 대비 `test_fw_top2_clarify_b3400_frozen.jsonl`(`5bc48a92…cd77`). 실답변 `132` · 되묻기 `68`이며, 실답변 지문은 `OFF`와 `132/132` 같다. 따라서 `ON` 결과는 `OFF` 답을 재사용하고 되묻기 `68`건만 따로 센다(추가 모델 호출 `0`).
+  - 서비스 `/ask` 기본 모드를 `fw_top2_off`로 변경했다(테스트 `22/22` 통과, 되묻기·top1 검증 테스트 3건은 모드를 명시). 서비스 예산(`2,048`)은 사람 판정 후 맞춘다.
+- **남은 일**:
+  1. 본안(`b6000`) 동결 파일로 `12/09` 평가: 워밍업 1회 → Base·`Exp 2` 각 `infer --limit 0` 1회 → 같은 Judge 한 묶음 블라인드 채점.
+  2. ✅ 서비스 `/ask` 예산을 `b6000`(`SERVICE_TOKEN_BUDGET=6000`, `SERVICE_CHAR_BUDGET=18000`)으로 맞췄다(`12/08`, 테스트 `23/23`). 토크나이저가 있는 환경에서 서비스 파이프라인 지문이 Dev `b6000` 동결과 `100/100` 같다. 토크나이저가 없으면 토큰 상한이 걸리지 않아 지문이 최대 `9,792`토큰까지 커지므로(Dev `30`건 `7,000` 초과) `2,048`토큰·`5,200`자로 되돌린다. **현재 `student-fastapi/.venv`에는 `tokenizers`가 없어 되돌린 값으로 동작한다.**
+  3. ✅ `AGENTS.md` §1·변경 기록 갱신(`12/08`).
 - **`12/09` 비교 방식 (발제 STEP 5)**: Test 세트는 팀 공통 `findart-qa/configs/evaluation/v1/sets/test-200.json`. kokoball 공식 기준선(`configs/sft-baseline/v1.json`, Base `P0 + greedy`)과 `Exp 2`에 같은 동결 지문·순서·프롬프트로 각 1회 생성하고, 이번 실험처럼 두 답을 같은 Judge로 한 묶음 블라인드 채점한다.
 - **공개 사항**: `test-200` 중 `40`문항은 이전 STEP 5 점검에서 RAG 답을 미리 생성했고 `25`문항은 채점까지 확인했다(이 결과로 설정 변경 없음). 이번 `Dev 100` 실험은 `test-200`과 문항·문서 겹침 `0`건.
 - **사람 판정 대상**: 개선 `9`(`13037` 포함) + 회귀 `4218` + 보류 `4221` = `11`문항. 발제 ★9 직접 판정에도 포함할 수 있다.
@@ -74,7 +79,7 @@
 
 - 동결: `dev_fw_top2_off_b6000_frozen.jsonl` · 추론: `dev100_top2_off_b6000_exp2.jsonl` (`finish_reason`·`generated_tokens` 기록)
 - 채점: `dev100_budget_scoring/` (`b3400|b6000_eval_in.jsonl`, `_packet.json`, `_pure_reviews.json`, `_score.json`, `b3400_vs_b6000_compare.json`, `judge_prompt.md`, `blind_items/`, `blind_reviews_*.json`, `blind_map.json`)
-- 사람 판정: `dev100_budget_scoring/human_review/` (`human_sheet.md` 블라인드 시트, `human_key.json` 조건 매핑(판정 후 열람), `tally_human.py` 집계)
+- 사람 판정: `dev100_budget_scoring/human_review/` (`human_sheet.md` 판정 기입 시트, `human_review.html` 판정 화면, `human_verdicts_raw.json` 판정 원본, `tally_result.txt` 집계 결과, `human_key.json` 조건 매핑, `tally_human.py` 집계)
 - `test-200` 동결: `test_fw_top2_off_b6000_frozen.jsonl`(본안), `test_fw_top2_off_b3400_frozen.jsonl`(대비)
 - 실행 환경: 동결·토큰 계측은 `base-run/.venv` (Python `3.14.7` + `kokoball-eval/requirements.txt` + `httpx`, `12/08` 재생성 후 `b6000` 동결 `100/100` 재현 확인) 또는 `uv run --locked --with tokenizers` (`uv.lock` 무변경). 추론은 `student-fastapi/.venv`.
   - 예: `..\base-run\.venv\Scripts\python.exe -X utf8 step5_rag_eval.py freeze --split dev --mode fw_top2_off --token-budget 6000 --char-budget 18000 --out step5_eval\<새파일>.jsonl`

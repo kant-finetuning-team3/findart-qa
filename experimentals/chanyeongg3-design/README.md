@@ -8,10 +8,10 @@
 ## 1. 핵심 요약
 
 1. **프롬프트 튜닝 (`V0 → V6`)**: `test-200` (`gpt-6-luna`, Oracle) 기준 **`54.0% (108/200)` → `61.0% (122/200, +7.0%p)`** (`단위·환산 오류 9→0`).
-2. **SFT 통제 실험 (`Baseline` vs `A~F`, `Dev 90`, `gpt-6.2-sol medium`)**:
+2. **SFT 통제 실험 (`Baseline` vs `A~H`, `Dev 90`, `gpt-6.2-sol medium`)**:
    - `Train 210` 전면 재작성(`A·B·C`, `37~41/90`)은 분포 충돌·회귀로 Baseline(`44/90`)을 넘지 못함.
-   - **560건 확장 + Minimal-Edit(`Model E`)**로 처음 Baseline을 초과해 **`E 1ep (5e-5)` `46/90 (51.1%)` ★1위**, **`E 1ep (4e-5)` `45/90 (50.0%)` ★2위** 달성.
-3. **다음 실험 (`Model G`, 698건)**: `E`의 교정 샘플 403건을 유지하면서 검증된 `Self-distill` 295건을 결합해 교정력 유지 + `normal` 회귀 억제를 목표로 준비 완료.
+   - **560건 확장 + Minimal-Edit(`Model E`)**로 처음 Baseline을 초과해 **`E 1ep (5e-5)` `46/90 (51.1%)` ★1위**, **`E 1ep (4e-5)` `45/90 (50.0%)` ★2위** 달성 (`G` 44/90, `H` 43/90).
+3. **최종 `sft-test-200` 1회 평가 (`gpt-6.2-sol medium`)**: 1위 후보 **`Model E 1ep (5e-5)`**가 `Baseline P0 (70/200, 35.0%)` 대비 **`100/200 (50.0%, +30건 / +15.0%p)`** 달성 ([FINAL_TEST200_REPORT.md](sft/FINAL_TEST200_REPORT.md)).
 
 ---
 
@@ -64,4 +64,5 @@ experimentals/chanyeongg3-design/
 ## 4. 대용량 파일 및 평가 정책 안내
 
 - **Git 제외 항목 (`.gitignore`)**: 학습 데이터셋(`*.jsonl`), 추론 예측(`predictions.jsonl`), Judge 원문/패킷(`packet.json`, `judge.json`), LoRA 어댑터 가중치는 용량상 Git에 포함하지 않으며 Google Drive(`MyDrive/PROJECT 4/07-SFT-3Way-20261204/`)에 보관 중입니다.
-- **봉인 테스트셋**: `sft-test-200.json`은 최종 1등 모델 확정 전까지 미실행 상태를 유지하고 있습니다.
+- **Hugging Face 어댑터 (Public)**: `https://huggingface.co/chazero/findart-qwen3-14b-sft-e-v1` (`commit: 73e632b6431583a2a983a4c46d9079f9ab57`)
+- **봉인 테스트셋**: `sft-test-200.json` 최종 1회 평가 완료 (`70/200 → 100/200`, [FINAL_TEST200_REPORT.md](sft/FINAL_TEST200_REPORT.md)).

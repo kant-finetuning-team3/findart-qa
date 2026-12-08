@@ -39,12 +39,12 @@ def main() -> None:
         subprocess.check_call(cmd_train)
 
     summary = json.loads(summary_path.read_text(encoding="utf-8"))
-    hyperparameters = summary["hyperparameters"]
+    lora_cfg = summary["lora"]
     if (
         summary["train_rows"] != 698
-        or hyperparameters["r"] != 8
-        or hyperparameters["alpha"] != 16
-        or not hyperparameters["use_rslora"]
+        or lora_cfg["r"] != 8
+        or lora_cfg["alpha"] != 16
+        or not lora_cfg["use_rslora"]
     ):
         raise ValueError("학습 설정이 Model G rsQLoRA (698건, r=8, alpha=16, use_rslora=True)와 일치하지 않습니다.")
 

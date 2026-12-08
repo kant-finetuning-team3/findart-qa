@@ -11,8 +11,10 @@
     "compute_dtype": "bfloat16"
   },
   "adapter": {
-    "hf_repo_id": null,
-    "hf_revision": null,
+    "hf_repo_id": "aicampusLLM/team03",
+    "hf_branch": "main",
+    "hf_revision": "622d4cd86939d3f242722c28030d84564f2be809",
+    "adapter_sha256": "387b5d31ae0b4609ad0b0213eebdbb347bee812488353b811a98464b62d1b246",
     "local_path": "data/experiments/u_10o0o/u_10o0o_sft_v14_rag_postthink/live_sync/arms/v14_a1_postthink_dual/adapter",
     "r": 16,
     "lora_alpha": 32,

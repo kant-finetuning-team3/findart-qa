@@ -108,6 +108,9 @@ class PostThinkConfigAndModuleTest(unittest.TestCase):
         self.assertEqual(cfg["run_id"], "v14_a1_postthink_dual")
         self.assertEqual(cfg["model"], base_cfg["model"])
         self.assertEqual(cfg["revision"], base_cfg["revision"])
+        self.assertEqual(cfg["adapter"]["hf_repo_id"], "aicampusLLM/team03")
+        self.assertEqual(len(cfg["adapter"]["hf_revision"]), 40)
+        self.assertEqual(len(cfg["adapter"]["adapter_sha256"]), 64)
         self.assertLessEqual(cfg["adapter"]["r"], 16)
         self.assertEqual(cfg["training"]["per_device_train_batch_size"], 1)
         self.assertEqual(cfg["training"]["think_mask_label"], -100)
@@ -201,6 +204,7 @@ class PostThinkConfigAndModuleTest(unittest.TestCase):
         manifest = build_postthink_run_manifest(train_ids=[1, 2, 3], dev_ids=[4, 5])
         validate_run_manifest(manifest)
         self.assertEqual(manifest["run_id"], "v14_a1_postthink_dual")
+        self.assertEqual(manifest["adapter_path"], "aicampusLLM/team03")
         self.assertEqual(manifest["generation"]["mode"], MODE_POSTTHINK_B512G)
         self.assertTrue(manifest["generation"]["stage1_disable_adapter"])
 

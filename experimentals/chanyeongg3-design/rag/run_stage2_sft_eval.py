@@ -67,11 +67,17 @@ def build_p0_messages(
     company = str(row.get("retrieved_company") or "공시")
     doc_type = str(row.get("retrieved_doc_type") or "문서")
 
+    rag_run_id = str(row.get("run_id") or "")
+    prompt_q = (
+        str(row["rewritten_queries"][0])
+        if (rag_run_id.startswith(("MT2", "MT3")) and row.get("rewritten_queries"))
+        else row["question"]
+    )
     user_content = user_tmpl.format(
         company=company,
         doc_type=doc_type,
         context=joined_ctx,
-        question=row["question"],
+        question=prompt_q,
     )
     return [
         {"role": "system", "content": sys_prompt},

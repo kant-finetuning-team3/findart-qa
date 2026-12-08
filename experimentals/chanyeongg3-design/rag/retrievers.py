@@ -482,14 +482,41 @@ def assemble_contexts(
     if not retrieved:
         return [], text_hash(""), []
 
-    if mode == "naive_topk":
-        # 기준선(R0~R2): 상위 청크를 문서 순서대로 예산 내에서 묶는다.
+    if mode in {"naive_topk", "section_topk"}:
+        # naive_topk(R0~R2, R_hybrid) 또는 section_topk(v2: 섹션 확장 + 점수 컷오프)
+        is_v2 = mode == "section_topk"
         chosen_by_doc: dict[str, list[str]] = {}
         doc_order: list[str] = []
         used_chars = 0
-        for item in retrieved[:top_k_chunks]:
+
+        top1_doc_id = retrieved[0].chunk.parent_doc_id
+        top1_rr = retrieved[0].rerank_score
+
+        for idx, item in enumerate(retrieved[:top_k_chunks]):
             c = item.chunk
-            piece = c.raw_text.strip()
+            if is_v2 and idx >= 1 and top1_rr is not None and item.rerank_score is not None:
+                # v2 노이즈 컷오프: 타사 하위 청크가 점수 기준에 미달하면 문맥에서 제외한다.
+                same_top1_doc = c.parent_doc_id == top1_doc_id
+                if same_top1_doc:
+                    if item.rerank_score < 0.08:
+                        continue
+                else:
+                    if item.rerank_score < 0.15 or item.rerank_score < top1_rr * 0.38:
+                        continue
+
+            if is_v2 and c.parent_section_text.strip():
+                piece = c.parent_section_text.strip()
+                # 동일 문서 내 기존 포함 조각과 완전히 겹치면 중복 삽입을 피한다.
+                existing = chosen_by_doc.get(c.parent_doc_id, [])
+                if any(piece in ex or ex in piece for ex in existing):
+                    if any(len(piece) > len(ex) and ex in piece for ex in existing):
+                        # 더 긴 섹션 텍스트로 교체할 여지가 있으면 raw_text와 중복 없는 것만 유지
+                        pass
+                    else:
+                        continue
+            else:
+                piece = c.raw_text.strip()
+
             if not piece:
                 continue
             if used_chars + len(piece) > max_chars and doc_order:

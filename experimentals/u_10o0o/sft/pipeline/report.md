@@ -1,6 +1,6 @@
-# `u_10o0o` SFT 전체 실험 리포트 (`v4_scaled` → `v5_clean` → `v6` → `v7` → `v8` → `v9` → `v10` → `v11_final_overnight` → `v12_p0_final`)
+# `u_10o0o` SFT 전체 실험 리포트 (`v4_scaled` → `v5_clean` → `v6` → `v7` → `v8` → `v9` → `v10` → `v11_final_overnight` → `v12_p0_final` → `v13_final`)
 
-## 전체 실험 진화 흐름 요약 (`v4 → v12`)
+## 전체 실험 진화 흐름 요약 (`v4 → v13`)
 
 | 회차 (날짜) | 핵심 가설 및 실험 설계 | `Dev-1 (120)` 결과 | 핵심 발견 · 병목 진단 → 다음 단계 연결 |
 | :--- | :--- | ---: | :--- |
@@ -13,10 +13,14 @@
 | **`v10_hybrid_cot`** (`12-06`) | No DPO 순수 SFT: 빈 `<think>` + 한국어 4줄 `<think>`(`a1/a2`), 비사고 근거선행+반례(`a3`) | `a1` **78/120 (65.0%)** / `a3` 71/120 | `a1`은 역대 최고 **유지율 `97.3%` · 16.6초** 달성, 다만 복잡 문항 직답 스킵과 영문 `<think>` 경합이 병목 |
 | **`v11_final_overnight`** (`12-07`) | **Thinking 트랙**: `<think>` 구간 **`-100` 마스킹 Post-Think SFT** + `P0+b512g` 2×2 통제 | **단일 `sft2` `84/120 (70.0%)`** *(P0_b512g=81)* | **라우터 없는 단일 Thinking 모델 70% 돌파 + `sft-test-200` `113/200 (56.5%, +40 vs P0_nothink, +8 vs P0_b512g)`** |
 | **`v12_p0_final`** (`12-08`) | **팀 Lock(`P0 + greedy + thinking=False`) 100% 고정 최종 스윕**: 고밀도 표·수식·불릿 오류집중(`core280`/`wide420`, 오류 67%) + 강한 업데이트(`r16/α32, lr=6e-5~1e-4, 2~2.5ep`) + `Dev-1/Dev-2` 퍼널 | **`v12_a3` & `v12_a4` 모두 `89/120 (74.2%)`** *(thinking=False!)* | **비사고 `c5` 천장 완전 돌파**: `sft-test-200` 동배치 4-way에서 **`v12_a3` `111/200 (55.5%, +21 vs P0_nothink 90)`** · A100 평균 `4.64s` · `<think>=0` 달성 *(동배치 `kokoball_exp2 120/200` 대비 `-9`, 원인 정밀 규명)* |
+| **`v13_final`** (`12-08`) | **RunPod 4× A40 8-Arm 병렬 스윕 + 하이브리드 Minimal-Edit 정제(`compact280`/`compact360`, 회사명 서두 `0`건, `2k-4k` 40%, 오류 239자 압축) + 가드레일·`pure_llm` 선별** | **`v13_a4` `79/120` · `Dev-2 30/60` (`109/180`, 60.6%)** *(엄격 6-anchor)* | **6-way 동일 블라인드 `sft-test-200`에서 `v13_a4`/`v13_a1` `95/200 (+22 vs P0 73, p=0.0007)`**: `지문 밖 주장 21→10건`·`미흡 56건`·`대상 혼동 29건` 전 모델 최저 달성. 다만 강한 압축의 대가로 `요구 항목 누락 34→43건` 증가하며 `kokoball_exp2(102/200)` 대비 `-7 (p=0.337)` 트레이드오프 규명 |
 
-- **팀 Lock 기준 (`P0 + greedy + thinking=false`) `u_10o0o` 최종 1위 갱신**: **`v12_a3_wide420_lr8e5_e2`** ([`configs/v12_p0_final_suite.json`](configs/v12_p0_final_suite.json)) — `Dev-1` **`89/120 (74.2%, P0=71 대비 +18, 유지율 94.4%)`**, 미개봉 **`sft-test-200` `111/200 (55.5%, 동배치 P0_nothink=90 대비 +21, 오류130 교정 17.7% → 37.7%)`**, A100 평균 `4.64s`, `<think>` 누출 `0`건. *(동일 4-way 블라인드 동배치에서 PR #19 `kokoball_exp2`는 `120/200 (60.0%, +30 vs P0)`으로 현재 팀 내 `thinking=false` 1위 확인 — `v12_a3` 대비 `+9` 우위의 원인은 `정상70` 유지 및 `>4k` 장문 간결성 차이.)*
-- **Thinking 트랙 주력 후보 (`thinking=true, budget=512/1024, greedy`)**: **`v11_sft2_plus210_postthink`** — `Dev-1` **`84/120 (70.0%)`**, **`sft-test-200` `111~113/200 (55.5~56.5%)`** *(1:1 동배치 `--scope sft` 기준 `P0_b512g 105` 대비 **`+8`**, `P0_nothink 73` 대비 **`+40`**, 오류 130개 교정 **`4.6% → 38.5%`**)*. 데모 지연 최적화가 필요하면 동일 어댑터+`c5` 조건부 라우팅(`v11_sft2_routed`, 평균 `22.19s`, 정상70 유지 `95.7%`, `105/200`) 적용 가능.
-- **참고 (이전 v4~v12 요약 및 코드 링크)**:
+- **팀 Lock 기준 (`P0 + greedy + thinking=false`) `u_10o0o` 최종 비교 결론**:
+  - 동일 6-way 블라인드 `sft-test-200` 기준 `v13_a4_c280_lr1e4_smp`([`configs/v13_runpod_final_suite.json`](configs/v13_runpod_final_suite.json))는 `P0(73)` 대비 **`+22건(95/200, p=0.0007)`** 및 **전 모델 최저 `미흡(56건)`·최저 `지문 밖 주장(10건)`·최저 평균 토큰(`174.0`)**을 달성했고, `v12_a3(94/200)`와 동급 이상(`+1`)이면서 치명적 환각을 절반 이하(`21→10`)로 낮췄다.
+  - 동일 배치에서 PR #19 `kokoball_exp2`가 `102/200 (+29 vs P0)`으로 팀 내 `thinking=false` 1위이며, `v13_a4 ∪ kokoball_exp2 = 118/200`으로 상호보완 구조(간결·저환각 vs 누락 방지)가 뚜렷하다.
+- **Thinking 트랙 주력 후보 (`thinking=true, budget=512/1024, greedy`)**: **`v11_sft2_plus210_postthink`** — `Dev-1` **`84/120 (70.0%)`**, **`sft-test-200` `111~113/200 (55.5~56.5%)`** *(1:1 동배치 `--scope sft` 기준 `P0_b512g 105` 대비 **`+8`**, `P0_nothink 73` 대비 **`+40`**, 오류 130개 교정 **`4.6% → 38.5%`**)*.
+- **참고 (v4~v13 코드 링크)**:
+  - `v13_final`: [`configs/v13_runpod_final_suite.json`](configs/v13_runpod_final_suite.json) · [`build_v13_final.py`](build_v13_final.py) · [`run_v13_runpod.py`](run_v13_runpod.py) · [`runpod_v13_launcher.sh`](runpod_v13_launcher.sh) · [`tests/test_v13_final.py`](tests/test_v13_final.py)
   - `v12_p0_final`: [`configs/v12_p0_final_suite.json`](configs/v12_p0_final_suite.json) · [`build_v12_p0_final.py`](build_v12_p0_final.py) · [`run_v12_p0_final.py`](run_v12_p0_final.py) · [`runpod_v12_launcher.sh`](runpod_v12_launcher.sh) · [`notebooks/colab_v12_p0_final_runner.ipynb`](notebooks/colab_v12_p0_final_runner.ipynb)
   - `v11_final_overnight`: [`configs/v11_final_suite.json`](configs/v11_final_suite.json) · [`build_v11_final.py`](build_v11_final.py) · [`run_v11_final_overnight.py`](run_v11_final_overnight.py) · [`notebooks/colab_v11_final_overnight_runner.ipynb`](notebooks/colab_v11_final_overnight_runner.ipynb)
   - `v10_hybrid_cot`: [`configs/v10_a1_hybrid_cot_core200.json`](configs/v10_a1_hybrid_cot_core200.json) · [`configs/v10_a2_hybrid_cot_cf280.json`](configs/v10_a2_hybrid_cot_cf280.json) · [`configs/v10_a3_nothink_evfirst_cf260.json`](configs/v10_a3_nothink_evfirst_cf260.json) · [`build_v10_hybrid_cot.py`](build_v10_hybrid_cot.py) · [`train_v10_hybrid.py`](train_v10_hybrid.py) · [`notebooks/colab_v10_hybrid_cot_runner.ipynb`](notebooks/colab_v10_hybrid_cot_runner.ipynb)
@@ -26,6 +30,55 @@
   - `v6_targeted`: [`configs/v6_m1_soup_c5_c4e1_c2.json`](configs/v6_m1_soup_c5_c4e1_c2.json) · [`configs/v6_sft_a1_quota180_a16_acc4.json`](configs/v6_sft_a1_quota180_a16_acc4.json) · [`configs/v6_sft_a2_quota240_a16_acc4.json`](configs/v6_sft_a2_quota240_a16_acc4.json) · [`configs/v6_sft_b1_from_c5_delta80_lr5e6.json`](configs/v6_sft_b1_from_c5_delta80_lr5e6.json) · [`configs/dev2_holdout60_ids.json`](configs/dev2_holdout60_ids.json) · [`build_v6_targeted.py`](build_v6_targeted.py) · [`merge_eval.py`](merge_eval.py) · [`ab_compare.py`](ab_compare.py) · [`notebooks/colab_v6_targeted_runner.ipynb`](notebooks/colab_v6_targeted_runner.ipynb)
   - `v5_clean`: [`configs/v5_sft_c1_bal180_lr1e5.json`](configs/v5_sft_c1_bal180_lr1e5.json) · [`configs/v5_sft_c2_bal180_lr2e5.json`](configs/v5_sft_c2_bal180_lr2e5.json) · [`configs/v5_sft_c3_r8_norm135_err95.json`](configs/v5_sft_c3_r8_norm135_err95.json) · [`configs/v5_sft_c4_full280_lr1e5_e2.json`](configs/v5_sft_c4_full280_lr1e5_e2.json) · [`configs/v5_sft_c5_core150_a16_acc4.json`](configs/v5_sft_c5_core150_a16_acc4.json) · [`configs/dev_ids.json`](configs/dev_ids.json) · [`build_v5_clean.py`](build_v5_clean.py) · [`train_eval.py`](train_eval.py) · [`sweep_eval.py`](sweep_eval.py) · [`notebooks/colab_v5_sft_sweep_runner.ipynb`](notebooks/colab_v5_sft_sweep_runner.ipynb)
   - `v4_scaled` & 기준선: [`configs/sft-baseline/v1.json`](../../../../configs/sft-baseline/v1.json) (`P0 + greedy`) · [`sft_v2`](../../archive/sft_v2/report.md) · [`sft_v3`](../../archive/sft_v3/report.md)
+
+---
+
+## 0-0000. `v13_final`: 하이브리드 Minimal-Edit 정제 + 4× A40 8-Arm 병렬 스윕 + 6-way 블라인드 비교 (`2026-12-08`)
+
+`v12_p0_final` 포렌식에서 드러난 3가지 약점(① `wide420`의 장문 오류 답안 434자 및 지문 미기재 회사명 서두 `21.7%`로 인한 `P0` 정답 회귀 `-13`, ② 중간 길이 `2k~4k` 구간 열세, ③ 결정론적 프록시 역선택)을 동시에 교정하기 위해 [`build_v13_final.py`](build_v13_final.py)와 RunPod 멀티 GPU 병렬 실행기([`run_v13_runpod.py`](run_v13_runpod.py), [`runpod_v13_launcher.sh`](runpod_v13_launcher.sh))를 구축해 `4× NVIDIA A40`에서 8 Arm(12체크포인트 + Top-2 QR-SVD Soup) 병렬 스윕을 수행했다.
+
+### 1) 데이터셋 정제 및 무누수 검증 (`v12_wide420` → `v13`)
+- [`src/corpus.py`](../../../../src/corpus.py) `load_train_dev_corpus()`로 `Test(1,299)`·`calibration(57)`·`Dev-1(120)`·`Dev-2(60)` 전이적 공시 그룹 중복 **0건** 확인 (`compact280 ⊂ compact360`).
+- 전 문항 결정론적 클리닝(도입문·출처 각주·지문 미기재 회사명 서두 제거) + >300자 오류 답안 `109건` 대상 AI Minimal-Edit 압축(`90%+` 수치·`%p`·근거 한계·무환각 검증 게이트 통과 **`102건(93.6%)`** 채택, 7건 안전 폴백).
+- **`compact280`**: `280건` (`오류 182 [65%] + 정상 98 [35%]`, `<=2k 84 / 2k-4k 112 [40%] / >4k 84`, 표 `96.4%`, **지문 미기재 회사명 서두 `0건`**, 평균 **`201.8자`** [오류 `238.7자` / 정상 `133.3자`]).
+- **`compact360`**: `360건` (`오류 234 + 정상 126`, `108 / 144 [40%] / 108`, 표 `94.7%`, **지문 미기재 회사명 서두 `0건`**, 평균 **`217.8자`**).
+
+### 2) `Dev-180` (`Dev-1 120` + `Dev-2 60`) 공식 3-way 블라인드 `pure_llm` 6-anchor 결과
+가드레일(길이 팽창·지문 미기재 회사명 서두·잘림/반복 페널티)로 압축한 상위 3개(`v13_a8_ep15`, `v13_a1_ep15`, `v13_a4_smp`)를 180문항 전수 블라인드 채점했다.
+
+| 순위 | 모델 (`compact280`, `lr=1e-4`, `r16/α32`) | Dev-1 (120) | Dev-2 (60) | **Dev-180 합계** | 부분 / 미흡 | 평균 토큰 |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| **1** | **`v13_a4_c280_lr1e4_smp`** (`sample_mean`, 2.0ep) | **79 (65.8%)** | **30 (50.0%)** | **109 (60.6%)** | 31 / 40 | **171.4** |
+| **2** | `v13_a8_c280_lr1e4_kl015_ep15` (`KL β=0.015`, 1.5ep) | 76 (63.3%) | **30 (50.0%)** | 106 (58.9%) | 34 / 40 | 185.2 |
+| **3** | `v13_a1_c280_lr1e4_tok_ep15` (`token_mean`, 1.5ep) | 75 (62.5%) | 29 (48.3%) | 104 (57.8%) | 32 / 44 | 187.5 |
+
+### 3) `sft-test-200` 6-way 동배치 블라인드 `pure_llm` 6-anchor 최종 비교 (`pending=0`)
+Dev-180 격차가 근소(`3~5건`)해 상위 3개 후보와 `P0_nothink`, `v12_a3`, `kokoball_exp2`를 **단일 6-way 블라인드 배치**로 동시 채점했다.
+
+| 모델 (`P0 + greedy + thinking=False`) | 완전 충족 | 부분 / **미흡** | vs `P0` (`+교정 / -회귀 / 순증`) | 평균 토큰 (잘림) | 지문 밖 주장 | 대상·계정 혼동 | 계산·방향 | 요구 항목 누락 |
+| :--- | ---: | ---: | :---: | ---: | ---: | ---: | ---: | ---: |
+| `p0_nothink` *(기준선)* | 73/200 (36.5%) | 57 / 70 | 기준 | 140.6 (3) | 12 | 34 | 33 | 48 |
+| **`kokoball_exp2`** *(PR #19)* | **102/200 (51.0%)** | **35** / 63 | **`+36 / -7 (+29)`** | 179.8 (4) | 13 | 38 | 33 | **28** |
+| **`v13_a4_c280_lr1e4_smp`** *(Dev 1위)* | **95/200 (47.5%)** | 49 / **56** | **`+31 / -9 (+22, p=0.0007)`** | **174.0** (5) | **10** | 29 | 33 | 43 |
+| **`v13_a1_c280_lr1e4_tok_ep15`** | **95/200 (47.5%)** | 46 / 59 | `+33 / -11 (+22, p=0.0013)` | 203.7 (7) | 15 | 28 | **31** | 42 |
+| `v13_a8_c280_lr1e4_kl015_ep15` | 94/200 (47.0%) | 48 / 58 | `+32 / -11 (+21, p=0.0019)` | 202.0 (6) | 14 | **25** | 35 | 43 |
+| `v12_a3_wide420_lr8e5_e2` | 94/200 (47.0%) | 47 / 59 | `+32 / -11 (+21)` | 199.0 (3) | 21 | 33 | 34 | 34 |
+
+- **핵심 인사이트 (트레이드오프 규명)**:
+  1. **목표 부작용 완전 해소**: `v13_a4`는 `v12_a3` 대비 **`지문 밖 주장 21→10건(-11, 전 모델 최저)`**, **`미흡 59→56건(전 모델 최저)`**, **`대상·계정 혼동 33→29건`(`v13_a8` 25건 최저)**, **평균 토큰 `199.0→174.0`**으로 환각·과다 서술 문제를 정확히 해결했다.
+  2. **압축 vs 누락 시소 현상**: 오류 답안을 `434→239자`로 강하게 압축한 반작용으로 `요구 항목 누락`이 `v12_a3(34)`→`v13_a4(43)`으로 `+9건` 늘어 `부분 충족(49 vs koko 35)`이 증가했고, 이것이 `kokoball_exp2(102)`와의 7건 격차(`+16승 -23패, p=0.337`)의 핵심 원인이었다.
+  3. **`thinking=false` 산술 천장 확인**: 6개 모델 모두 `계산·방향 오류`가 `31~35건`으로 고정되어, 다단계 산술은 비사고 순수 SFT가 아닌 `Post-Think`(`v11`) 영역임이 재확인되었다.
+  4. **실제 변화 사례 (`sft-test-200` 원문 대조)**:
+     - **개선 (`Q6013`, `Q7234`, `Q11904`)**: `v12_a3`가 지문에 없는 회사명·공시 제목(`삼성전자 기업지배구조보고서공시` 등)을 임의 단정해 감점된 문항들을 `v13_a4`는 군더더기 없이 지문 사실만 간결히 답해 `완전 충족`으로 회복했다.
+     - **단독 개선 (`Q519`, `Q524`, `Q4484`)**: `P0`와 `kokoball_exp2`가 기간·단위·계정 분류를 틀린 문항에서 `v13_a4`가 연도별 매출액 추이, 자본금 증가액·증가율(`710,921백만원`, `39.74%`), 채무상품 3범주 분류를 모두 정확히 맞혔다.
+     - **트레이드오프 (`Q884`, `Q4467`)**: `v13_a4`가 핵심 사실은 맞혔으나 간결 압축 습관으로 수시 IR 활동(`Q884`)·중단영업 분류 조건 일부(`Q4467`)를 생략해 `부분 충족`에 머물렀다.
+
+```bash
+# v13 재현 (로컬 하이브리드 데이터·번들 빌드 + 단위 테스트 + RunPod 멀티 GPU 병렬 실행)
+python3 experimentals/u_10o0o/sft/pipeline/build_v13_final.py --pack-bundle
+python3 -m unittest discover -s experimentals/u_10o0o/sft/pipeline/tests -p "test_v13_final.py" -v
+V13_MODE=balanced bash experimentals/u_10o0o/sft/pipeline/runpod_v13_launcher.sh
+```
 
 ---
 

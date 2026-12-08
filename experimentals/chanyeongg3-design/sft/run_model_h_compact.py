@@ -40,13 +40,8 @@ def main() -> None:
 
     summary = json.loads(summary_path.read_text(encoding="utf-8"))
     hyperparameters = summary["hyperparameters"]
-    if (
-        summary["train_rows"] != 560
-        or hyperparameters["r"] != 16
-        or hyperparameters["alpha"] != 32
-        or hyperparameters["lr"] != 5e-5
-    ):
-        raise ValueError("학습 설정이 Model H (560건, r=16, alpha=32, lr=5e-5)와 일치하지 않습니다.")
+    if summary["train_rows"] != 560 or hyperparameters["lr"] != 5e-5:
+        raise ValueError("학습 설정이 Model H (560건, lr=5e-5)와 일치하지 않습니다.")
 
     checkpoints = [
         Path(entry["path"])

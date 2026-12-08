@@ -677,6 +677,7 @@ def _should_trigger_rule_clarification(
     question: str,
     top_chunks: list[dict[str, Any]],
     margin_threshold: float = 0.08,
+    high_conf_threshold: float | None = None,
 ) -> tuple[bool, list[str], str, str]:
     entity = extract_subject_company(question)
     if entity["has_exact_company"]:
@@ -689,6 +690,16 @@ def _should_trigger_rule_clarification(
             f"질문하신 '{entity['ambiguous_group']}' 관련 공시는 {', '.join(cands)} 중 어느 회사를 의미하나요?",
             f"그룹 약칭 모호성({entity['ambiguous_group']})",
         )
+
+    if high_conf_threshold is not None and top_chunks:
+        top1_rr = top_chunks[0].get("rerank_score")
+        if top1_rr is not None and float(top1_rr) >= high_conf_threshold:
+            return (
+                False,
+                [str(top_chunks[0].get("company", ""))],
+                "",
+                f"고신뢰 1위 가드 통과 (rerank={float(top1_rr):.3f} >= {high_conf_threshold:.2f})",
+            )
 
     comp_best: dict[str, float] = {}
     for chunk in top_chunks[:5]:
@@ -791,6 +802,7 @@ def run_m1_clarify_rule(
     *,
     run_id: str = "M1_clarify_rule",
     margin_threshold: float = 0.08,
+    high_conf_threshold: float | None = None,
     assembly_mode: str = "parent_child",
     max_chars: int = 7500,
     top_k_chunks: int = 4,
@@ -803,6 +815,7 @@ def run_m1_clarify_rule(
         base_output.question,
         base_output.top_chunks,
         margin_threshold=margin_threshold,
+        high_conf_threshold=high_conf_threshold,
     )
     return _run_clarification_turn2(
         run_id=run_id,

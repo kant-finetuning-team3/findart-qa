@@ -1,21 +1,23 @@
-# `u_10o0o` SFT 전체 실험 리포트 (`v4_scaled` → `v5_clean` → `v6` → `v7` → `v8` → `v9` → `v10` → `v11_final_overnight`)
+# `u_10o0o` SFT 전체 실험 리포트 (`v4_scaled` → `v5_clean` → `v6` → `v7` → `v8` → `v9` → `v10` → `v11_final_overnight` → `v12_p0_final`)
 
-## 전체 실험 진화 흐름 요약 (`v4 → v11`)
+## 전체 실험 진화 흐름 요약 (`v4 → v12`)
 
 | 회차 (날짜) | 핵심 가설 및 실험 설계 | `Dev-1 (120)` 결과 | 핵심 발견 · 병목 진단 → 다음 단계 연결 |
 | :--- | :--- | ---: | :--- |
 | **`v4_scaled`** (`12-04`) | 700건 합성·압축 교사 데이터(`lr=3e-5, epochs=2, α=32`) | 65/120 (54.2%) *(P0=71)* | 압축 합성 문체·고학습률로 `P0` 대비 `-6` 망각 (`지문 밖·계정 혼동` 급증) → **자연문 유지+저학습률** 필요 |
-| **`v5_clean` (`c5`)** (`12-05`) | 자연문 교정 75 + 정상 대조 75 (총 150건, `r16/α16, lr=1.5e-5, 1ep`) | **76/120 (63.3%)** *(11회 avg 73)* | `P0` 대비 `+5`, **`thinking=false` 구 Lock 기준 최고 SFT(`c5`)** 확정 |
+| **`v5_clean` (`c5`)** (`12-05`) | 자연문 교정 75 + 정상 대조 75 (총 150건, `r16/α16, lr=1.5e-5, 1ep`) | **76/120 (63.3%)** *(11회 avg 73)* | `P0` 대비 `+5`, `v5~v10` 구간 **`thinking=false` 임시 1위(`c5`)**였으나 `sft-test-200`은 `+1`에 정체 |
 | **`v6_targeted`** (`12-05`) | 오류 쿼터 데이터(180/240), 연속 SFT(`from_c5`), LoRA Soup 병합 | 전 후보 `HOLD` | 단순 데이터·가중치 확대만으로는 `c5` 벽(`~63%`) 돌파 불가 → **On-Policy RS + KL-Anchor** 설계 |
 | **`v7_rs`** (`12-05`) | `P0` 1,200×4 온폴리시 RS + 최소수정 900건 + `token_mean` + `KL-Anchor` | 76/120 (63.3%) *(Dev-2 `27/60`)* | `Dev-1` 유지율 **95.9%**로 Stage-1 통과, 미개봉 `Dev-2`는 `+1`로 `G4 HOLD` |
-| **`v8_rs`** (`12-06`) | 통합 RS+산술검증 Surgical 1,050건 + `kl_beta ∈ {0.10, 0.14, 0.18}` | 74/120 (61.7%) (`HOLD`) | `단위·환산 오류 5→3` 개선 확인, 그러나 `thinking=false` 천장(`61~63%`) 재확인 |
-| **`v9_breakthrough`** (`12-06`) | 추론 한계 규명: 2단계 예산 Thinking(`256/512/2048`)·`greedy`·조건부 라우팅(`arm7g`) | **83~85/120 (69.2~70.8%)** | **정체 원인이 데이터 부족이 아닌 `thinking=false` 단일 패스 한계**임을 입증 (`21.8s`, 유지율 94.7%) |
+| **`v8_rs`** (`12-06`) | 통합 RS+산술검증 Surgical 1,050건 + `kl_beta ∈ {0.10, 0.14, 0.18}` | 74/120 (61.7%) (`HOLD`) | `단위·환산 오류 5→3` 개선 확인, 그러나 소폭 lr(`1.5e-5~3.5e-5`) 비사고 천장(`61~63%`) 재확인 |
+| **`v9_breakthrough`** (`12-06`) | 추론 한계 규명: 2단계 예산 Thinking(`256/512/2048`)·`greedy`·조건부 라우팅(`arm7g`) | **83~85/120 (69.2~70.8%)** | 추론 예산 `b512+greedy` 및 조건부 라우팅(`21.8s`, 유지율 94.7%)으로 `70%` 첫 돌파 |
 | **`v10_hybrid_cot`** (`12-06`) | No DPO 순수 SFT: 빈 `<think>` + 한국어 4줄 `<think>`(`a1/a2`), 비사고 근거선행+반례(`a3`) | `a1` **78/120 (65.0%)** / `a3` 71/120 | `a1`은 역대 최고 **유지율 `97.3%` · 16.6초** 달성, 다만 복잡 문항 직답 스킵과 영문 `<think>` 경합이 병목 |
-| **`v11_final_overnight`** (`12-07`) | **해결책**: `<think>` 구간 **`-100` 마스킹 Post-Think SFT** + `P0+b512g` 2×2 통제 + `sft-test-200` 완결 | **단일 `sft2` `84/120 (70.0%)`** *(P0_b512g=81)* | **라우터 없는 단일 모델 70% 돌파 + 미개봉 `sft-test-200` `113/200 (56.5%, +40)` 대폭 도약** |
+| **`v11_final_overnight`** (`12-07`) | **Thinking 트랙**: `<think>` 구간 **`-100` 마스킹 Post-Think SFT** + `P0+b512g` 2×2 통제 | **단일 `sft2` `84/120 (70.0%)`** *(P0_b512g=81)* | **라우터 없는 단일 Thinking 모델 70% 돌파 + `sft-test-200` `113/200 (56.5%, +40 vs P0_nothink, +8 vs P0_b512g)`** |
+| **`v12_p0_final`** (`12-08`) | **팀 Lock(`P0 + greedy + thinking=False`) 100% 고정 최종 스윕**: 고밀도 표·수식·불릿 오류집중(`core280`/`wide420`, 오류 67%) + 강한 업데이트(`r16/α32, lr=6e-5~1e-4, 2~2.5ep`) + `Dev-1/Dev-2` 퍼널 | **`v12_a3` & `v12_a4` 모두 `89/120 (74.2%)`** *(thinking=False!)* | **비사고 `c5` 천장 완전 돌파**: `sft-test-200` 동배치 4-way에서 **`v12_a3` `111/200 (55.5%, +21 vs P0_nothink 90)`** · A100 평균 `4.64s` · `<think>=0` 달성 *(동배치 `kokoball_exp2 120/200` 대비 `-9`, 원인 정밀 규명)* |
 
-- **구 Lock 기준 (`thinking=false`) 1위 유지**: [`v5_sft_c5_core150_a16_acc4`](configs/v5_sft_c5_core150_a16_acc4.json) ([`incumbent_baseline.json`](configs/incumbent_baseline.json)) — `sft-test-200` `74/200 (37.0%, P0_nothink=73 대비 +1)`
-- **신규 설정 주력 후보 (`thinking=true, budget=512/1024, greedy`)**: **`v11_sft2_plus210_postthink`** — `Dev-1` **`84/120 (70.0%)`**, **`sft-test-200` `111~113/200 (55.5~56.5%)`** *(1:1 동배치 `--scope sft` 기준 `P0_b512g 105` 대비 **`+8`**, `P0_nothink 73` 대비 **`+40`**, 오류 130개 교정 **`4.6% → 38.5%`**)*. 데모 지연 최적화가 필요하면 동일 어댑터+`c5` 조건부 라우팅(`v11_sft2_routed`, 평균 `22.19s`, 정상70 유지 `95.7%`, `105/200`) 적용 가능.
-- **참고 (이전 v9~v10 요약 및 코드 링크)**:
+- **팀 Lock 기준 (`P0 + greedy + thinking=false`) `u_10o0o` 최종 1위 갱신**: **`v12_a3_wide420_lr8e5_e2`** ([`configs/v12_p0_final_suite.json`](configs/v12_p0_final_suite.json)) — `Dev-1` **`89/120 (74.2%, P0=71 대비 +18, 유지율 94.4%)`**, 미개봉 **`sft-test-200` `111/200 (55.5%, 동배치 P0_nothink=90 대비 +21, 오류130 교정 17.7% → 37.7%)`**, A100 평균 `4.64s`, `<think>` 누출 `0`건. *(동일 4-way 블라인드 동배치에서 PR #19 `kokoball_exp2`는 `120/200 (60.0%, +30 vs P0)`으로 현재 팀 내 `thinking=false` 1위 확인 — `v12_a3` 대비 `+9` 우위의 원인은 `정상70` 유지 및 `>4k` 장문 간결성 차이.)*
+- **Thinking 트랙 주력 후보 (`thinking=true, budget=512/1024, greedy`)**: **`v11_sft2_plus210_postthink`** — `Dev-1` **`84/120 (70.0%)`**, **`sft-test-200` `111~113/200 (55.5~56.5%)`** *(1:1 동배치 `--scope sft` 기준 `P0_b512g 105` 대비 **`+8`**, `P0_nothink 73` 대비 **`+40`**, 오류 130개 교정 **`4.6% → 38.5%`**)*. 데모 지연 최적화가 필요하면 동일 어댑터+`c5` 조건부 라우팅(`v11_sft2_routed`, 평균 `22.19s`, 정상70 유지 `95.7%`, `105/200`) 적용 가능.
+- **참고 (이전 v4~v12 요약 및 코드 링크)**:
+  - `v12_p0_final`: [`configs/v12_p0_final_suite.json`](configs/v12_p0_final_suite.json) · [`build_v12_p0_final.py`](build_v12_p0_final.py) · [`run_v12_p0_final.py`](run_v12_p0_final.py) · [`runpod_v12_launcher.sh`](runpod_v12_launcher.sh) · [`notebooks/colab_v12_p0_final_runner.ipynb`](notebooks/colab_v12_p0_final_runner.ipynb)
   - `v11_final_overnight`: [`configs/v11_final_suite.json`](configs/v11_final_suite.json) · [`build_v11_final.py`](build_v11_final.py) · [`run_v11_final_overnight.py`](run_v11_final_overnight.py) · [`notebooks/colab_v11_final_overnight_runner.ipynb`](notebooks/colab_v11_final_overnight_runner.ipynb)
   - `v10_hybrid_cot`: [`configs/v10_a1_hybrid_cot_core200.json`](configs/v10_a1_hybrid_cot_core200.json) · [`configs/v10_a2_hybrid_cot_cf280.json`](configs/v10_a2_hybrid_cot_cf280.json) · [`configs/v10_a3_nothink_evfirst_cf260.json`](configs/v10_a3_nothink_evfirst_cf260.json) · [`build_v10_hybrid_cot.py`](build_v10_hybrid_cot.py) · [`train_v10_hybrid.py`](train_v10_hybrid.py) · [`notebooks/colab_v10_hybrid_cot_runner.ipynb`](notebooks/colab_v10_hybrid_cot_runner.ipynb)
   - `v9_breakthrough`: [`configs/v9_breakthrough_suite.json`](configs/v9_breakthrough_suite.json) · [`run_v9_breakthrough.py`](run_v9_breakthrough.py) · [`notebooks/colab_v9_breakthrough_runner.ipynb`](notebooks/colab_v9_breakthrough_runner.ipynb)
@@ -24,6 +26,79 @@
   - `v6_targeted`: [`configs/v6_m1_soup_c5_c4e1_c2.json`](configs/v6_m1_soup_c5_c4e1_c2.json) · [`configs/v6_sft_a1_quota180_a16_acc4.json`](configs/v6_sft_a1_quota180_a16_acc4.json) · [`configs/v6_sft_a2_quota240_a16_acc4.json`](configs/v6_sft_a2_quota240_a16_acc4.json) · [`configs/v6_sft_b1_from_c5_delta80_lr5e6.json`](configs/v6_sft_b1_from_c5_delta80_lr5e6.json) · [`configs/dev2_holdout60_ids.json`](configs/dev2_holdout60_ids.json) · [`build_v6_targeted.py`](build_v6_targeted.py) · [`merge_eval.py`](merge_eval.py) · [`ab_compare.py`](ab_compare.py) · [`notebooks/colab_v6_targeted_runner.ipynb`](notebooks/colab_v6_targeted_runner.ipynb)
   - `v5_clean`: [`configs/v5_sft_c1_bal180_lr1e5.json`](configs/v5_sft_c1_bal180_lr1e5.json) · [`configs/v5_sft_c2_bal180_lr2e5.json`](configs/v5_sft_c2_bal180_lr2e5.json) · [`configs/v5_sft_c3_r8_norm135_err95.json`](configs/v5_sft_c3_r8_norm135_err95.json) · [`configs/v5_sft_c4_full280_lr1e5_e2.json`](configs/v5_sft_c4_full280_lr1e5_e2.json) · [`configs/v5_sft_c5_core150_a16_acc4.json`](configs/v5_sft_c5_core150_a16_acc4.json) · [`configs/dev_ids.json`](configs/dev_ids.json) · [`build_v5_clean.py`](build_v5_clean.py) · [`train_eval.py`](train_eval.py) · [`sweep_eval.py`](sweep_eval.py) · [`notebooks/colab_v5_sft_sweep_runner.ipynb`](notebooks/colab_v5_sft_sweep_runner.ipynb)
   - `v4_scaled` & 기준선: [`configs/sft-baseline/v1.json`](../../../../configs/sft-baseline/v1.json) (`P0 + greedy`) · [`sft_v2`](../../archive/sft_v2/report.md) · [`sft_v3`](../../archive/sft_v3/report.md)
+
+---
+
+## 0-000. `v12_p0_final`: `P0 + greedy + thinking=False` 팀 Lock 100% 고정 최종 스윕 및 4-way 블라인드 비교 (`2026-12-08`)
+
+PR #19(`kokoball_exp2`) 분석을 통해 기존 `v5~v8`의 `thinking=false` 정체 원인이 **약한 업데이트(`lr=1.5e-5~3.5e-5`, `α=16`, `1ep`) + 단문 비구조 타깃**에 있었음을 가설로 세우고, **`P0 + greedy + thinking=false` 팀 Lock을 100% 유지**한 상태에서 고밀도 오류집중 데이터(`core280`/`wide420`, 오류 `67.1%` · 표 `90~94%` · 1줄 수식+불릿+`%p`/단위 보강)와 강한 LoRA 업데이트(`r=16, α=32, dropout=0, batch=1, acc=8, lr=6e-5~1e-4, 2~2.5ep`)를 검증했다. RunPod `NVIDIA A100-SXM4-80GB` 단일 세션에서 4개 학습 arm + Top-2 distinct-arm QR-SVD Soup(`v12_m1_soup_top2`) → `Dev-1(120)` + `Dev-2(60)` 결정론적 프록시 퍼널 → 상위 2개 `sft-test-200(200)` 추론까지 완주하고, `Dev-1` 2-way 및 `sft-test-200` **4-way 동배치(`P0_nothink`, `kokoball_exp2`, `v12_a3`, `v12_a4`)** 공식 블라인드 `pure_llm` 6-anchor 채점과 `--scope sft` 페어 비교를 마쳤다.
+
+### 1) `Dev-1 (120)` + `Dev-2 (60)` 프록시 퍼널 및 `Dev-1` 블라인드 `pure_llm` 결과
+
+| 후보 모델 (`P0 + greedy + thinking=False`) | 학습 설정 (`데이터 / lr / ep / loss·KL`) | `Dev-1` Proxy (평균 / >=0.92) | `Dev-2` Proxy (평균) | 종합 퍼널 점수 | A100 지연 (P95) | 잘림 / 반복 / `<think>` | `Dev-1` 블라인드 `pure_llm` | `단순55 / 복잡65` | `<3k / 3-6k / 6k+` | `P0(71)` 유지율 (`+보강/-이탈`) | `T5` (`단위`) |
+| :--- | :--- | :---: | :---: | ---: | ---: | :---: | ---: | :---: | :---: | :---: | :---: |
+| `P0_nothink` *(참고)* | 무튜닝 `P0 + greedy` | `78.796` (`26`) | - | - | - | - | 71/120 (59.2%) | `42 / 29` | `34 / 17 / 20` | 기준 | `36` (`6`) |
+| `c5_nothink` *(구 Lock 1위)* | 150 (`75/75`), `α16, lr1.5e-5, 1ep` | `78.674` (`28`) | - | - | - | - | 73~76/120 (`60.8~63.3%`) | `43 / 30` | `33 / 16 / 24` | `91~93%` | `38` (`5`) |
+| `v11_sft2` *(Thinking 트랙)* | 210 Post-Think (`b512+greedy`) | `82.185` (`29`) | - | - | L4 `28.40s` | `0 / 0 / on` | 84/120 (70.0%) | `44 / 40` | - | - | `29` (`4`) |
+| **`v12_a4_wide420_lr1e4_kl002`** | `wide420`, `lr=1e-4, 2ep`, `tok_mean+KL 0.02` | **`92.091`** (`0.7674` / `43`) | **`45.952`** (`0.7659`) | **`0.76664`** *(1위)* | `5.19s` (`14.52s`) | `3 / 0 / 0` | **89/120 (74.2%)** *(부 8/미 22/보 1)* | **`49 / 40`** | `35 / 21 / 33` | `66/71 (93.0%)` (`+23/-5`) | **`23`** (`2`) |
+| **`v12_a3_wide420_lr8e5_e2`** | **`wide420`, `lr=8e-5, 2ep`, `sample_mean, KL=0`** | **`90.279`** (`0.7523` / `42`) | **`45.803`** (`0.7634`) | **`0.75785`** *(2위)* | **`4.50s`** (`10.75s`) | **`1 / 0 / 0`** | **89/120 (74.2%)** *(부 11/미 19/보 1)* | **`49 / 40`** | `39 / 21 / 29` | **`67/71 (94.4%)`** (`+22/-4`) | **`23`** (**`0`**) |
+| `v12_a2_core280_lr6e5_e25_ep20` | `core280`, `lr=6e-5, ep2.0`, `sample_mean` | `90.297` (`0.7525` / `43`) | `43.818` (`0.7303`) | `0.74138` *(3위)* | `4.68s` (`11.09s`) | `1 / 0 / 0` | *(퍼널 3위)* | - | - | - | - |
+| `v12_a2_core280_lr6e5_e25_ep25` | `core280`, `lr=6e-5, ep2.5`, `sample_mean` | `89.836` (`0.7486` / `42`) | - | - | `4.70s` (`11.11s`) | `1 / 0 / 0` | - | - | - | - | - |
+| `v12_m1_soup_top2` | `0.5*a4 + 0.5*a2_ep20` QR-SVD Soup (`r16/α32`) | `89.364` (`0.7447` / `40`) | - | - | `4.69s` (`12.76s`) | `1 / 0 / 0` | - | - | - | - | - |
+| `v12_a1_core280_lr1e4_e2` | `core280`, `lr=1e-4, 2ep`, `sample_mean` | `88.659` (`0.7388` / `40`) | - | - | `4.77s` (`11.59s`) | `0 / 1 / 0` | - | - | - | - | - |
+
+- **퍼널 핵심 관찰**:
+  1. `Dev-1`에서 6개 체크포인트 **전원이 `P0(78.8)`·`c5(78.7)`·`v11_sft2(82.2)` 프록시를 `+6.5~+13.3`점 상회**했고, 미개봉 `Dev-2(60)`에서 `wide420` 2종(`a4=0.7659`, `a3=0.7634`)이 `core280`(`a2_ep20=0.7303`)을 명확히 앞서며 상위 2개로 확정되었다.
+  2. `Dev-1` 공식 블라인드 `pure_llm` 채점에서 `v12_a3`와 `v12_a4`는 **`thinking=False` 단일 패스만으로 둘 다 `89/120 (74.2%)`**을 기록해 기존 `v11_sft2(84/120, Thinking)`를 `+5` 상회하고 **`단순 49/55 · 복잡 40/65`**, 특히 `v12_a3`는 **`P0(71)` 대비 `+18 (+22/-4)` · 유지율 `94.4%` · `단위·환산 오류 0건`**을 달성했다.
+
+### 2) 미개봉 `sft-test-200` (`200문항`) 4-way 동배치 블라인드 최종 성적표 (`pending=0`)
+
+`sft-test-200`은 학습·후보 선정에 일절 노출하지 않았으며, 공정 비교를 위해 `P0_nothink`, PR #19 `kokoball_exp2`, `v12_a3`, `v12_a4` **4개 모델을 동일 배치·동일 블라인드 6-anchor `pure_llm` 채점기**로 평가하고 공식 `scripts/evaluate.py score` 및 `compare --scope sft`를 산출했다. *(채점 배치 간 기준선 차이를 피하기 위해 아래 표는 4-way 동배치 점수를 주기준으로 표기한다.)*
+
+| 모델 (`sft-test-200`, `P0+greedy+thinking=False`) | A100 지연 (P95) / 잘림·반복 | 평균 답변 길이 (중앙값) | 전체 200 | 부 / 미 / 보 | 오류 130 교정 | 정상 70 유지 | `<=2k(67) / 2k-4k(60) / >4k(73)` | `P0` 대비 (`--scope sft`) | `kokoball_exp2` 대비 | `T5` 문항 (단위·누락·지문밖) | 수치 재현율 (`152`건, `%p`) |
+| :--- | :---: | :---: | ---: | :---: | ---: | ---: | :---: | :---: | :---: | :---: | :---: |
+| **`p0_nothink`** *(동배치 기준선)* | - | `188.7` (`122.5`) | **90/200 (45.0%)** | 44 / 66 / 0 | 23/130 (17.7%) | **67/70 (95.7%)** | `40 (59.7%) / 25 (41.7%) / 25 (34.2%)` | 기준 | `-30 (+6/-36)` | `78` (`15 / 30 / 9`) | `70.54%` (`3/11`) |
+| **`kokoball_exp2`** *(PR #19, 동배치)* | - | `240.7` (`151.5`) | **120/200 (60.0%)** | **19** / 61 / 0 | **55/130 (42.3%)** | **65/70 (92.9%)** | **`47 (70.1%) / 34 (56.7%) / 39 (53.4%)`** | **`+30 (+36/-6)`** | 기준 | **`63`** (`4 / 13 / 10`) | **`79.89%`** (`10/11`) |
+| **`v12_a3_wide420_lr8e5_e2`** *(Top-2 → 최종 1위)* | **`4.64s`** (`13.81s`) / `3·1` | `273.6` (`175.0`) | **111/200 (55.5%)** | 33 / **56** / 0 | **49/130 (37.7%)** | 62/70 (88.6%) | `44 (65.7%) / 32 (53.3%) / 35 (47.9%)` | **`+21 (+34/-13)`** | `-9 (+14/-23)` | `67` (**`2`** / `17` / `14`) | `79.32%` (`9/11`) |
+| **`v12_a4_wide420_lr1e4_kl002`** *(Top-1 → 최종 2위)* | `4.87s` (`13.02s`) / `1·1` | `287.5` (`211.5`) | **107/200 (53.5%)** | 36 / 57 / 0 | 47/130 (36.2%) | 60/70 (85.7%) | `46 (68.7%) / 33 (55.0%) / 28 (38.4%)` | **`+17 (+32/-15)`** | `-13 (+14/-27)` | `69` (**`2`** / `18` / `12`) | `77.72%` (`9/11`) |
+
+- **공식 페어 비교(`scripts/evaluate.py compare --scope sft`, 전 페어 `pending=0`)**:
+  - `v12_a3 vs p0_nothink`: **`+21`** (`both=77, cand_only=34, base_only=13, neither=76`)
+  - `v12_a4 vs p0_nothink`: **`+17`** (`both=75, cand_only=32, base_only=15, neither=78`)
+  - `kokoball_exp2 vs p0_nothink`: **`+30`** (`both=84, cand_only=36, base_only=6, neither=74`)
+  - `v12_a4 vs v12_a3`: **`-4`** (`both=97, cand_only=10, base_only=14, neither=79`) → 미개봉 테스트에서는 **`v12_a3`(`lr=8e-5, sample_mean, KL=0`)가 `v12_a4`(`lr=1e-4, token_mean, KL=0.02`)를 `+4` 상회**하며 `v12` 최종 1위로 역전.
+  - `v12_a3 vs kokoball_exp2`: **`-9`** (`both=97, cand_only=14, base_only=23, neither=66`)
+
+- **4가지 핵심 진단 및 팀 시사점**:
+  1. **비사고 `c5` 천장(`+1`) 완전 돌파 입증**: `c5`(`lr=1.5e-5, α=16, 1ep, 38스텝`)는 `sft-test-200`에서 `P0` 대비 `+1`(수치 재현율 `70.54% → 70.83%`)에 묶여 있었으나, `v12_a3`(`lr=8e-5, α=32, 2ep, 105스텝`, 표·수식·불릿 오류 67% 집중)는 **`P0` 대비 `+21` (`45.0% → 55.5%`), 오류 130개 교정 `17.7% → 37.7%`, 수치 재현율 `70.54% → 79.32%`, `%p` 정확도 `3/11 → 9/11`, `단위·환산 오류 15 → 2`, `요구 항목 누락 30 → 17`**로 실질적 비사고 도약을 달성했다.
+  2. **`v12_a3`가 `v12_a4`보다 테스트 일반화가 `+4` 높았던 이유**: `Dev-1/Dev-2` 프록시에서는 `v12_a4`(`lr=1e-4, token_mean+KL=0.02`)가 1위였으나, `sft-test-200`에서는 `v12_a4`의 장황화(`평균 287.5자 / 중앙 211.5자`)가 **`>4k` 장문(`28/73 = 38.4%` vs `v12_a3 35/73 = 47.9%`)**과 **`정상70` 유지(`60/70` vs `62/70`)**를 깎아먹었다.
+  3. **동배치에서 `kokoball_exp2 (120/200)`가 `v12_a3 (111/200)` 대비 `+9` 앞선 3가지 정량 원인**:
+     - **정상70 회귀 방어 (`-6` vs `-13`)**: `kokoball_exp2`는 `P0` 기정답 이탈이 `6`건(`정상70 65/70 = 92.9%`)에 불과한 반면, `v12_a3`는 `13`건(`62/70 = 88.6%`) 이탈했다.
+     - **`>4k` 장문 일반화 (`53.4%` vs `47.9%`)**: `kokoball_exp2`가 `>4k`에서 `39/73`으로 `v12_a3(35/73)` 대비 `+4` 우위였다.
+     - **학습 스텝·타깃 간결성 차이**: `kokoball_exp2`는 `P0+greedy` 직접 오답 마이닝 `267`건(`68`스텝, 테스트 평균 `240.7자`)으로 핵심 근거만 압축 정제한 반면, `v12` `wide420`은 `v6_err` 기반 장문 교사(`학습 평균 355.8자`)로 `105`스텝(`+55%`) 학습해 테스트 답변도 길어지며(`273.6자`) `부분 충족(33 vs 19)`과 `지문 밖 주장(14 vs 10)`이 상대적으로 늘었다.
+  4. **팀 차원의 결론**: 동일 `P0 + greedy + thinking=False` Lock 기준에서 **현재 팀 최고 모델은 `kokoball_exp2` (`120/200`, `+30`)**이며, **`v12_a3_wide420_lr8e5_e2` (`111/200`, `+21`, `미흡` 56건으로 최저, `단위·환산 오류` 2건으로 최저)**는 `u_10o0o` 트랙의 비사고 Lock 1위이자 `kokoball_exp2`가 틀린 14문항을 단독 정답(`cand_only=14`)으로 맞추는 상보적 어댑터다.
+
+### 3) `v12` 데이터 구성 · 무누수 검증 · `Dev-1` 원문 대조
+
+1. **데이터 구성과 가드레일·무누수 검증**: [`build_v12_p0_final.py`](build_v12_p0_final.py)가 `Dev-1(120)`, `Dev-2(60)`, `Test(1,299)`, `sft-test-200(200)`, `Calibration(57)` 그룹을 완전 격리(`leakage_checked=true`)한 학습 풀에서 `core280`(`오류 188 + 정상 92`, `<=2k 93 / 2k-4k 94 / >4k 93`, 표 `94.3%`, 수식 `82`, 불릿 `198`, `%p` `22`)과 `wide420`(`오류 282 + 정상 138`, `140/140/140`, 표 `90.5%`, 수식 `112`, 불릿 `263`, `%p` `37`)을 조립했다. 1줄 산술/단위/불릿 업그레이드 대상 `143`건 중 결정론적 수치·단위 보존 가드레일을 통과한 **`140`건만 채택**하고 `3`건(`Q13162` 등 수치 유실)은 자동 기각해 검증 원본을 안전 유지했다.
+2. **`Dev-1` 실제 변화 사례 (`P0_nothink` vs `v12_a3_wide420_lr8e5_e2` 원문 대조)**:
+   - **순수 개선 사례 (`+22건` 중 핵심 사례)**:
+     - `Q213` (`미흡 → 완전 충족`): `P0`는 기간 순서를 뒤집어 서술했으나, `v12_a3`는 불릿과 1줄 수식(`1,927,636 - 1,036,540 = 891,096백만원 증가, 약 86.0%`)으로 정확히 계산했다.
+     - `Q12857` (`미흡 → 완전 충족`): 기존 `v4~v8` 비사고 모델에서 전멸해 `v9` Thinking에서야 풀렸던 `DS부문 CTO 반도체연구소 부사장급 2명(현상진·황희돈)` 행 필터링을 `thinking=False` 단일 패스로 오포함 없이 정확히 추출했다.
+     - `Q14385` · `Q11737` (`미흡/부분 → 완전 충족`): TCFD 권장 조치 미기재(`Q14385`) 및 횡령·배임 `'아니오'` 기재의 부정행위 부재 확증 불가 한계(`Q11737`)를 지문 밖 추론 없이 정확히 고지했다.
+     - `Q7916` · `Q8813` (`부분 충족 → 완전 충족`): `P0`가 누락했던 화폐 단위(`원`, `백만원`)와 사업부문별 감가상각비 비중을 누락 없이 복원했다(`Dev-1` 전체 `단위·환산 오류 0건`).
+   - **이탈 사례 (`-4건`: `Q4292`, `Q7077`, `Q7449`, `Q12737`)**:
+     - `Q7077` (`완전 → 부분`): `SETK 495,321천 U$`는 맞췄으나 미발생(`-`) 계열사 `SETK-P`를 함께 열거.
+     - `Q7449` (`완전 → 미흡`): 지문에 없는 공시 제목을 지문 밖에서 단정.
+     - `Q12737` (`완전 → 부분`): 증가액(`5,773,142천원`)은 정확하나 비교 기준을 `'전기말 대비'` 대신 `'당기말 대비'`로 오기.
+
+```bash
+# v12 재현 (로컬 데이터 조립, RunPod/Colab 전체 파이프라인 실행)
+python3 experimentals/u_10o0o/sft/pipeline/build_v12_p0_final.py
+python3 experimentals/u_10o0o/sft/pipeline/run_v12_p0_final.py
+# RunPod 백그라운드 실행 + 완료 후 자동 종료
+bash experimentals/u_10o0o/sft/pipeline/runpod_v12_launcher.sh
+```
 
 ---
 

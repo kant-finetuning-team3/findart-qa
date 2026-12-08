@@ -2125,3 +2125,193 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(chosen["winners"], ["cand_weak"])
             self.assertEqual(chosen["selection_source"], "winner_lock_file")
             self.assertTrue(callable(b11.build_v11_datasets_and_bundle))
+
+    def test_v12_config_lock_and_upgrade_guardrails(self) -> None:
+        """v12 설정 팀 Lock(P0·greedy·thinking=False·r<=16·batch=1) 및 답변 보강 가드레일을 검증한다."""
+        import build_v12_p0_final as b12
+
+        suite_path = PIPELINE_DIR / "configs/v12_p0_final_suite.json"
+        suite = json.loads(suite_path.read_text(encoding="utf-8"))
+        lock = suite["baseline_lock"]
+        self.assertEqual(lock["prompt_id"], "P0")
+        self.assertFalse(lock["thinking"])
+        self.assertFalse(lock["do_sample"])
+        self.assertEqual(lock["max_new_tokens"], 1024)
+        self.assertEqual(lock["max_seq_length"], 8192)
+        self.assertEqual(lock["per_device_train_batch_size"], 1)
+        self.assertLessEqual(lock["max_lora_r"], 16)
+
+        for cand in suite["sft_candidates"]:
+            self.assertLessEqual(cand["lora"]["r"], 16)
+            self.assertEqual(cand["lora"]["lora_alpha"], 32)
+            self.assertEqual(cand["training"]["per_device_train_batch_size"], 1)
+            self.assertEqual(cand["max_seq_length"], 8192)
+
+        # 정상 보강 답변은 가드레일을 통과해야 한다.
+        ok, reason = b12.verify_upgraded_answer(
+            original_answer="2024년 점유율은 16.6%로 전년 16.3% 대비 0.3%p 높다.",
+            upgraded_answer="2024년 점유율은 16.6%로, 전년(16.3%) 대비 0.3%p 상승했습니다(16.6% - 16.3% = 0.3%p).",
+            context="2023년 16.3%, 2024년 16.6%",
+        )
+        self.assertTrue(ok, reason)
+
+        # <think> 태그 혼입이나 %p 단위 유실, 수치 대량 유실은 차단되어야 한다.
+        bad_think, _ = b12.verify_upgraded_answer(
+            original_answer="매출액은 1,200백만원이다.",
+            upgraded_answer="<think>계산</think>매출액은 1,200백만원입니다.",
+            context="매출액 1,200백만원",
+        )
+        self.assertFalse(bad_think)
+
+        bad_pctp, _ = b12.verify_upgraded_answer(
+            original_answer="전년 대비 0.3%p 상승했다.",
+            upgraded_answer="전년 대비 0.3% 상승했습니다.",
+            context="0.3%p",
+        )
+        self.assertFalse(bad_pctp)
+
+        bad_drop, _ = b12.verify_upgraded_answer(
+            original_answer="자산 1,200백만원, 부채 450백만원, 자본 750백만원이다.",
+            upgraded_answer="자산은 1,200백만원입니다.",
+            context="자산 1,200 부채 450 자본 750",
+        )
+        self.assertFalse(bad_drop)
+
+    def test_v12_funnel_ranking_and_distinct_soup_selector(self) -> None:
+        """v12 Dev-1/Dev-2 종합 순위·반복 루프 페널티·서로 다른 축 Top-2 Soup 선정을 검증한다."""
+        import run_v12_p0_final as r12
+
+        self.assertEqual(
+            r12.checkpoint_run_id("v12_a2", 2.0, [2.0, 2.5]),
+            "v12_a2_ep20",
+        )
+        self.assertEqual(
+            r12.checkpoint_run_id("v12_a1", 2.0, [2.0]),
+            "v12_a1",
+        )
+        self.assertEqual(r12.parent_arm_id("v12_a2_ep25"), "v12_a2")
+        self.assertTrue(
+            r12.detect_repetition_loop(
+                "동일한 긴 문장이 반복해서 출력되고 있습니다.\n" * 3
+            )
+        )
+        self.assertFalse(r12.detect_repetition_loop("매출액은 1,200백만원입니다."))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            key_d1 = [
+                {
+                    "question_id": 1,
+                    "facts": [
+                        {"kind": "fact", "number": {"value": "1200", "unit": "백만원"}}
+                    ],
+                },
+                {
+                    "question_id": 2,
+                    "facts": [
+                        {"kind": "fact", "number": {"value": "0.3", "unit": "%p"}}
+                    ],
+                },
+            ]
+            key_d2 = [
+                {
+                    "question_id": 3,
+                    "facts": [{"kind": "limit", "expect": "확인할 수 없음"}],
+                },
+            ]
+            d1_root = tdir / "dev1"
+            d2_root = tdir / "dev2"
+
+            # a2_ep20과 a2_ep25가 1·2위여도 Soup은 서로 다른 축(a2_ep20, a1)을 우선 선택해야 한다.
+            for rid, ans1, ans2 in [
+                ("v12_a2_ep20", "1,200백만원입니다.", "0.3%p 상승했습니다."),
+                ("v12_a2_ep25", "1,200백만원입니다.", "0.3%p 상승했습니다."),
+                ("v12_a1", "1,200백만원입니다.", "0.3% 상승했습니다."),
+                (
+                    "v12_bad",
+                    "반복되는 매우 긴 오류가 계속 발생하고 있습니다.\n" * 4,
+                    "<think>x</think>",
+                ),
+            ]:
+                pdir = d1_root / rid
+                pdir.mkdir(parents=True, exist_ok=True)
+                preds = [
+                    {
+                        "question_id": 1,
+                        "status": "ok",
+                        "answer": ans1,
+                        "finish_reason": "stop",
+                        "elapsed_sec": 10.0,
+                        "generated_tokens": 50,
+                    },
+                    {
+                        "question_id": 2,
+                        "status": "ok",
+                        "answer": ans2,
+                        "finish_reason": "stop",
+                        "elapsed_sec": 12.0,
+                        "generated_tokens": 60,
+                    },
+                ]
+                (pdir / "predictions.jsonl").write_text(
+                    "\n".join(json.dumps(x, ensure_ascii=False) for x in preds) + "\n",
+                    encoding="utf-8",
+                )
+
+            d1_rank = r12.rank_split_candidates_proxy(
+                runs_root=d1_root,
+                candidate_ids=["v12_bad", "v12_a1", "v12_a2_ep25", "v12_a2_ep20"],
+                key_items=key_d1,
+            )
+            self.assertEqual(d1_rank[-1]["run_id"], "v12_bad")
+            self.assertEqual(d1_rank[-1]["repeat_loop_count"], 1)
+            self.assertEqual(d1_rank[-1]["think_leak_count"], 1)
+
+            soup_parents = r12.select_distinct_top_k(d1_rank, 2)
+            self.assertEqual(len({r12.parent_arm_id(x) for x in soup_parents}), 2)
+            self.assertIn("v12_a1", soup_parents)
+
+            # Dev-2에서는 v12_a1이 더 잘 맞춰 종합 순위를 뒤집는지 검증한다.
+            for rid, ans3 in [
+                ("v12_a2_ep20", "확정 수치입니다."),
+                ("v12_a1", "문서에 기재되어 있지 않아 확인할 수 없습니다."),
+            ]:
+                pdir = d2_root / rid
+                pdir.mkdir(parents=True, exist_ok=True)
+                preds = [
+                    {
+                        "question_id": 3,
+                        "status": "ok",
+                        "answer": ans3,
+                        "finish_reason": "stop",
+                        "elapsed_sec": 9.0,
+                        "generated_tokens": 40,
+                    }
+                ]
+                (pdir / "predictions.jsonl").write_text(
+                    json.dumps(preds[0], ensure_ascii=False) + "\n",
+                    encoding="utf-8",
+                )
+
+            d2_rank = r12.rank_split_candidates_proxy(
+                runs_root=d2_root,
+                candidate_ids=["v12_a2_ep20", "v12_a1"],
+                key_items=key_d2,
+            )
+            comp = r12.compute_composite_dev_rankings(
+                dev1_rankings=d1_rank,
+                dev2_rankings=d2_rank,
+                dev1_weight=0.5,
+                dev2_weight=0.5,
+            )
+            self.assertEqual(comp[0]["run_id"], "v12_a1")
+            self.assertGreater(comp[0]["composite_score"], comp[1]["composite_score"])
+
+        # RunPod 무인 백그라운드 런처 스크립트 구문 및 자동 정지 안전장치를 검증한다.
+        launcher = PIPELINE_DIR / "runpod_v12_launcher.sh"
+        self.assertTrue(launcher.is_file())
+        sh_text = launcher.read_text(encoding="utf-8")
+        self.assertIn("runpodctl stop pod", sh_text)
+        self.assertIn("RUNPOD_POD_ID", sh_text)
+        self.assertIn("trap 'stop_or_remove_pod $?' EXIT", sh_text)
+        self.assertIn("HF_HOME=", sh_text)

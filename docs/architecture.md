@@ -8,10 +8,10 @@ FinDart 공시 질의응답에 적용할 코드·모듈·인터페이스 규약�
 
 | 경로 | 현재 구현 상태 | 역할과 승격 대상 |
 | --- | --- | --- |
-| `src/` | `evaluation/` 패키지, `corpus.py`, `baseline.py`, `evaluation_reports.py` 구현 | 팀 공통 모듈. 평가 패키지(`io`, `constants`, `catalog`, `packet`, `numeric`, `grading`, `calibration`, `reporting`)와 데이터 격리·기준선 설정 유틸을 계층별로 배치하며, **모델·LoRA 어댑터 호출부, RAG 그래프**를 기능별로 추가한다. |
-| `scripts/` | `prepare_findart.py`, `evaluate.py` 구현 | 팀 공용 데이터 준비와 배치 평가·보정(`hybrid`/`pure_llm`, `calibrate`) CLI 진입점 |
-| `configs/` | `evaluation/v1/`, `sft-baseline/v1.json` 구현 | 평가 기준(`judge.md`·`pure_judge.md`·`calibration-anchors.json`·`calibration-policy.json`), 문항 세트, SFT 기준선 고정 설정 |
-| `tests/` | `test_evaluation.py`, `test_evaluation_modules.py`, `test_pure_judge_calibration.py`, `test_common_test.py`, `test_shared_utils.py`, `test_repo_conventions.py` 구현 | 채택한 공통 동작·데이터 분할·평가·순수 LLM Judge 보정·저장소 규약 회귀 검사 |
+| `src/` | `evaluation/` 패키지, `corpus.py`, `baseline.py`, `rag.py`, `evaluation_reports.py` 구현 | 팀 공통 모듈. 평가 패키지(`io`, `constants`, `catalog`, `packet`, `numeric`, `grading`, `calibration`, `reporting`)와 데이터 격리·기준선·표·헤더 보존형 공용 BM25 RAG 조립기(`top1_p0`/`top3_multidoc`)를 배치하며, **모델·LoRA 어댑터 호출부, RAG 그래프**를 기능별로 추가한다. |
+| `scripts/` | `prepare_findart.py`, `prepare_rag_eval.py`, `evaluate.py` 구현 | 팀 공용 데이터 준비, 무누수 RAG Dev 추출·고정 RAG 입력 조립, 배치 평가·보정(`hybrid`/`pure_llm`, `calibrate`) CLI 진입점 |
+| `configs/` | `evaluation/v1/`, `sft-baseline/v1.json` 구현 | 평가 기준(`judge.md`·`pure_judge.md`·`calibration-anchors.json`·`calibration-policy.json`), 문항 세트(`rag-dev-120.json` 포함), SFT 기준선 고정 설정 |
+| `tests/` | `test_evaluation.py`, `test_evaluation_modules.py`, `test_pure_judge_calibration.py`, `test_rag_assembly.py`, `test_rag_eval_cli.py`, `test_common_test.py`, `test_shared_utils.py`, `test_repo_conventions.py` 구현 | 채택한 공통 동작·데이터 분할·평가·순수 LLM Judge 보정·공용 RAG 조립·CLI·저장소 규약 회귀 검사 |
 | `AGENTS.md` / `CLAUDE.md` | 루트 규칙 진입점 구현 | 에이전트 자동 인지용 디렉터리 경계·승격·누수 방지 요약 규약 |
 | `experimentals/` | 팀원별 개인 실험 코드 | `experimentals/<github-id>/<track>/` 아래 개인 실험 ([협업 규약](team-rules.md#개인-실험과-공통-반영) 준수) |
 
@@ -32,9 +32,9 @@ FinDart 공시 질의응답에 적용할 코드·모듈·인터페이스 규약�
 
 - 그래프 정의에서 전체 흐름을 읽을 수 있게 하고, 각 단계의 처리와 외부 서비스 연결은 책임을 가진 `src/` 모듈에 둔다.
 - API와 배치 평가는 `src/`의 검색·문맥 조립·답변 생성 로직을 공유한다. 개인 실험은 비교 대상 단계의 설정이나 동작만 바꾸고, 함께 사용하는 단계는 공통 구현을 호출한다.
-- 근거 지문을 조립할 때 공시의 출처, 표의 열 제목, 보고 기간과 단위를 보존한다.
+- 근거 지문을 조립할 때 공시의 출처(복수 공시유형 포함 `문서 제목: ...` 헤더), 표의 열 제목, 보고 기간, 단위와 하단 각주를 보존하며, 모델 입력에 포함한 문서 제목 헤더를 평가 `contexts[i]["text"]`에도 동일하게 기록한다.
 - 응답에 표시하는 인용은 실제 모델 입력의 출처와 대응해야 한다. 필요한 근거를 확보하지 못하면 근거 부족을 알려 주고, 모델 호출 오류는 서비스 오류로 기록한다.
-- 평가는 저장한 입력과 응답으로 수행하고, 채점 결과는 해당 실행에 연결한다. 구체적인 비교·판정 기준은 [데이터와 평가 규약](evaluation.md)에 둔다.
+- 평가는 저장한 입력과 응답으로 수행하고, 채점 결과는 해당 실행에 연결한다(`rag_breakdown` 3단 분리 지표와 `clean_subset` 보조 집계 포함). 구체적인 비교·판정 기준은 [데이터와 평가 규약](evaluation.md)에 둔다.
 
 ## SFT · RAG · 평가 연결 최소 규약
 

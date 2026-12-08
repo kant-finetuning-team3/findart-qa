@@ -14,7 +14,7 @@ python3 scripts/evaluate.py check-key
 | 위치 | 역할 |
 | --- | --- |
 | [`configs/evaluation/v1/answer-key.json`](../configs/evaluation/v1/answer-key.json) | `question_id`별 지정 지문, 필수 사실, 근거 행, 수치·단위 예외 |
-| [`sets/train-dev.json`](../configs/evaluation/v1/sets/train-dev.json) · [`test.json`](../configs/evaluation/v1/sets/test.json) · [`calibration.json`](../configs/evaluation/v1/sets/calibration.json) | 각각 `12,016`개, `1,299`개, `57`개 ID 배열 (`calibration`은 Train/Dev 내 포함) |
+| [`sets/train-dev.json`](../configs/evaluation/v1/sets/train-dev.json) · [`test.json`](../configs/evaluation/v1/sets/test.json) · [`calibration.json`](../configs/evaluation/v1/sets/calibration.json) · [`rag-dev-120.json`](../configs/evaluation/v1/sets/rag-dev-120.json) | 각각 `12,016`개, `1,299`개, `57`개, `120`개 ID 배열 (`calibration`·`rag-dev-120`은 Train/Dev 내 포함, `rag-dev-120`은 기존 SFT/Dev·Test·Calibration 공시 전이 그룹 완전 격리) |
 | `data/prepared/rag_documents.jsonl` | 지정 문서와 1부터 시작하는 근거 행 번호로 공시 원문 복원 |
 | [`judge.md`](../configs/evaluation/v1/judge.md) · [`pure_judge.md`](../configs/evaluation/v1/pure_judge.md) · [`policy.json`](../configs/evaluation/v1/policy.json) | `hybrid` / `pure_llm` Judge 프롬프트와 공식 등급·오류 태그 정책 |
 | [`calibration-anchors.json`](../configs/evaluation/v1/calibration-anchors.json) · [`calibration-policy.json`](../configs/evaluation/v1/calibration-policy.json) | `pure_llm` 기본 6-앵커 예시와 Calibration 게이트 임계치 |
@@ -42,12 +42,24 @@ python3 scripts/evaluate.py check-key --key "$KEY"
 - ID 중복, 빈 목록, 다른 분할 ID 혼합은 오류로 중단된다. 키 해시는 정렬된 문항 기준이므로 ID 순서는 무관하다.
 - 새 문항의 키 초안을 만들 때는 `make-key --split test --ids … --version … --out …`를 쓰며, `--endpoint`/`--model`/`--revision`을 주면 초안을 자동 작성한다. 서명 감사는 `check-key --key … --require-reviewed`를 사용한다.
 - 다른 위치의 준비 데이터를 쓰면 `select-key`, `make-key`, `check-key`, `prepare`에 `--prepared`를 전달한다.
+- **고정 RAG 평가 입력 생성 (`scripts/prepare_rag_eval.py`)**: 공용 `src/rag.py`의 `top1_p0`(단일문서 P0 호환, 5,200자) 및 `top3_multidoc`(상위 3후보, 10,800자) 프리셋으로 모델 입력과 헤더 포함 `contexts`를 고정 JSONL로 생성한다(기본 출력 `data/evaluation/rag_eval_sets/`).
+
+```bash
+# 공용 무누수 RAG Dev 120문항 세트 재추출(필요 시 --exclude-ids 추가)
+python3 scripts/prepare_rag_eval.py select-dev-ids \
+  --exclude-ids experimentals/chanyeongg3-design/sft/artifacts/run_manifest.json \
+  --out data/evaluation/custom-rag-dev-120.json
+
+# 고정 RAG 평가 입력(top1_p0 + top3_multidoc) 생성
+python3 scripts/prepare_rag_eval.py build-inputs \
+  --split dev --ids configs/evaluation/v1/sets/rag-dev-120.json --preset both
+```
 
 ## 3. 모델 답변 저장
 
 `$E/predictions.jsonl`에 문항당 한 줄의 JSON 객체를 저장한다.
 
-- **RAG (`--mode rag`)**: `contexts`에 **모델이 실제로 읽은 텍스트**만 입력 순서·잘린 위치 그대로 넣는다(검색 결과 없음은 `contexts: []`). `retrieved_document_ids`, `finish_reason`, `generated_tokens`, `max_new_tokens`, `trace_id`는 로그가 있으면 함께 남긴다. 선택적으로 `context_sha256`을 제공하면 지문 본문을 빈 줄 하나로 연결한 UTF-8 해시와 대조한다.
+- **RAG (`--mode rag`)**: `contexts`에 **모델이 실제로 읽은 텍스트**만 입력 순서·잘린 위치 그대로 넣는다(검색 결과 없음은 `contexts: []`). 모델 프롬프트에 `문서 제목: <회사명> <공시유형>` 헤더를 포함했다면 `contexts[i]["text"]`에도 동일한 문서 제목 헤더를 포함해야 Judge의 회사명·공시유형 근거 판정과 일치한다. `retrieved_document_ids`, `finish_reason`, `generated_tokens`, `max_new_tokens`, `trace_id`는 로그가 있으면 함께 남긴다. 선택적으로 `context_sha256`을 제공하면 지문 본문을 빈 줄 하나로 연결한 UTF-8 해시와 대조한다.
 
 ```jsonl
 {"question_id":1,"status":"ok","run":"base","answer":"컨테이너 매출은 10,147,727백만원으로 86.73%입니다.","contexts":[{"document_id":"a03a934df545e8b17d8e27d817dafe9682d4f77d2b8789722c4a57820b9a9b81","text":"| 컨테이너 | 용역 | 컨테이너 운송 | 컨테이너 수송 | 10,147,727 | 86.73 |"}],"retrieved_document_ids":["a03a934df545e8b17d8e27d817dafe9682d4f77d2b8789722c4a57820b9a9b81"],"finish_reason":"stop","generated_tokens":24,"max_new_tokens":1024}
@@ -71,7 +83,7 @@ python3 scripts/evaluate.py score --packet "$E/packet.json" \
   --reviews "$E/judge.json" --out "$E/score.json"
 ```
 
-- `score.json`의 `questions`에서 문항별 `grade`와 `diagnostics`를, 상단에서 `automatic_complete`·`review_needed`·`key_checked`를 확인한다.
+- `score.json`의 `questions`에서 문항별 `grade`와 `diagnostics`를, 상단에서 `automatic_complete`·`review_needed`·`key_checked`와 함께 `rag_breakdown`(회수율 · 근거충분 독해율 · 근거부족 무환각 기권율) 및 `clean_subset`(원천 헤더 절단 불능 문항 제외 집계)을 확인한다. `compare` 출력의 `base`/`candidate` 요약에도 동일한 두 지표가 포함된다.
 - 모든 명령은 새 파일에 저장한다. Judge 재시도 시 새 `--out` 파일명을 쓰면 같은 설정·입력의 유효한 판정은 캐시(`data/evaluation/cache`)에서 재사용한다.
 - **보정된 100% LLM Judge (`pure_llm`) 실행 및 게이트 검증**:
   - `judge`에 `--judge-mode pure_llm`을 주면 [`pure_judge.md`](../configs/evaluation/v1/pure_judge.md)와 기본 6-앵커([`calibration-anchors.json`](../configs/evaluation/v1/calibration-anchors.json))를 자동 결합하며(`--anchors`로 교체, `--no-anchors`로 제외 가능), `score`가 자동으로 `grade_pure_llm()` 경로를 탄다.

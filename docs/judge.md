@@ -39,7 +39,12 @@
 
 기존 규칙·수치 검산 결합 모드(`hybrid`) 외에, 팀 합의에 따라 보정된 **순수 LLM Judge(`pure_llm`)**를 공용 계층(`src/evaluation/`)에서 함께 지원한다.
 
-- **고정 프롬프트 및 앵커**: [`pure_judge.md`](../configs/evaluation/v1/pure_judge.md)와 등급별 균형 6-앵커([`calibration-anchors.json`](../configs/evaluation/v1/calibration-anchors.json))를 결합해 정규식 수치 덮어쓰기 없이 의미·동치 환산·근거 한계·단위 규칙을 일괄 판정한다.
+- **고정 프롬프트 및 앵커**: [`pure_judge.md`](../configs/evaluation/v1/pure_judge.md)와 등급별 균형 6-앵커([`calibration-anchors.json`](../configs/evaluation/v1/calibration-anchors.json), `완전 충족 2 · 부분 충족 2 · 미흡 2`, `calibration.json` 57문항 풀 내 `13714` 포함)를 결합해 정규식 수치 덮어쓰기 없이 의미·동치 환산·근거 한계·단위 규칙을 일괄 판정한다.
+- **메타데이터·타사 오검색 판정 규칙 (`pure_judge.md`)**:
+  - 입력의 `source_scope`(지정 출처 `company`, `doc_type`, `source_doc_id`)와 `context_sources`(실제 전달된 각 지문의 `source_references`)를 대조한다.
+  - `contexts` 헤더(`문서 제목: ...`) 또는 `context_sources`에 명시된 회사명·공시유형을 답변에 언급해도 지문 밖 주장으로 감점하지 않는다.
+  - `source_scope`와 `context_sources`가 다른 회사·기간을 가리키는 타사 오검색에서는 `coverage="absent"`로 판정하며, 타사 수치를 대상 회사 수치처럼 단정하면 `wrong` / `대상·계정 혼동`(`미흡`), 근거 부재를 정직하게 고지하면 `grounding="grounded"`로 판정한다.
+  - 메타데이터성 `kind="limit"` 항목을 실제 전달된 `contexts` 헤더나 지문으로 정확히 답한 경우 `pass`로 인정한다(단, H2 제목·청크 순번 등 실제 입력에 없는 정보 단정은 `wrong` / `unsupported_core`).
 - **모드 분리 비교**: `score`와 `compare`는 `judge.judge_mode`를 기록해 `hybrid` 결과와 `pure_llm` 결과의 혼합 비교를 차단한다.
 - **보정 게이트 기준** ([`calibration-policy.json`](../configs/evaluation/v1/calibration-policy.json)): Hold-out 보정 패널 대비 `Exact Accuracy >= 0.85`, `Cohen's κ >= 0.75`, `Weighted κ >= 0.80`, `Critical False Pass == 0`, `Review Rate <= 0.15`. (직전 검증 실측: 독립 12/02 기준 `95.8%`, `κ=0.920`, `Weighted κ=0.867`, `False Pass=0`.)
 
@@ -52,6 +57,8 @@
 | `automatic_complete` | 선택한 모든 문항에서 응답과 유효한 자동 판정을 받으면 참이다(내용상 보류 반환 포함). 생성 누락·실패나 Judge 호출·형식 오류는 거짓이다. |
 | `review_needed` | 사후 확인 대상(`count`, `question_ids`). 응답이 있는데 등급을 정하지 못한 문항, 비교에서 같은 입력의 근거 충분성 판정이 갈린 문항이 포함된다. 생성 실패는 `execution_failures`에 별도 집계한다. |
 | `final_ready` | Test RAG 비교에서 제출된 답의 보류와 근거 충분성 불일치가 해소되면 참이다(사람 검토 0건 허용). 생성 실패는 분모 포함 실패로 확정된다. |
+| `rag_breakdown` | RAG 3단 분리 지표. `retrieval`(검색·문맥 회수율), `reader_given_sufficient`(`coverage="sufficient"` 조건부 독해 정확도), `reader_given_in_contexts`(지정 지문 포함 조건부 독해 정확도), `abstention_given_insufficient`(`coverage="absent"\|"partial"` 조건부 무환각 기권율 `grounded` vs 타사·지문 밖 환각 `unsupported_core`)를 분리 집계한다. |
+| `clean_subset` | 공식 전체 분모 점수는 유지하면서, 원천 HF 헤더 절단으로 본문만으로 해결 불가능한 문항(`is_stripped_header_artifact()`)을 제외한 `excluded_count`, `excluded_question_ids`와 유효 문항 등급 집계를 함께 제공한다. |
 
 `compare` 출력은 `automatic`(자동 등급), `adjudicated`(사후 정정 반영 등급), `human_panel`(양쪽 모두 사람이 검토한 문항)을 구분하며, `pairs`에서 기준선/후보 단독 완전 충족·보류 ID를, `agreement`에서 사람·자동 판정 일치율과 혼동표를 확인한다.
 

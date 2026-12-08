@@ -1,0 +1,45 @@
+{
+  "run_id": "v6_sft_a2_quota240_a16_acc4",
+  "seed": 42,
+  "data": {
+    "max_per_group": 2,
+    "target_normal": 110,
+    "target_error": 130,
+    "max_other_error": 6,
+    "error_quotas": {
+      "대상·계정 혼동": 22,
+      "대상 행 누락": 20,
+      "근거 한계 처리 오류": 22,
+      "지문 밖 주장": 14,
+      "단위·환산 오류": 18,
+      "계산·방향 오류": 16,
+      "요구 항목 누락": 12,
+      "사건·기간 혼동": 6
+    },
+    "max_seq_length": 8192
+  },
+  "lora": {
+    "r": 16,
+    "lora_alpha": 16,
+    "lora_dropout": 0.05,
+    "target_modules": [
+      "q_proj",
+      "k_proj",
+      "v_proj",
+      "o_proj",
+      "gate_proj",
+      "up_proj",
+      "down_proj"
+    ]
+  },
+  "training": {
+    "per_device_train_batch_size": 1,
+    "gradient_accumulation_steps": 4,
+    "learning_rate": 1.5e-05,
+    "lr_scheduler_type": "cosine",
+    "warmup_ratio": 0.1,
+    "weight_decay": 0.01,
+    "num_train_epochs": 1,
+    "eval_every_epoch": false
+  }
+}

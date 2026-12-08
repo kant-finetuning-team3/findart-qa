@@ -1,0 +1,17 @@
+{
+  "incumbent_id": "v5_sft_c5_core150_a16_acc4",
+  "official_baseline_config": "configs/sft-baseline/v1.json",
+  "adapter_dir": "data/experiments/u_10o0o/u_10o0o_sft_v5_clean/runs/v5_sft_c5_core150_a16_acc4/adapter",
+  "predictions_path": "data/experiments/u_10o0o/u_10o0o_sft_v5_clean/runs/v5_sft_c5_core150_a16_acc4/predictions.jsonl",
+  "score_path": "data/experiments/u_10o0o/u_10o0o_sft_v5_clean/eval/c5.pure.score.json",
+  "p0_score_path": "data/experiments/u_10o0o/u_10o0o_sft_v5_clean/eval/p0.pure.score.json",
+  "p0_samebatch_score_path": "data/experiments/u_10o0o/u_10o0o_sft_v5_clean/eval/p0_c5_recheck.pure.score.json",
+  "dev1_summary": {
+    "total": 120,
+    "fully_met": 76,
+    "diag54": 28,
+    "gen66": 48,
+    "p0_frozen_fully_met": 71,
+    "p0_samebatch_fully_met": 74
+  }
+}

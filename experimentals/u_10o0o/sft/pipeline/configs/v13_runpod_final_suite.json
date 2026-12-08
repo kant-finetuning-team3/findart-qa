@@ -1,0 +1,334 @@
+{
+  "suite_id": "u_10o0o_sft_v13_final",
+  "description": "Strict P0 Lock(thinking=false, greedy, r<=16, batch=1) 기반 RunPod 멀티 GPU 병렬 최종 스윕: 회사명 서두·장문 부연을 제거한 하이브리드 Minimal-Edit 정제셋(compact280/compact360, 2k~4k 40% 강화, 오류 65%/정상 35%) + 8 Arm 병렬 학습 + 가드레일 상위 4개 압축 + 봉인 Test 200 원샷 실행",
+  "seed": 42,
+  "baseline_lock": {
+    "config_path": "configs/sft-baseline/v1.json",
+    "prompt_id": "P0",
+    "thinking": false,
+    "do_sample": false,
+    "temperature": 0.0,
+    "repetition_penalty": 1.0,
+    "max_new_tokens": 1024,
+    "max_seq_length": 8192,
+    "per_device_train_batch_size": 1,
+    "max_lora_r": 16
+  },
+  "dataset_spec": {
+    "error_ratio_target": 0.65,
+    "table_ratio_target": 0.88,
+    "refine_threshold_chars": 300,
+    "max_answer_chars": 850,
+    "max_normal_chars": 380,
+    "compact360": {
+      "total": 360,
+      "errors": 234,
+      "normals": 126,
+      "bucket_targets": {
+        "<=2k": 108,
+        "2k-4k": 144,
+        ">4k": 108
+      },
+      "bucket_error_targets": {
+        "<=2k": 70,
+        "2k-4k": 94,
+        ">4k": 70
+      },
+      "error_quotas": {
+        "요구 항목 누락": 46,
+        "계산·방향 오류": 40,
+        "대상·계정 혼동": 36,
+        "단위·환산 오류": 28,
+        "대상 행 누락": 28,
+        "근거 한계 처리 오류": 26,
+        "사건·기간 혼동": 16,
+        "지문 밖 주장": 12,
+        "기타": 2
+      }
+    },
+    "compact280": {
+      "total": 280,
+      "errors": 182,
+      "normals": 98,
+      "bucket_targets": {
+        "<=2k": 84,
+        "2k-4k": 112,
+        ">4k": 84
+      },
+      "bucket_error_targets": {
+        "<=2k": 55,
+        "2k-4k": 73,
+        ">4k": 54
+      },
+      "error_quotas": {
+        "요구 항목 누락": 36,
+        "계산·방향 오류": 32,
+        "대상·계정 혼동": 28,
+        "단위·환산 오류": 22,
+        "대상 행 누락": 22,
+        "근거 한계 처리 오류": 20,
+        "사건·기간 혼동": 12,
+        "지문 밖 주장": 8,
+        "기타": 2
+      }
+    }
+  },
+  "guardrail": {
+    "baseline_dev1_mean_tokens": 141.0,
+    "max_token_ratio_soft": 1.35,
+    "max_token_ratio_hard": 1.65,
+    "length_penalty_weight": 0.08,
+    "ungrounded_company_penalty": 0.04,
+    "top_k_for_dev2_and_test200": 4
+  },
+  "modes": {
+    "balanced": {
+      "description": "기본 권장(8 Arm / 12 체크포인트 + Top-2 Soup): Community 4×4090 기준 ~1.8시간 (~$2.6~$3.3)",
+      "arms": [
+        "v13_a1_c280_lr1e4_tok",
+        "v13_a2_c280_lr8e5_tok",
+        "v13_a3_c280_lr6e5_tok",
+        "v13_a4_c280_lr1e4_smp",
+        "v13_a5_c360_lr8e5_e15",
+        "v13_a6_c360_lr6e5_e20",
+        "v13_a7_c280_r8_lr1e4",
+        "v13_a8_c280_lr1e4_kl015"
+      ],
+      "eval_epochs_override": {
+        "v13_a4_c280_lr1e4_smp": [2.0],
+        "v13_a5_c360_lr8e5_e15": [1.5],
+        "v13_a6_c360_lr6e5_e20": [2.0],
+        "v13_a7_c280_r8_lr1e4": [2.0]
+      },
+      "top_k_final": 4
+    },
+    "full": {
+      "description": "풀 스펙(8 Arm / 16 체크포인트 + Top-2 Soup): Community 4×4090 기준 ~2.1시간 (~$3.0~$3.9)",
+      "arms": [
+        "v13_a1_c280_lr1e4_tok",
+        "v13_a2_c280_lr8e5_tok",
+        "v13_a3_c280_lr6e5_tok",
+        "v13_a4_c280_lr1e4_smp",
+        "v13_a5_c360_lr8e5_e15",
+        "v13_a6_c360_lr6e5_e20",
+        "v13_a7_c280_r8_lr1e4",
+        "v13_a8_c280_lr1e4_kl015"
+      ],
+      "eval_epochs_override": {},
+      "top_k_final": 4
+    },
+    "budget": {
+      "description": "절약 핵심(4 Arm / 8 체크포인트 + Top-2 Soup): Community 4×4090 기준 ~1.3시간 (~$1.9~$2.4)",
+      "arms": [
+        "v13_a1_c280_lr1e4_tok",
+        "v13_a2_c280_lr8e5_tok",
+        "v13_a5_c360_lr8e5_e15",
+        "v13_a8_c280_lr1e4_kl015"
+      ],
+      "eval_epochs_override": {},
+      "top_k_final": 3
+    }
+  },
+  "sft_candidates": [
+    {
+      "run_id": "v13_a1_c280_lr1e4_tok",
+      "description": "축 1 (kokoball_exp2 직격 대조): compact280 · r16/α32 · lr=1e-4 · 2.0ep (70스텝) · 표준 token_mean",
+      "dataset_name": "compact280",
+      "max_seq_length": 8192,
+      "lora": {
+        "r": 16,
+        "lora_alpha": 32,
+        "lora_dropout": 0.0,
+        "target_modules": ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+      },
+      "training": {
+        "per_device_train_batch_size": 1,
+        "gradient_accumulation_steps": 8,
+        "num_train_epochs": 2.0,
+        "eval_epochs": [1.5, 2.0],
+        "learning_rate": 0.0001,
+        "weight_decay": 0.01,
+        "warmup_ratio": 0.05,
+        "lr_scheduler_type": "cosine",
+        "loss_reduction": "token_mean",
+        "kl_beta": 0.0,
+        "kl_direction": "forward"
+      }
+    },
+    {
+      "run_id": "v13_a2_c280_lr8e5_tok",
+      "description": "축 2 (메인 밸런스): compact280 · r16/α32 · lr=8e-5 · 2.0ep (70스텝) · 표준 token_mean",
+      "dataset_name": "compact280",
+      "max_seq_length": 8192,
+      "lora": {
+        "r": 16,
+        "lora_alpha": 32,
+        "lora_dropout": 0.0,
+        "target_modules": ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+      },
+      "training": {
+        "per_device_train_batch_size": 1,
+        "gradient_accumulation_steps": 8,
+        "num_train_epochs": 2.0,
+        "eval_epochs": [1.5, 2.0],
+        "learning_rate": 8e-05,
+        "weight_decay": 0.01,
+        "warmup_ratio": 0.05,
+        "lr_scheduler_type": "cosine",
+        "loss_reduction": "token_mean",
+        "kl_beta": 0.0,
+        "kl_direction": "forward"
+      }
+    },
+    {
+      "run_id": "v13_a3_c280_lr6e5_tok",
+      "description": "축 3 (보수적 저회귀): compact280 · r16/α32 · lr=6e-5 · 2.0ep (70스텝) · 표준 token_mean",
+      "dataset_name": "compact280",
+      "max_seq_length": 8192,
+      "lora": {
+        "r": 16,
+        "lora_alpha": 32,
+        "lora_dropout": 0.0,
+        "target_modules": ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+      },
+      "training": {
+        "per_device_train_batch_size": 1,
+        "gradient_accumulation_steps": 8,
+        "num_train_epochs": 2.0,
+        "eval_epochs": [1.5, 2.0],
+        "learning_rate": 6e-05,
+        "weight_decay": 0.01,
+        "warmup_ratio": 0.05,
+        "lr_scheduler_type": "cosine",
+        "loss_reduction": "token_mean",
+        "kl_beta": 0.0,
+        "kl_direction": "forward"
+      }
+    },
+    {
+      "run_id": "v13_a4_c280_lr1e4_smp",
+      "description": "축 4 (손실 축소 A/B): compact280 · r16/α32 · lr=1e-4 · 2.0ep (70스텝) · sample_mean",
+      "dataset_name": "compact280",
+      "max_seq_length": 8192,
+      "lora": {
+        "r": 16,
+        "lora_alpha": 32,
+        "lora_dropout": 0.0,
+        "target_modules": ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+      },
+      "training": {
+        "per_device_train_batch_size": 1,
+        "gradient_accumulation_steps": 8,
+        "num_train_epochs": 2.0,
+        "eval_epochs": [1.5, 2.0],
+        "learning_rate": 0.0001,
+        "weight_decay": 0.01,
+        "warmup_ratio": 0.05,
+        "lr_scheduler_type": "cosine",
+        "loss_reduction": "sample_mean",
+        "kl_beta": 0.0,
+        "kl_direction": "forward"
+      }
+    },
+    {
+      "run_id": "v13_a5_c360_lr8e5_e15",
+      "description": "축 5 (스텝 고정·데이터 확장): compact360 · r16/α32 · lr=8e-5 · 1.5ep (68스텝) · 표준 token_mean",
+      "dataset_name": "compact360",
+      "max_seq_length": 8192,
+      "lora": {
+        "r": 16,
+        "lora_alpha": 32,
+        "lora_dropout": 0.0,
+        "target_modules": ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+      },
+      "training": {
+        "per_device_train_batch_size": 1,
+        "gradient_accumulation_steps": 8,
+        "num_train_epochs": 1.5,
+        "eval_epochs": [1.0, 1.5],
+        "learning_rate": 8e-05,
+        "weight_decay": 0.01,
+        "warmup_ratio": 0.05,
+        "lr_scheduler_type": "cosine",
+        "loss_reduction": "token_mean",
+        "kl_beta": 0.0,
+        "kl_direction": "forward"
+      }
+    },
+    {
+      "run_id": "v13_a6_c360_lr6e5_e20",
+      "description": "축 6 (넓은 커버리지+저학습률): compact360 · r16/α32 · lr=6e-5 · 2.0ep (90스텝) · 표준 token_mean",
+      "dataset_name": "compact360",
+      "max_seq_length": 8192,
+      "lora": {
+        "r": 16,
+        "lora_alpha": 32,
+        "lora_dropout": 0.0,
+        "target_modules": ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+      },
+      "training": {
+        "per_device_train_batch_size": 1,
+        "gradient_accumulation_steps": 8,
+        "num_train_epochs": 2.0,
+        "eval_epochs": [1.5, 2.0],
+        "learning_rate": 6e-05,
+        "weight_decay": 0.01,
+        "warmup_ratio": 0.05,
+        "lr_scheduler_type": "cosine",
+        "loss_reduction": "token_mean",
+        "kl_beta": 0.0,
+        "kl_direction": "forward"
+      }
+    },
+    {
+      "run_id": "v13_a7_c280_r8_lr1e4",
+      "description": "축 7 (저랭크 회귀 방어): compact280 · r8/α16 · lr=1e-4 · 2.0ep (70스텝) · 표준 token_mean",
+      "dataset_name": "compact280",
+      "max_seq_length": 8192,
+      "lora": {
+        "r": 8,
+        "lora_alpha": 16,
+        "lora_dropout": 0.0,
+        "target_modules": ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+      },
+      "training": {
+        "per_device_train_batch_size": 1,
+        "gradient_accumulation_steps": 8,
+        "num_train_epochs": 2.0,
+        "eval_epochs": [1.5, 2.0],
+        "learning_rate": 0.0001,
+        "weight_decay": 0.01,
+        "warmup_ratio": 0.05,
+        "lr_scheduler_type": "cosine",
+        "loss_reduction": "token_mean",
+        "kl_beta": 0.0,
+        "kl_direction": "forward"
+      }
+    },
+    {
+      "run_id": "v13_a8_c280_lr1e4_kl015",
+      "description": "축 8 (KL 분포 앵커): compact280 · r16/α32 · lr=1e-4 · 2.0ep (70스텝) · token_mean + KL β=0.015",
+      "dataset_name": "compact280",
+      "max_seq_length": 8192,
+      "lora": {
+        "r": 16,
+        "lora_alpha": 32,
+        "lora_dropout": 0.0,
+        "target_modules": ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+      },
+      "training": {
+        "per_device_train_batch_size": 1,
+        "gradient_accumulation_steps": 8,
+        "num_train_epochs": 2.0,
+        "eval_epochs": [1.5, 2.0],
+        "learning_rate": 0.0001,
+        "weight_decay": 0.01,
+        "warmup_ratio": 0.05,
+        "lr_scheduler_type": "cosine",
+        "loss_reduction": "token_mean",
+        "kl_beta": 0.015,
+        "kl_direction": "forward"
+      }
+    }
+  ]
+}

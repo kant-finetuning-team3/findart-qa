@@ -1,0 +1,47 @@
+{
+  "run_id": "v10_a3_nothink_evfirst_cf260",
+  "description": "2+3순위 (팀 Lock 준수): thinking=false 근거-선행 어순 정렬 + 동일 표 대칭 반례(80) 순수 SFT",
+  "seed": 42,
+  "data": {
+    "max_seq_length": 8192,
+    "include_cf": true,
+    "use_evfirst": true,
+    "max_fast": 85,
+    "max_think_core": 95,
+    "max_cf_pairs": 80
+  },
+  "lora": {
+    "r": 16,
+    "lora_alpha": 16,
+    "lora_dropout": 0.05,
+    "target_modules": [
+      "q_proj",
+      "k_proj",
+      "v_proj",
+      "o_proj",
+      "gate_proj",
+      "up_proj",
+      "down_proj"
+    ]
+  },
+  "training": {
+    "train_thinking": false,
+    "per_device_train_batch_size": 1,
+    "gradient_accumulation_steps": 4,
+    "num_train_epochs": 1,
+    "learning_rate": 1.5e-5,
+    "weight_decay": 0.01,
+    "warmup_ratio": 0.1,
+    "lr_scheduler_type": "cosine",
+    "loss_reduction": "token_mean",
+    "kl_beta": 0.05,
+    "kl_direction": "forward"
+  },
+  "eval": {
+    "thinking": false,
+    "max_new_tokens": 1024,
+    "do_sample": false,
+    "temperature": 0.0,
+    "max_seq_length": 8192
+  }
+}

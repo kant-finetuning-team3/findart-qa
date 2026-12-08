@@ -5,7 +5,9 @@ from pathlib import Path
 WS = Path(os.environ.get("KANT_WS") or Path(__file__).resolve().parents[5])
 import json, sys
 from pathlib import Path
-d = Path(sys.argv[1]); packets = {"b3400": sys.argv[2], "b6000": sys.argv[3]}
+# 사용: deblind.py <블라인드 폴더> <조건A>=<packet.json> <조건B>=<packet.json> [Judge 표기]
+d = Path(sys.argv[1]); packets = dict(a.split("=", 1) for a in sys.argv[2:4])
+judge_model = sys.argv[4] if len(sys.argv) > 4 else "claude-opus-5-5-self-judge"
 GR = {"완전 충족", "부분 충족", "미흡", None}
 COV = {"sufficient", "partial", "absent", "review"}; GND = {"grounded", "unsupported_minor", "unsupported_core", "review"}
 FV = {"pass", "missing", "wrong", "unit_missing", "review"}
@@ -31,8 +33,8 @@ for arm, pk in packets.items():
     p = json.load(open(pk, encoding="utf-8"))
     rows = [{"question_id": e["question_id"], "request_id": e["request_id"], "result": res[iid]}
             for iid, ents in mp.items() for e in ents if e["arm"] == arm]
-    assert len(rows) == 100
-    rev = {"protocol": p["protocol"], "judge": {"model": "claude-opus-5-5-self-judge", "revision": "v1", "temperature": 0, "judge_mode": "pure_llm"},
+    assert len(rows) == len(p["cases"]), (arm, "문항 수 불일치")
+    rev = {"protocol": p["protocol"], "judge": {"model": judge_model, "revision": "v1", "temperature": 0, "judge_mode": "pure_llm"},
            "rows": sorted(rows, key=lambda r: r["question_id"])}
     json.dump(rev, open(d / f"{arm}_pure_reviews.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 print("reviews ok:", len(res), "items")

@@ -17,7 +17,7 @@ for p in map(json.loads, open(pred_p, encoding="utf-8")):
         if p.get(k) is not None:
             row[k] = p[k]
     rows.append(row)
-assert len(rows) == len(fr) == 100, "문항 수 불일치"
+assert sorted(r["question_id"] for r in rows) == sorted(fr), "동결 파일과 추론 결과의 문항 불일치"
 with open(out_p, "w", encoding="utf-8") as fh:
     for r in rows:
         fh.write(json.dumps(r, ensure_ascii=False) + "\n")

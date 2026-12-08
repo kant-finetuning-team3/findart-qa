@@ -14,10 +14,12 @@
 | **`v11_final_overnight`** (`12-07`) | **Thinking 트랙**: `<think>` 구간 **`-100` 마스킹 Post-Think SFT** + `P0+b512g` 2×2 통제 | **단일 `sft2` `84/120 (70.0%)`** *(P0_b512g=81)* | **라우터 없는 단일 Thinking 모델 70% 돌파 + `sft-test-200` `113/200 (56.5%, +40 vs P0_nothink, +8 vs P0_b512g)`** |
 | **`v12_p0_final`** (`12-08`) | **팀 Lock(`P0 + greedy + thinking=False`) 100% 고정 최종 스윕**: 고밀도 표·수식·불릿 오류집중(`core280`/`wide420`, 오류 67%) + 강한 업데이트(`r16/α32, lr=6e-5~1e-4, 2~2.5ep`) + `Dev-1/Dev-2` 퍼널 | **`v12_a3` & `v12_a4` 모두 `89/120 (74.2%)`** *(thinking=False!)* | **비사고 `c5` 천장 완전 돌파**: `sft-test-200` 동배치 4-way에서 **`v12_a3` `111/200 (55.5%, +21 vs P0_nothink 90)`** · A100 평균 `4.64s` · `<think>=0` 달성 *(동배치 `kokoball_exp2 120/200` 대비 `-9`, 원인 정밀 규명)* |
 | **`v13_final`** (`12-08`) | **RunPod 4× A40 8-Arm 병렬 스윕 + 하이브리드 Minimal-Edit 정제(`compact280`/`compact360`, 회사명 서두 `0`건, `2k-4k` 40%, 오류 239자 압축) + 가드레일·`pure_llm` 선별** | **`v13_a4` `79/120` · `Dev-2 30/60` (`109/180`, 60.6%)** *(엄격 6-anchor)* | **6-way 동일 블라인드 `sft-test-200`에서 `v13_a4`/`v13_a1` `95/200 (+22 vs P0 73, p=0.0007)`**: `지문 밖 주장 21→10건`·`미흡 56건`·`대상 혼동 29건` 전 모델 최저 달성. 다만 강한 압축의 대가로 `요구 항목 누락 34→43건` 증가하며 `kokoball_exp2(102/200)` 대비 `-7 (p=0.337)` 트레이드오프 규명 |
+| **`meta-adjudication`** (`12-08`) | **FinDartBench HF 커밋 포렌식 + 6-way/4-way `sft-test-200` 모델 비공개(Blind) `human-sheet` 사후 정정 및 `Clean-196` 민감도 검증** | *(사후 정정, 재학습 없음)* | `P0` 첫 줄(`문서 제목: {company} {doc_type}`) 인용만으로 억울 강등된 `v12_a3` 3건(`Q6013`, `Q9059`, `Q13450`) 복원 → **6-way `v12_a3` `94→97/200` (`Clean-196: 97/196 = 49.49%`)으로 `v13_a4`(`95/200`, `Clean-196: 94/196`) 역전**, `kokoball_exp2`(`102/200`)와 격차 `-5 (p=0.4731)`. 타 8개 실행 억울 감점 `0건` 교차 검증 |
 
 - **팀 Lock 기준 (`P0 + greedy + thinking=false`) `u_10o0o` 최종 비교 결론**:
-  - 동일 6-way 블라인드 `sft-test-200` 기준 `v13_a4_c280_lr1e4_smp`([`configs/v13_runpod_final_suite.json`](configs/v13_runpod_final_suite.json))는 `P0(73)` 대비 **`+22건(95/200, p=0.0007)`** 및 **전 모델 최저 `미흡(56건)`·최저 `지문 밖 주장(10건)`·최저 평균 토큰(`174.0`)**을 달성했고, `v12_a3(94/200)`와 동급 이상(`+1`)이면서 치명적 환각을 절반 이하(`21→10`)로 낮췄다.
-  - 동일 배치에서 PR #19 `kokoball_exp2`가 `102/200 (+29 vs P0)`으로 팀 내 `thinking=false` 1위이며, `v13_a4 ∪ kokoball_exp2 = 118/200`으로 상호보완 구조(간결·저환각 vs 누락 방지)가 뚜렷하다.
+  - **자동 채점(`Auto-200`) 기준**: 동일 6-way 블라인드 `sft-test-200`에서 `v13_a4_c280_lr1e4_smp`([`configs/v13_runpod_final_suite.json`](configs/v13_runpod_final_suite.json))는 `P0(73)` 대비 **`+22건(95/200, p=0.0007)`** 및 **전 모델 최저 `미흡(56건)`·최저 `지문 밖 주장(10건)`·최저 평균 토큰(`174.0`)**을 달성했다.
+  - **메타데이터 사후 정정(`Adj-200` / `Clean-196`) 기준**: `P0` 프롬프트 헤더(`문서 제목: {company} {doc_type}`)와 Judge 입력(`contexts`) 간 계약 불일치를 공식 `human-sheet`로 블라인드 정정한 결과, **`u_10o0o` 개인 트랙 내 실질 독해 1위는 `v12_a3`(`97/200, +24 vs P0, p=0.0003`; `Clean-196: 97/196 = 49.49%`)**로 `v13_a4`(`95/200`; `Clean-196: 94/196 = 47.96%`)를 `+2 ~ +3건` 앞섰다. (`v13`의 서두 정제는 자동 Judge 감점 회피에 성공했으나 데이터 축소 과정에서 소폭의 독해 손실이 동반됨.)
+  - 동일 배치에서 PR #19 `kokoball_exp2`가 `102/200 (+29 vs P0, Clean-196: 52.04%)`으로 팀 내 `thinking=false` 1위를 유지하며(`v12_a3` 대비 `-5, p=0.4731`), `v13_a4 ∪ kokoball_exp2 = 118/200`으로 상호보완 구조(간결·저환각 vs 누락 방지)가 뚜렷하다.
 - **Thinking 트랙 주력 후보 (`thinking=true, budget=512/1024, greedy`)**: **`v11_sft2_plus210_postthink`** — `Dev-1` **`84/120 (70.0%)`**, **`sft-test-200` `111~113/200 (55.5~56.5%)`** *(1:1 동배치 `--scope sft` 기준 `P0_b512g 105` 대비 **`+8`**, `P0_nothink 73` 대비 **`+40`**, 오류 130개 교정 **`4.6% → 38.5%`**)*.
 - **참고 (v4~v13 코드 링크)**:
   - `v13_final`: [`configs/v13_runpod_final_suite.json`](configs/v13_runpod_final_suite.json) · [`build_v13_final.py`](build_v13_final.py) · [`run_v13_runpod.py`](run_v13_runpod.py) · [`runpod_v13_launcher.sh`](runpod_v13_launcher.sh) · [`tests/test_v13_final.py`](tests/test_v13_final.py)
@@ -30,6 +32,66 @@
   - `v6_targeted`: [`configs/v6_m1_soup_c5_c4e1_c2.json`](configs/v6_m1_soup_c5_c4e1_c2.json) · [`configs/v6_sft_a1_quota180_a16_acc4.json`](configs/v6_sft_a1_quota180_a16_acc4.json) · [`configs/v6_sft_a2_quota240_a16_acc4.json`](configs/v6_sft_a2_quota240_a16_acc4.json) · [`configs/v6_sft_b1_from_c5_delta80_lr5e6.json`](configs/v6_sft_b1_from_c5_delta80_lr5e6.json) · [`configs/dev2_holdout60_ids.json`](configs/dev2_holdout60_ids.json) · [`build_v6_targeted.py`](build_v6_targeted.py) · [`merge_eval.py`](merge_eval.py) · [`ab_compare.py`](ab_compare.py) · [`notebooks/colab_v6_targeted_runner.ipynb`](notebooks/colab_v6_targeted_runner.ipynb)
   - `v5_clean`: [`configs/v5_sft_c1_bal180_lr1e5.json`](configs/v5_sft_c1_bal180_lr1e5.json) · [`configs/v5_sft_c2_bal180_lr2e5.json`](configs/v5_sft_c2_bal180_lr2e5.json) · [`configs/v5_sft_c3_r8_norm135_err95.json`](configs/v5_sft_c3_r8_norm135_err95.json) · [`configs/v5_sft_c4_full280_lr1e5_e2.json`](configs/v5_sft_c4_full280_lr1e5_e2.json) · [`configs/v5_sft_c5_core150_a16_acc4.json`](configs/v5_sft_c5_core150_a16_acc4.json) · [`configs/dev_ids.json`](configs/dev_ids.json) · [`build_v5_clean.py`](build_v5_clean.py) · [`train_eval.py`](train_eval.py) · [`sweep_eval.py`](sweep_eval.py) · [`notebooks/colab_v5_sft_sweep_runner.ipynb`](notebooks/colab_v5_sft_sweep_runner.ipynb)
   - `v4_scaled` & 기준선: [`configs/sft-baseline/v1.json`](../../../../configs/sft-baseline/v1.json) (`P0 + greedy`) · [`sft_v2`](../../archive/sft_v2/report.md) · [`sft_v3`](../../archive/sft_v3/report.md)
+
+---
+
+## 0-00000. FinDartBench 원본 메타데이터 포렌식 및 `sft-test-200` 블라인드 사후 정정(`human-sheet`) 결과 (`2026-12-08`)
+
+### 1) 원인 규명: HF 커밋 포렌식 및 3자 메타데이터 계약 불일치
+- **원본 `FinDartBench` 헤더 절단 포렌식**: Hugging Face `davidkim205/FinDartBench` 최초 업로드 커밋(`d3886382`, `2026-03-19 04:05:36Z`, `157,622,789` bytes)에는 모든 `context` 상단에 `[입력 문서]\n회사 / 문서유형 / H2 제목 / 청크: k/N\n문서 내용:` 5줄 헤더가 포함된 채로 질문·답변이 생성되었다. 그러나 **43분 뒤 커밋(`ec9bbc2d`, `155,199,202` bytes)**에서 질문·답변 재생성 없이 해당 헤더만 제거되면서 `company`·`doc_type`은 별도 JSON 필드로 분리되었고 **`H2 제목`과 `청크: k/N`은 영구 유실**되었다.
+- **정량 현황 (`14,444`건 전수)**: 질문에 회사명이 없는 비율이 **`72.70%` (`10,501/14,444`)**, 질문과 본문(`context`) 모두에 회사명이 없는 비율이 **`40.67%` (`5,875/14,444`)**인데도 원본 `reference_answers`의 **`21.34%` (`3,083/14,444`; `sft-test-200` `24.00%`)**가 삭제된 헤더 기반 회사명을 명시한다.
+- **레포 내 3자 계약 불일치**:
+  1. **응답 모델(`P0`)**: [`configs/sft-baseline/v1.json`](../../../../configs/sft-baseline/v1.json)이 `문서 제목: {company} {doc_type}\n\n본문:\n{context}`를 입력 첫 줄에 제공.
+  2. **채점표([`answer-key.json`](../../../../configs/evaluation/v1/answer-key.json))**: 순수 본문(`doc["text"]`)만 보고 작성되어 `sft-test-200` 내 비근거 회사명 요구는 **`0/200`건**이나, 원천 유실된 `H2 제목`·`청크` 질문 **4건(`Q5835`, `Q5838`, `Q5842`, `Q11904`)**에 `kind: "limit"` 한계 고지를 요구.
+  3. **Judge 패킷([`src/evaluation/packet.py`](../../../../src/evaluation/packet.py)) & [`pure_judge.md`](../../../../configs/evaluation/v1/pure_judge.md)**: `contexts`에서 `문서 제목:`을 제거하고 `contexts`만 근거로 인정하므로, 모델이 자기 프롬프트 첫 줄의 회사명·공시명을 답변에 언급하면 **`지문 밖 주장`(`unsupported_minor`)으로 감점**되는 허점이 존재했다.
+
+### 2) 모델 비공개(Blind) 사후 정정 절차 (`scripts/evaluate.py` 공식 파이프라인)
+- **대상**: 로컬 저장 `sft-test-200` 통제 블라인드 배치 2개(총 10개 실행, `2,000`건) 각각 독립 정정 — **6자 블라인드**(`P0`, `kokoball_exp2`, `v12_a3`, `v13_a1/a4/a8`) 및 **4자 블라인드**(`P0`, `kokoball_exp2`, `Riddlerio minedit_think`, `v12_a3`).
+- **익명 블라인드 감사**: 전 모델에서 비근거·메타 충돌 후보 **173건**을 추출·무작위 셔플(`Random(20261208)`)해 모델명·배치명을 완전 제거한 뒤 3개 샤드로 병렬 감사하고, 공식 [`scripts/evaluate.py`](../../../../scripts/evaluate.py) `human-sheet` → `score --human` → `compare --scope sft`([`docs/judge.md`](../../../../docs/judge.md))로 보정 점수(`Adj-200`)를 산출했다.
+- **정정 기준 및 교차 검증**:
+  - 필수 사실(`key.facts`)·수치·단위·한계가 모두 정확하고 유일한 감점 사유가 `P0` 첫 줄(`문서 제목: {company} {doc_type}`) 참조인 경우만 `완전 충족`(`grounded`)으로 승격; 별도 오류가 공존하면 등급을 유지하고 `grounding`만 `grounded`로 정정.
+  - 원천 `H2`·`청크` 유실 4문항(`Q5835`, `Q5838`, `Q5842`, `Q11904`)은 등급을 임의 변경하지 않고 유효 196문항 기준 **`Clean-196`** 민감도 지표로 별도 병기.
+  - 독립 읽기 전용 검증(`evaluator`)에서 정정 6건 오판 **0건**, 타 8개 실행 포함 전체 `611건` 비근거 행 전수 점검 결과 타 모델 누락(편향) **0건**, 10개 `score.json`·12개 `compare.json` 재현성 **100% 일치** 확인.
+
+### 3) 최종 보정 성적표 (`Auto-200` vs `Adj-200` vs `Clean-196`)
+
+#### 6자 블라인드 배치 (`thinking=false` Lock 통제 비교)
+| 순위 (보정후) | 모델 | `Auto-200` | **`Adj-200` (변화)** | `Err130` (`Auto→Adj`) | `Pass70` (`Auto→Adj`) | **`Clean-196` (유효율)** | vs `P0` `Adj-200` (`+승/-패, p`) |
+| :---: | :--- | ---: | ---: | ---: | ---: | ---: | :---: |
+| **1** | `kokoball_exp2` | `102/200 (51.0%)` | **`102/200 (51.0%, +0)`** | `38 → 38/130` | `64 → 64/70` | **`102/196 (52.04%)`** | `+29 (+36/-7, p<0.0001)` |
+| **2 ↑** | **`u_10o0o v12_a3`** | `94/200 (47.0%)` | **`97/200 (48.5%, +3)`** | `34 → 35/130 (+1)` | `60 → 62/70 (+2)` | **`97/196 (49.49%)`** | **`+24 (+33/-9, p=0.0003)`** |
+| **3 ↓** | `u_10o0o v13_a1` | `95/200 (47.5%)` | `95/200 (47.5%, +0)` | `36 → 36/130` | `59 → 59/70` | `95/196 (48.47%)` | `+22 (+33/-11, p=0.0013)` |
+| **4 ↓** | `u_10o0o v13_a4` | `95/200 (47.5%)` | `95/200 (47.5%, +0)` | `34 → 34/130` | `61 → 61/70` | `94/196 (47.96%)`\* | `+22 (+31/-9, p=0.0007)` |
+| **5** | `u_10o0o v13_a8` | `94/200 (47.0%)` | `94/200 (47.0%, +0)` | `35 → 35/130` | `59 → 59/70` | `94/196 (47.96%)` | `+21 (+32/-11, p=0.0019)` |
+| **6** | `P0` *(기준선)* | `73/200 (36.5%)` | `73/200 (36.5%, +0)` | `4 → 4/130` | `69 → 69/70` | `73/196 (37.24%)` | 기준 |
+
+- **주요 맞대결 (`6way` 공식 `compare --scope sft`)**:
+  - `v13_a4 → v12_a3`: `Auto -1` → **`Adj-200 +2 (+18/-16, p=0.8642)`**, **`Clean-196 +3 (+18/-15, p=0.7283)`** (\* `v13_a4`는 원천 H2 유실 문항 `Q11904`를 유일하게 통과해 `Clean-196`에서 `-1` 반영).
+  - `kokoball_exp2 → v12_a3`: `Auto -8` → **`Adj-200 -5 (+13/-18, p=0.4731)`** (통계적 유의차 없음).
+
+#### 4자 블라인드 배치 (`Riddlerio minedit_think` 포함 비교)
+| 순위 | 모델 | `Auto-200` | **`Adj-200` (변화)** | `Err130` (`Auto→Adj`) | `Pass70` (`Auto→Adj`) | **`Clean-196` (유효율)** | vs `P0` `Adj-200` (`+승/-패, p`) |
+| :---: | :--- | ---: | ---: | ---: | ---: | ---: | :---: |
+| **1** | `Riddlerio minedit_think` (`think=on`)\*\* | `114/200 (57.0%)` | **`114/200 (57.0%, +0)`** | `49 → 49/130` | `65 → 65/70` | **`114/196 (58.16%)`** | `+43 (+50/-7, p<0.0001)` |
+| **2** | `kokoball_exp2` | `103/200 (51.5%)` | `103/200 (51.5%, +0)` | `39 → 39/130` | `64 → 64/70` | `103/196 (52.55%)` | `+32 (+38/-6, p<0.0001)` |
+| **3** | **`u_10o0o v12_a3`** | `93/200 (46.5%)` | **`94/200 (47.0%, +1)`** | `32 → 33/130 (+1)` | `61 → 61/70` | **`94/196 (47.96%)`** | **`+23 (+34/-11, p=0.0008)`** |
+| **4** | `P0` *(기준선)* | `71/200 (35.5%)` | `71/200 (35.5%, +0)` | `6 → 6/130` | `65 → 65/70` | `71/196 (36.22%)` | 기준 |
+
+- (\*\* `4way_ridd`의 `Q11288` 반올림 경계 보류 `1건`은 메타데이터 무관 항목으로 유지. `4way` 자동 Judge는 `v12_a3`의 `Q6013`·`Q13450`을 이미 자동 `완전 충족` 처리했으므로 `Q9059` 1건만 승격됨.)
+
+### 4) 정정된 6건(고유 4문항) 근거 요약 및 경계 사례
+| 배치 · 모델 | 문항 ID | 정정 전 (`Auto`) | 정정 후 (`Human`) | 근거 및 유의점 |
+| :--- | :---: | :--- | :--- | :--- |
+| `6way_v12_a3` | **`Q6013`** (`Pass70`) | `부분 충족` (`unsupported_minor`) | **`완전 충족`** (`grounded`) | 정량 영향 미공시 한계(`f1`) 완전 충족 (`4way` 자동 통과). 괄호 안 공시명이 `P0` 헤더 `...이상변경`과 본문 3·5항 `변동`이 합쳐져 `...이상변동`으로 1글자 변형됐으나 비요구 세부사항 동치 원칙으로 통과. |
+| `6way_v12_a3`, `4way_v12_a3` | **`Q9059`** (`Err130`) | `부분 충족` (`unsupported_minor`) | **`완전 충족`** (`grounded`) | `'한국전력의'`는 `P0` 헤더(`문서 제목: 한국전력 사업보고서`) 인용이며 최대 사업(`서울인천 지역본부 사옥건립`)·규모(`24,603백만원`) 100% 정확. |
+| `6way_v12_a3` | **`Q13450`** (`Pass70`) | `부분 충족` (`unsupported_minor`) | **`완전 충족`** (`grounded`) | `'삼성전자'`는 **질문과 `P0` 헤더 양쪽에 모두 명시**되어 있었고 주식총수 3종(`5,919,637,922` / `815,974,664` / `6,735,612,586주`) 100% 일치 (`4way` 자동 통과). |
+| `6way_v12_a3`, `4way_v12_a3` | **`Q10125`** (`Err130`) | `부분 충족` (`unsupported_minor`) | **`부분 충족` 유지** (`grounded`) | `'SK텔레콤'`은 `P0` 헤더 인용으로 `grounding`만 정정; 나머지 4개 주파수 대역(`800MHz`~`2.1GHz`) 누락으로 `부분 충족` 유지. |
+
+- **기각 유지(`keep_auto`)된 `v12_a3` 복합 오류**: `Q7234`(사외이사 표를 하단 `'미등기 임원 현황'`으로 오명칭), `Q5962`(기업·가계여신 누락 및 증가율 `7.79%→7.81%` 오산), `Q9606`(증감률 `11.85%→11.86%`, `59.87%→59.94%` 오산), `Q7235`·`Q7245`·`Q12756`(핵심 대상·집계 오류)은 비헤더 실질 결함이 확인되어 정정에서 제외했다.
+- **핵심 해석 및 STEP 5 RAG 연결 시사점**:
+  1. `v13`의 서두 정제(`clean_teacher_answer`)는 헤더 미인식 자동 Judge의 감점을 없애는 데 성공했지만, `wide420 → compact280` 축소 과정에서 실질 독해력이 소폭 하락해 사후 정정 기준으로는 **`v12_a3`(`97/200`, `Clean-196: 97/196`)가 `v13_a4`(`95/200`, `Clean-196: 94/196`)를 앞섰다.**
+  2. Oracle SFT 자체는 `Minimal-Edit` 수렴으로 유효성이 유지되나, 질문의 `75%`에 회사명이 없는 Open-Domain RAG(`test-200`)에서는 BM25 Top-1 타사 오검색(`26.6%`) 위험이 구조적으로 남아 있으므로 STEP 5 RAG·시연에서는 **`P0` 포맷 일치 조립 + 회사명 미특정 질의 스코핑/되묻기 가드레일**을 앞단에 결합해야 한다.
+- **로컬 공식 산출물 (Git 제외)**: `data/experiments/u_10o0o/sft_test200_meta_adjudication/` (`summary.json`, `6way/*.{issues,human,adjudicated.score,compare_*}.json`, `4way/*.{issues,human,adjudicated.score,compare_*}.json`)
 
 ---
 

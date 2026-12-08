@@ -32,7 +32,7 @@ DEFAULT_PREPARED_DIR = ROOT / "data/prepared"
 DEFAULT_OUT_DIR = ROOT / "data/evaluation/rag_eval_sets"
 DEFAULT_DEV_COUNT = 120
 DEFAULT_SEED = 20261208
-DEFAULT_MAX_PER_GROUP = 3
+DEFAULT_MAX_PER_GROUP = 5
 
 _ID_LIST_KEYS = (
     "train_ids",
@@ -393,7 +393,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--max-per-group",
         type=int,
         default=DEFAULT_MAX_PER_GROUP,
-        help="단일 공시 전이 그룹당 최대 문항 수 (기본값: 3)",
+        help="단일 공시 전이 그룹당 최대 문항 수 (기본값: 5)",
     )
     p_select.add_argument(
         "--out",

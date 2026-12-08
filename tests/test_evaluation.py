@@ -8,7 +8,6 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 import unittest
 from unittest.mock import patch
-from unittest.mock import patch
 
 from scripts.evaluate import main
 from src.evaluation import (

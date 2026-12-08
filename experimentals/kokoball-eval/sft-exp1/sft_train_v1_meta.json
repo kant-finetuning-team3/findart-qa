@@ -1,0 +1,34 @@
+{
+  "total": 251,
+  "error_refined": 163,
+  "normal_p0": 88,
+  "error_ratio": 0.649,
+  "dropped": [
+    {
+      "question_id": 12005,
+      "drop_reason": "1~19차 감사위원회 회의 전체(67개 안건·출석/정원·가결여부·계열사 거래)를 누락 없이 서술하면 필수 facts만으로도 1,337토큰(작성본 1,577토큰)으로 850토큰 상한을 초과함"
+    }
+  ],
+  "buckets": {
+    "2k-4k": 84,
+    "<=2k": 84,
+    ">4k": 83
+  },
+  "companies": {
+    "SK텔레콤": 40,
+    "LG전자": 39,
+    "현대자동차": 37,
+    "SK하이닉스": 36,
+    "삼성전자": 33,
+    "한국전력": 27,
+    "국민은행": 23,
+    "두나무": 6,
+    "HMM": 5,
+    "기아": 5
+  },
+  "table_ratio": 0.908,
+  "annual_report_ratio": 0.41,
+  "max_ans_tokens": 826,
+  "max_total_tokens": 5642,
+  "sha256": "f113061cee37128c076030cb11ddc49888db40bea5a46c3c470f9ba411d1e8a1"
+}

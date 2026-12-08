@@ -1,0 +1,29 @@
+{
+  "total": 267,
+  "error_refined_v1": 163,
+  "buffer_2k4k_refined": 16,
+  "normal_p0": 88,
+  "error_ratio": 0.67,
+  "buckets": {
+    "2k-4k": 100,
+    "<=2k": 84,
+    ">4k": 83
+  },
+  "companies": {
+    "SK텔레콤": 43,
+    "LG전자": 42,
+    "현대자동차": 40,
+    "SK하이닉스": 36,
+    "삼성전자": 36,
+    "한국전력": 29,
+    "국민은행": 23,
+    "HMM": 7,
+    "두나무": 6,
+    "기아": 5
+  },
+  "table_ratio": 0.906,
+  "annual_report_ratio": 0.408,
+  "max_ans_tokens": 832,
+  "max_total_tokens": 5642,
+  "sha256": "5bc08127d4952a9d63a32de088210c258c7f9f0452b0dfe697a8e2ed81c7e22c"
+}

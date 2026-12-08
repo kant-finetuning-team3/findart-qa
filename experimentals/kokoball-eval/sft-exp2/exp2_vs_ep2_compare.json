@@ -1,0 +1,250 @@
+{
+  "protocol": {
+    "key": "af1bc8d802e2e49d683a6e5122c91236a84dad8e2d271dd32649623ce65f3d35",
+    "policy": "5a31dcb8dff059c894897f5172aff8272815c4c0231fde2c3a0f22766853ce53",
+    "judge_prompt": "34cfb81f7f4511d42178fb069a1cfc3131128bba0738f63a8aaa0d7f74f3199c",
+    "scoring_version": 2,
+    "mode": "oracle",
+    "split": "dev",
+    "key_checked": false
+  },
+  "judge": {
+    "model": "antigravity-self-judge",
+    "revision": "v1",
+    "temperature": 0
+  },
+  "scope": "sft",
+  "pairs": {
+    "both": [
+      380,
+      411,
+      827,
+      984,
+      1684,
+      1920,
+      2279,
+      2285,
+      2440,
+      2532,
+      3077,
+      3120,
+      3968,
+      3981,
+      4429,
+      5038,
+      5608,
+      5623,
+      6370,
+      6387,
+      6407,
+      6409,
+      7446,
+      7814,
+      8090,
+      8102,
+      8798,
+      9754,
+      9759,
+      10433,
+      10460,
+      11425,
+      11625,
+      11861,
+      11875,
+      11876,
+      12103,
+      12104,
+      12179,
+      12228,
+      12231,
+      12289,
+      12735,
+      13502,
+      14098,
+      14143,
+      14362
+    ],
+    "base_only": [
+      6991,
+      7058,
+      7798,
+      8819,
+      12107,
+      13965
+    ],
+    "candidate_only": [
+      4218,
+      5674,
+      5683,
+      9505,
+      10002,
+      13037,
+      13409,
+      14400
+    ],
+    "neither": [
+      1314,
+      1868,
+      1881,
+      2658,
+      3785,
+      3900,
+      4221,
+      4623,
+      5051,
+      5617,
+      7300,
+      7302,
+      7646,
+      8219,
+      8970,
+      9498,
+      9733,
+      9760,
+      10243,
+      10391,
+      11094,
+      11444,
+      11524,
+      11557,
+      11779,
+      12031,
+      12230,
+      12351,
+      12352,
+      12394,
+      12861,
+      13247,
+      13358,
+      13427,
+      13453,
+      13682,
+      13781,
+      13784,
+      13809
+    ],
+    "pending": []
+  },
+  "different_context_ids": [],
+  "coverage_disagreements": [],
+  "automatic_complete": true,
+  "review_needed": {
+    "count": 0,
+    "question_ids": []
+  },
+  "human_pairs": 0,
+  "human_ids": [],
+  "base": {
+    "adjudicated": {
+      "total": 100,
+      "fully_met": 53,
+      "partly_met": 11,
+      "insufficient": 36,
+      "execution_failures": 0,
+      "pending": 0,
+      "full_rate": 0.53
+    },
+    "automatic": {
+      "total": 100,
+      "fully_met": 53,
+      "partly_met": 11,
+      "insufficient": 36,
+      "execution_failures": 0,
+      "pending": 0,
+      "full_rate": 0.53
+    },
+    "human_panel": {
+      "total": 0,
+      "fully_met": 0,
+      "partly_met": 0,
+      "insufficient": 0,
+      "execution_failures": 0,
+      "pending": 0,
+      "full_rate": null
+    },
+    "agreement": {
+      "paired": 0,
+      "exact": 0,
+      "auto_full_human_fail": 0,
+      "matrix_auto_to_human": {
+        "완전 충족": {
+          "완전 충족": 0,
+          "부분 충족": 0,
+          "미흡": 0
+        },
+        "부분 충족": {
+          "완전 충족": 0,
+          "부분 충족": 0,
+          "미흡": 0
+        },
+        "미흡": {
+          "완전 충족": 0,
+          "부분 충족": 0,
+          "미흡": 0
+        }
+      }
+    },
+    "diagnostics": {
+      "실제 지문 밖 주장": 22,
+      "생성 답변 검토": 47,
+      "출력 한도 종료": 1
+    }
+  },
+  "candidate": {
+    "adjudicated": {
+      "total": 100,
+      "fully_met": 55,
+      "partly_met": 17,
+      "insufficient": 28,
+      "execution_failures": 0,
+      "pending": 0,
+      "full_rate": 0.55
+    },
+    "automatic": {
+      "total": 100,
+      "fully_met": 55,
+      "partly_met": 17,
+      "insufficient": 28,
+      "execution_failures": 0,
+      "pending": 0,
+      "full_rate": 0.55
+    },
+    "human_panel": {
+      "total": 0,
+      "fully_met": 0,
+      "partly_met": 0,
+      "insufficient": 0,
+      "execution_failures": 0,
+      "pending": 0,
+      "full_rate": null
+    },
+    "agreement": {
+      "paired": 0,
+      "exact": 0,
+      "auto_full_human_fail": 0,
+      "matrix_auto_to_human": {
+        "완전 충족": {
+          "완전 충족": 0,
+          "부분 충족": 0,
+          "미흡": 0
+        },
+        "부분 충족": {
+          "완전 충족": 0,
+          "부분 충족": 0,
+          "미흡": 0
+        },
+        "미흡": {
+          "완전 충족": 0,
+          "부분 충족": 0,
+          "미흡": 0
+        }
+      }
+    },
+    "diagnostics": {
+      "실제 지문 밖 주장": 17,
+      "생성 답변 검토": 45,
+      "출력 한도 종료": 1
+    }
+  },
+  "final_ready": false
+}

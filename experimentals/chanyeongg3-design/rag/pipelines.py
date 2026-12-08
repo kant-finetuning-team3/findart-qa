@@ -320,14 +320,16 @@ def run_r3_contextual_parent_child(
     docs: dict[str, DocumentRecord],
     *,
     run_id: str = "R3_contextual_parent_child",
+    assembly_mode: str = "parent_child",
     max_chars: int = 7500,
+    top_k_chunks: int = 4,
     company_filter: str | None = None,
     query_vec_lookup: QueryVecFn | None = None,
     reranker: CrossEncoderReranker | None = None,
     rerank_fn: RerankFn | None = None,
     boost_weight: float = 0.15,
 ) -> PipelineOutput:
-    """R3: 메타데이터 헤더·표 보존 청커 + Hybrid RRF + Reranker + Soft Entity Boost + Parent-Child."""
+    """R3(또는 R2+R3 하이브리드): 구조 청커 + Hybrid RRF + Reranker + Soft Boost + 문맥 조립."""
     t0 = time.perf_counter()
     candidates = _hybrid_candidates_for_queries(
         struct_store,
@@ -346,7 +348,11 @@ def run_r3_contextual_parent_child(
         boost_weight=boost_weight,
     )
     contexts, ctx_hash, doc_ids = assemble_contexts(
-        reranked, docs, mode="parent_child", max_chars=max_chars
+        reranked,
+        docs,
+        mode=assembly_mode,
+        max_chars=max_chars,
+        top_k_chunks=top_k_chunks,
     )
     return PipelineOutput(
         run_id=run_id,
@@ -718,7 +724,9 @@ def _run_clarification_turn2(
     struct_store: ChunkStore,
     docs: dict[str, DocumentRecord],
     *,
+    assembly_mode: str = "parent_child",
     max_chars: int = 7500,
+    top_k_chunks: int = 4,
     query_vec_lookup: QueryVecFn | None = None,
     reranker: CrossEncoderReranker | None = None,
     rerank_fn: RerankFn | None = None,
@@ -752,7 +760,9 @@ def _run_clarification_turn2(
         struct_store,
         docs,
         run_id=run_id,
+        assembly_mode=assembly_mode,
         max_chars=max_chars,
+        top_k_chunks=top_k_chunks,
         company_filter=true_company,
         query_vec_lookup=query_vec_lookup,
         reranker=reranker,
@@ -781,7 +791,9 @@ def run_m1_clarify_rule(
     *,
     run_id: str = "M1_clarify_rule",
     margin_threshold: float = 0.08,
+    assembly_mode: str = "parent_child",
     max_chars: int = 7500,
+    top_k_chunks: int = 4,
     query_vec_lookup: QueryVecFn | None = None,
     reranker: CrossEncoderReranker | None = None,
     rerank_fn: RerankFn | None = None,
@@ -802,7 +814,9 @@ def run_m1_clarify_rule(
         reason=reason,
         struct_store=struct_store,
         docs=docs,
+        assembly_mode=assembly_mode,
         max_chars=max_chars,
+        top_k_chunks=top_k_chunks,
         query_vec_lookup=query_vec_lookup,
         reranker=reranker,
         rerank_fn=rerank_fn,

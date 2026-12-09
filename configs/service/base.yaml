@@ -55,7 +55,7 @@ observability:
   # Langfuse 트레이싱 활성화 여부 (true일 때 LANGFUSE_PUBLIC_KEY/SECRET_KEY 필수)
   langfuse_enabled: true
   # Langfuse 서버 호스트 URL
-  langfuse_host: "https://cloud.langfuse.com"
+  langfuse_host: "https://us.cloud.langfuse.com"
   # Langfuse 딥링크 생성용 프로젝트 ID (미설정 시 빈 문자열)
   langfuse_project_id: ""
   # Langfuse 트레이스 환경 라벨

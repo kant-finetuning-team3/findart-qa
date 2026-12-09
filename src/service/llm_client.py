@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
+import logging
 import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import aclosing
 from dataclasses import dataclass, field
 from typing import Any, Literal, NamedTuple, Protocol, runtime_checkable
 from urllib.parse import urlparse
@@ -16,6 +19,8 @@ from openai import AsyncOpenAI
 
 from src.postthink import format_stage2_think_prefix, strip_think_tags
 from src.service.config import ServiceSettings, ThinkingModeLiteral
+
+logger = logging.getLogger(__name__)
 
 _OPEN_THINK = "<think>"
 _CLOSE_THINK = "</think>"
@@ -682,51 +687,64 @@ class OpenAICompatTutorLLM:
             try:
                 if use_streaming:
                     stream = await client.chat.completions.create(**kwargs)
-                    async for chunk in stream:
-                        chunk_usage = _extract_usage_dict(getattr(chunk, "usage", None))
-                        if chunk_usage is not None:
-                            stage_usage = chunk_usage
+                    try:
+                        async for chunk in stream:
+                            chunk_usage = _extract_usage_dict(getattr(chunk, "usage", None))
+                            if chunk_usage is not None:
+                                stage_usage = chunk_usage
 
-                        choices = getattr(chunk, "choices", None) or []
-                        if not choices:
-                            continue
-                        delta = getattr(choices[0], "delta", None)
-                        if delta is None:
-                            continue
+                            choices = getattr(chunk, "choices", None) or []
+                            if not choices:
+                                continue
+                            delta = getattr(choices[0], "delta", None)
+                            if delta is None:
+                                continue
 
-                        reasoning = getattr(delta, "reasoning_content", None) or getattr(
-                            delta, "reasoning", None
+                            reasoning = getattr(delta, "reasoning_content", None) or getattr(
+                                delta, "reasoning", None
+                            )
+                            if isinstance(reasoning, str) and reasoning:
+                                emitted_any = True
+                                if stage_role == "stage1_think":
+                                    state.think_parts.append(reasoning)
+                                yield LLMStreamChunk(kind="thinking_delta", text=reasoning)
+
+                            content = getattr(delta, "content", None)
+                            if isinstance(content, str) and content:
+                                if stage_role == "stage1_think":
+                                    was_closed = splitter.closed_think
+                                    split = splitter.feed(content)
+                                    piece = split.thinking_delta + (
+                                        "" if (was_closed or splitter.closed_think) else split.delta
+                                    )
+                                    if piece:
+                                        emitted_any = True
+                                        state.think_parts.append(piece)
+                                        yield LLMStreamChunk(
+                                            kind="thinking_delta", text=piece
+                                        )
+                                else:
+                                    split = splitter.feed(content)
+                                    if split.thinking_delta:
+                                        emitted_any = True
+                                        yield LLMStreamChunk(
+                                            kind="thinking_delta", text=split.thinking_delta
+                                        )
+                                    if split.delta:
+                                        emitted_any = True
+                                        yield LLMStreamChunk(kind="delta", text=split.delta)
+                    finally:
+                        # 취소·중단 시에도 원격 HTTP 스트림 연결을 즉시 닫아 소켓 누수를 방지한다.
+                        close_fn = getattr(stream, "close", None) or getattr(
+                            stream, "aclose", None
                         )
-                        if isinstance(reasoning, str) and reasoning:
-                            emitted_any = True
-                            if stage_role == "stage1_think":
-                                state.think_parts.append(reasoning)
-                            yield LLMStreamChunk(kind="thinking_delta", text=reasoning)
-
-                        content = getattr(delta, "content", None)
-                        if isinstance(content, str) and content:
-                            if stage_role == "stage1_think":
-                                was_closed = splitter.closed_think
-                                split = splitter.feed(content)
-                                piece = split.thinking_delta + (
-                                    "" if (was_closed or splitter.closed_think) else split.delta
-                                )
-                                if piece:
-                                    emitted_any = True
-                                    state.think_parts.append(piece)
-                                    yield LLMStreamChunk(
-                                        kind="thinking_delta", text=piece
-                                    )
-                            else:
-                                split = splitter.feed(content)
-                                if split.thinking_delta:
-                                    emitted_any = True
-                                    yield LLMStreamChunk(
-                                        kind="thinking_delta", text=split.thinking_delta
-                                    )
-                                if split.delta:
-                                    emitted_any = True
-                                    yield LLMStreamChunk(kind="delta", text=split.delta)
+                        if callable(close_fn):
+                            try:
+                                maybe_coro = close_fn()
+                                if inspect.isawaitable(maybe_coro):
+                                    await maybe_coro
+                            except Exception as exc:  # noqa: BLE001
+                                logger.debug("원격 LLM 스트림 종료 중 예외 무시: %s", exc)
 
                     tail = splitter.flush()
                     if stage_role == "stage1_think":
@@ -948,18 +966,21 @@ class OpenAICompatTutorLLM:
                     effective_max_tokens=self.think_budget,
                     effective_messages=[dict(m) for m in messages],
                 )
-                async for chunk in self._stream_single_stage(
-                    client,
-                    model=base_model,
-                    messages=messages,
-                    max_tokens=self.think_budget,
-                    temperature=temperature,
-                    extra_body=s1_extra,
-                    stop=["</think>"],
-                    stage_role="stage1_think",
-                    state=s1_state,
-                ):
-                    yield chunk
+                async with aclosing(
+                    self._stream_single_stage(
+                        client,
+                        model=base_model,
+                        messages=messages,
+                        max_tokens=self.think_budget,
+                        temperature=temperature,
+                        extra_body=s1_extra,
+                        stop=["</think>"],
+                        stage_role="stage1_think",
+                        state=s1_state,
+                    )
+                ) as s1_stream:
+                    async for chunk in s1_stream:
+                        yield chunk
 
                 think_body = strip_think_tags("".join(s1_state.think_parts))
                 assistant_prefix = format_stage2_think_prefix(think_body)
@@ -984,18 +1005,21 @@ class OpenAICompatTutorLLM:
                     effective_max_tokens=s2_max_tokens,
                     effective_messages=s2_messages,
                 )
-                async for chunk in self._stream_single_stage(
-                    client,
-                    model=resolved_model,
-                    messages=s2_messages,
-                    max_tokens=s2_max_tokens,
-                    temperature=temperature,
-                    extra_body=s2_extra,
-                    stop=None,
-                    stage_role="stage2_answer",
-                    state=s2_state,
-                ):
-                    yield chunk
+                async with aclosing(
+                    self._stream_single_stage(
+                        client,
+                        model=resolved_model,
+                        messages=s2_messages,
+                        max_tokens=s2_max_tokens,
+                        temperature=temperature,
+                        extra_body=s2_extra,
+                        stop=None,
+                        stage_role="stage2_answer",
+                        state=s2_state,
+                    )
+                ) as s2_stream:
+                    async for chunk in s2_stream:
+                        yield chunk
 
                 think_tokens = (s1_state.usage or {}).get("output", 0)
                 answer_tokens = (s2_state.usage or {}).get("output", 0)
@@ -1078,18 +1102,21 @@ class OpenAICompatTutorLLM:
                 effective_max_tokens=req_max_tokens,
                 effective_messages=[dict(m) for m in messages],
             )
-            async for chunk in self._stream_single_stage(
-                client,
-                model=resolved_model,
-                messages=messages,
-                max_tokens=req_max_tokens,
-                temperature=temperature,
-                extra_body=single_extra or None,
-                stop=None,
-                stage_role="single",
-                state=single_state,
-            ):
-                yield chunk
+            async with aclosing(
+                self._stream_single_stage(
+                    client,
+                    model=resolved_model,
+                    messages=messages,
+                    max_tokens=req_max_tokens,
+                    temperature=temperature,
+                    extra_body=single_extra or None,
+                    stop=None,
+                    stage_role="single",
+                    state=single_state,
+                )
+            ) as single_stream:
+                async for chunk in single_stream:
+                    yield chunk
 
             if single_state.usage is not None:
                 yield LLMStreamChunk(kind="usage", usage=single_state.usage)

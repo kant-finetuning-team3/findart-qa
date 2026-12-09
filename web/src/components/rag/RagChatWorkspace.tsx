@@ -412,6 +412,7 @@ export function RagChatWorkspace({
           <ul className="flex w-full min-w-0 flex-col gap-1" aria-label="이전 대화 목록">
             {threads.map((thread) => {
               const isSelected = thread.id === activeThreadId && mode === "chat";
+              const hasRunningTurn = thread.turns.some((t) => t.running);
               return (
                 <li
                   key={thread.id}
@@ -445,7 +446,18 @@ export function RagChatWorkspace({
                       aria-hidden="true"
                     />
                     <div className="min-w-0 flex-1 overflow-hidden">
-                      <span className="block w-full truncate text-xs">{thread.title}</span>
+                      <span className="flex w-full items-center gap-1.5 text-xs">
+                        <span className="min-w-0 flex-1 truncate">{thread.title}</span>
+                        {hasRunningTurn ? (
+                          <span
+                            role="status"
+                            aria-label="답변 생성 중"
+                            title="답변 생성 중"
+                            style={{ backgroundColor: theme.accent }}
+                            className="inline-block size-2 shrink-0 animate-pulse rounded-full"
+                          />
+                        ) : null}
+                      </span>
                       <span className="block w-full truncate text-[10px] font-normal text-slate-400">
                         질문 {thread.turns.length}건 · {formatThreadTime(thread.updatedAt)}
                       </span>
@@ -853,7 +865,11 @@ export function RagChatWorkspace({
                                 style={{ backgroundColor: theme.accent }}
                                 className="inline-block size-2 animate-pulse rounded-full"
                               />
-                              <span>{turn.progressText || "관련 공시에서 근거를 찾고 있습니다…"}</span>
+                              <span>
+                                {turn.reconnecting
+                                  ? "연결이 잠시 끊겨 다시 연결하고 있습니다…"
+                                  : turn.progressText || "관련 공시에서 근거를 찾고 있습니다…"}
+                              </span>
                             </p>
                           ) : null}
 

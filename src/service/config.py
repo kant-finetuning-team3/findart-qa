@@ -141,6 +141,12 @@ class ServiceMetaConfig(BaseModel):
 
     version: str = "0.1.0"
     docs_enabled: bool = False
+    run_ttl_sec: int = Field(default=600, ge=30, le=86400)
+    max_buffered_runs: int = Field(default=200, ge=10, le=5000)
+    stream_heartbeat_sec: float = Field(default=15.0, ge=1.0, le=120.0)
+
+
+ServiceSectionConfig = ServiceMetaConfig
 
 
 class LLMFileConfig(BaseModel):
@@ -513,6 +519,11 @@ class ServiceSettings(BaseModel):
     docs_enabled: bool = False
     service_version: str = "0.1.0"
 
+    # 재개 가능 백그라운드 Run 버퍼 및 SSE 하트비트 설정
+    run_ttl_sec: int = Field(default=600, ge=30, le=86400)
+    max_buffered_runs: int = Field(default=200, ge=10, le=5000)
+    stream_heartbeat_sec: float = Field(default=15.0, ge=1.0, le=120.0)
+
     @model_validator(mode="before")
     @classmethod
     def _fold_secret_kwargs(cls, data: Any) -> Any:
@@ -695,6 +706,9 @@ class ServiceSettings(BaseModel):
             rag_config_path=file_cfg.paths.rag_config_path,
             docs_enabled=file_cfg.service.docs_enabled,
             service_version=file_cfg.service.version,
+            run_ttl_sec=file_cfg.service.run_ttl_sec,
+            max_buffered_runs=file_cfg.service.max_buffered_runs,
+            stream_heartbeat_sec=file_cfg.service.stream_heartbeat_sec,
         )
 
     @classmethod

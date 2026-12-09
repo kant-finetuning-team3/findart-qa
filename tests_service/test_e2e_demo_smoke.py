@@ -15,6 +15,7 @@ from tempfile import TemporaryDirectory
 from types import TracebackType
 from typing import Any, Self
 
+import httpx
 import uvicorn
 import yaml
 from fastapi.testclient import TestClient
@@ -79,10 +80,36 @@ def _parse_sse_events(raw_body: str) -> list[tuple[str, dict[str, Any]]]:
     return events
 
 
+def _parse_sse_frames_with_id(raw_body: str) -> list[tuple[int | None, str, dict[str, Any]]]:
+    """SSE 응답 본문을 (seq_id, event, data) 목록으로 파싱한다."""
+    frames: list[tuple[int | None, str, dict[str, Any]]] = []
+    for block in raw_body.strip().split("\n\n"):
+        if not block.strip():
+            continue
+        seq_id: int | None = None
+        event_name = ""
+        data_lines: list[str] = []
+        for line in block.splitlines():
+            if line.startswith(":"):
+                continue
+            if line.startswith("id:"):
+                raw_id = line.split(":", 1)[1].strip()
+                if raw_id.isdigit():
+                    seq_id = int(raw_id)
+            elif line.startswith("event:"):
+                event_name = line.split(":", 1)[1].strip()
+            elif line.startswith("data:"):
+                data_lines.append(line.split(":", 1)[1].strip())
+        if event_name and data_lines:
+            frames.append((seq_id, event_name, json.loads("\n".join(data_lines))))
+    return frames
+
+
 class _LocalMockTutorServer:
     """로컬에서 OpenAI 호환 /v1/chat/completions SSE 스트림을 제공하는 모의 튜터 서버."""
 
-    def __init__(self) -> None:
+    def __init__(self, chunk_delay_sec: float = 0.0) -> None:
+        self.chunk_delay_sec = chunk_delay_sec
         self.received_bodies: list[dict[str, Any]] = []
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
@@ -129,6 +156,8 @@ class _LocalMockTutorServer:
                 self.send_header("Cache-Control", "no-cache")
                 self.end_headers()
                 for idx, token in enumerate(chunks):
+                    if parent.chunk_delay_sec > 0:
+                        time.sleep(parent.chunk_delay_sec)
                     payload = {
                         "id": f"chatcmpl-e2e-{idx}",
                         "object": "chat.completion.chunk",
@@ -142,8 +171,13 @@ class _LocalMockTutorServer:
                             }
                         ],
                     }
-                    self.wfile.write(f"data: {json.dumps(payload, ensure_ascii=False)}\n\n".encode("utf-8"))
-                    self.wfile.flush()
+                    try:
+                        self.wfile.write(
+                            f"data: {json.dumps(payload, ensure_ascii=False)}\n\n".encode("utf-8")
+                        )
+                        self.wfile.flush()
+                    except (BrokenPipeError, ConnectionResetError):
+                        return
                 done_payload = {
                     "id": "chatcmpl-e2e-final",
                     "object": "chat.completion.chunk",
@@ -152,9 +186,14 @@ class _LocalMockTutorServer:
                     "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
                     "usage": {"prompt_tokens": 120, "completion_tokens": 24, "total_tokens": 144},
                 }
-                self.wfile.write(f"data: {json.dumps(done_payload, ensure_ascii=False)}\n\n".encode("utf-8"))
-                self.wfile.write(b"data: [DONE]\n\n")
-                self.wfile.flush()
+                try:
+                    self.wfile.write(
+                        f"data: {json.dumps(done_payload, ensure_ascii=False)}\n\n".encode("utf-8")
+                    )
+                    self.wfile.write(b"data: [DONE]\n\n")
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError):
+                    return
 
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
@@ -361,6 +400,209 @@ class E2EDemoSmokeTests(unittest.TestCase):
         self.assertIn("DEBUG_PIN=", env_example)
         self.assertNotIn("sk-proj-", env_example)
         self.assertNotIn("sk-lf-", env_example)
+
+    def test_fullstack_resumable_run_disconnect_resume_cancel_and_sqlite_fallback(self) -> None:
+        """재개 가능 Runs API의 중간 끊김·after 재개·명시적 중단·만료 시 SQLite 스레드 복구를 E2E 검증한다."""
+        with TemporaryDirectory() as tmp_raw, _LocalMockTutorServer(chunk_delay_sec=0.06) as mock_tutor:
+            tmp_dir = Path(tmp_raw)
+            app = self._build_app(tmp_dir, mock_tutor.base_url)
+            port = _pick_free_port()
+            config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
+            server = uvicorn.Server(config)
+            server_thread = threading.Thread(target=server.run, daemon=True)
+            server_thread.start()
+
+            run_id = ""
+            run_token = ""
+            thread_id = "e2e-resumable-thread"
+            done_trace_id = ""
+            try:
+                deadline = time.time() + 10.0
+                while not server.started and time.time() < deadline:
+                    time.sleep(0.05)
+                self.assertTrue(server.started, "uvicorn 테스트 서버 기동 시간 초과")
+
+                with httpx.Client(
+                    base_url=f"http://127.0.0.1:{port}",
+                    trust_env=False,
+                    timeout=15.0,
+                ) as client:
+                    # 1. 백그라운드 Run 시작 (202 Accepted)
+                    start_res = client.post(
+                        "/api/v1/chat/runs",
+                        json={
+                            "question": "HMM의 당기 컨테이너 매출액은 얼마인가요?",
+                            "thread_id": thread_id,
+                        },
+                    )
+                    self.assertEqual(start_res.status_code, 202)
+                    started = start_res.json()
+                    run_id = started["run_id"]
+                    run_token = started["run_token"]
+                    self.assertEqual(started["thread_id"], thread_id)
+                    self.assertEqual(started["status"], "running")
+
+                    # 2. 스트림을 일부만 수신한 뒤 연결을 강제 종료(새로고침 시뮬레이션)
+                    part1_frames: list[tuple[int | None, str, dict[str, Any]]] = []
+                    with client.stream(
+                        "GET",
+                        f"/api/v1/chat/runs/{run_id}/stream",
+                        params={"after": 0},
+                        headers={"X-Run-Token": run_token},
+                    ) as stream_res:
+                        self.assertEqual(stream_res.status_code, 200)
+                        buffer_lines: list[str] = []
+                        for line in stream_res.iter_lines():
+                            if line == "":
+                                if buffer_lines:
+                                    parsed = _parse_sse_frames_with_id("\n".join(buffer_lines))
+                                    part1_frames.extend(parsed)
+                                    buffer_lines = []
+                                    if len(part1_frames) >= 2:
+                                        break
+                            else:
+                                buffer_lines.append(line)
+
+                    self.assertGreaterEqual(len(part1_frames), 2)
+                    last_seq = part1_frames[-1][0]
+                    self.assertIsNotNone(last_seq)
+                    assert last_seq is not None
+
+                    # 3. after=last_seq로 재구독해 누락·중복 없이 완료까지 수신
+                    resume_res = client.get(
+                        f"/api/v1/chat/runs/{run_id}/stream",
+                        params={"after": last_seq},
+                        headers={"X-Run-Token": run_token},
+                    )
+                    self.assertEqual(resume_res.status_code, 200)
+                    part2_frames = _parse_sse_frames_with_id(resume_res.text)
+                    self.assertGreaterEqual(len(part2_frames), 1)
+                    self.assertEqual(part2_frames[-1][1], "done")
+
+                    all_frames = part1_frames + part2_frames
+                    all_seqs = [seq for seq, _, _ in all_frames]
+                    self.assertEqual(all_seqs, list(range(1, len(all_frames) + 1)))
+
+                    done_payload = part2_frames[-1][2]
+                    done_trace_id = done_payload["trace_id"]
+                    self.assertEqual(done_payload["status"], "sufficient")
+                    self.assertIn("10,147,727", done_payload["answer"])
+
+                    # 4. SQLite 스레드에 완료 턴이 정확히 영속화되었는지 확인
+                    thread_res = client.get(f"/api/v1/threads/{thread_id}")
+                    self.assertEqual(thread_res.status_code, 200)
+                    thread_body = thread_res.json()
+                    self.assertEqual(len(thread_body["turns"]), 1)
+                    self.assertEqual(thread_body["turns"][0]["trace_id"], done_trace_id)
+                    self.assertIn("10,147,727", thread_body["turns"][0]["answer"])
+
+                    # 5. 명시적 취소 엔드포인트 및 cancelled 터미널 이벤트 검증
+                    cancel_start = client.post(
+                        "/api/v1/chat/runs",
+                        json={
+                            "question": "그럼 합계 매출액은 얼마인가요?",
+                            "thread_id": "e2e-cancel-thread",
+                        },
+                    )
+                    self.assertEqual(cancel_start.status_code, 202)
+                    cancel_data = cancel_start.json()
+                    cancel_res = client.post(
+                        f"/api/v1/chat/runs/{cancel_data['run_id']}/cancel",
+                        headers={"X-Run-Token": cancel_data["run_token"]},
+                    )
+                    self.assertEqual(cancel_res.status_code, 200)
+                    self.assertEqual(cancel_res.json()["status"], "cancelled")
+                    self.assertTrue(cancel_res.json()["cancelled"])
+
+                    cancel_stream = client.get(
+                        f"/api/v1/chat/runs/{cancel_data['run_id']}/stream",
+                        params={"after": 0},
+                        headers={"X-Run-Token": cancel_data["run_token"]},
+                    )
+                    self.assertEqual(cancel_stream.status_code, 200)
+                    cancel_frames = _parse_sse_frames_with_id(cancel_stream.text)
+                    self.assertTrue(any(ev == "cancelled" for _, ev, _ in cancel_frames))
+            finally:
+                server.should_exit = True
+                server_thread.join(timeout=5.0)
+
+            # 6. 서버 재기동(인메모리 버퍼 만료) 후 404 → SQLite 스레드 폴백 복구 검증
+            restarted_app = self._build_app(tmp_dir, mock_tutor.base_url)
+            with TestClient(restarted_app) as restarted_client:
+                expired_res = restarted_client.get(
+                    f"/api/v1/chat/runs/{run_id}/stream",
+                    params={"after": 0},
+                    headers={"X-Run-Token": run_token},
+                )
+                self.assertEqual(expired_res.status_code, 404)
+
+                fallback_thread = restarted_client.get(f"/api/v1/threads/{thread_id}")
+                self.assertEqual(fallback_thread.status_code, 200)
+                recovered = fallback_thread.json()
+                self.assertEqual(len(recovered["turns"]), 1)
+                self.assertEqual(recovered["turns"][0]["trace_id"], done_trace_id)
+                self.assertIn("10,147,727", recovered["turns"][0]["answer"])
+
+    @unittest.skipUnless(_playwright_available(), "Playwright 파이썬 패키지가 설치되지 않아 새로고침 재개 브라우저 스모크를 건너뜁니다.")
+    def test_playwright_reload_during_stream_recovery_smoke(self) -> None:
+        """Playwright Chromium으로 스트리밍 도중 브라우저 새로고침 시 답변 자동 재개 복구를 검증한다."""
+        from playwright.sync_api import sync_playwright  # type: ignore[import-not-found]
+
+        with TemporaryDirectory() as tmp_raw, _LocalMockTutorServer(chunk_delay_sec=0.15) as mock_tutor:
+            app = self._build_app(Path(tmp_raw), mock_tutor.base_url)
+            port = _pick_free_port()
+            config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
+            server = uvicorn.Server(config)
+            server_thread = threading.Thread(target=server.run, daemon=True)
+            server_thread.start()
+            try:
+                deadline = time.time() + 10.0
+                while not server.started and time.time() < deadline:
+                    time.sleep(0.05)
+                self.assertTrue(server.started, "uvicorn 테스트 서버 기동 시간 초과")
+
+                with sync_playwright() as p:
+                    browser = p.chromium.launch(headless=True)
+                    try:
+                        page = browser.new_page(viewport={"width": 1440, "height": 900})
+                        console_errors: list[str] = []
+                        page_errors: list[str] = []
+                        page.on(
+                            "console",
+                            lambda msg: console_errors.append(msg.text)
+                            if msg.type == "error"
+                            else None,
+                        )
+                        page.on("pageerror", lambda err: page_errors.append(str(err)))
+                        page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
+
+                        textarea = page.locator("textarea").first
+                        textarea.fill("HMM의 당기 컨테이너 매출액은 얼마인가요?")
+                        textarea.press("Enter")
+
+                        # runId/runToken이 localStorage에 기록된 직후 페이지를 새로고침한다.
+                        page.wait_for_function(
+                            """() => {
+                                const raw = window.localStorage.getItem('findart:chat:threads:v1');
+                                if (!raw) return false;
+                                const threads = JSON.parse(raw);
+                                return threads.some((t) => t.turns.some((turn) => turn.runId && turn.runToken));
+                            }""",
+                            timeout=5000,
+                        )
+                        page.reload(wait_until="domcontentloaded")
+                        page.wait_for_function(
+                            "() => document.body.innerText.includes('10,147,727')",
+                            timeout=10000,
+                        )
+                        self.assertEqual(console_errors, [], f"콘솔 오류 발생: {console_errors}")
+                        self.assertEqual(page_errors, [], f"페이지 예외 발생: {page_errors}")
+                        page.close()
+                    finally:
+                        browser.close()
+            finally:
+                server.should_exit = True
+                server_thread.join(timeout=5.0)
 
     @unittest.skipUnless(_playwright_available(), "Playwright 파이썬 패키지가 설치되지 않아 헤드리스 브라우저 스모크를 건너뜁니다.")
     def test_playwright_desktop_and_mobile_viewport_smoke(self) -> None:

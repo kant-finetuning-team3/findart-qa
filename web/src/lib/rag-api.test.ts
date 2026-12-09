@@ -2,22 +2,34 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   ChatDiagnosticsSchema,
+  ChatRunCancelResponseSchema,
+  ChatRunCreateResponseSchema,
   DocumentResponseSchema,
   HealthResponseSchema,
+  RunStatusSchema,
+  SSECancelledPayloadSchema,
   ThinkingModeSchema,
+  ThreadResponseSchema,
+  ThreadTurnRecordSchema,
   applyStreamEvent,
   buildChatStreamRequest,
+  cancelChatRun,
   createInitialStreamState,
   decodeSseEvent,
+  fetchThread,
+  findRecoveredThreadTurn,
   isLineRangeOverlapping,
   mapSourcesToCitations,
   normalizeLineSpan,
   parseSseFrame,
+  startChatRun,
   streamChat,
+  subscribeChatRun,
   type ChatStreamEvent,
   type SourceCitation,
   type ThinkingMode,
 } from "./rag-api";
+import { RagRunStreamError } from "@/components/rag/resumableStream";
 
 test("parseSseFrame parses multi-line data and ignores comments", () => {
   const frame = [
@@ -388,4 +400,320 @@ test("SourceCitationSchema decodes optional excerpt_index/excerpt_label and mapS
   assert.equal(mapped[1]?.excerptLabel, "배당 주석");
   assert.equal(mapped[2]?.excerptIndex, undefined);
   assert.equal(mapped[2]?.excerptLabel, undefined);
+});
+
+test("resumable run and thread Zod schemas decode payloads and cancelled SSE event", () => {
+  assert.equal(RunStatusSchema.parse("running"), "running");
+  assert.equal(RunStatusSchema.parse("cancelled"), "cancelled");
+
+  const created = ChatRunCreateResponseSchema.parse({
+    run_id: "run_001",
+    run_token: "tok_001",
+    thread_id: "thread_001",
+    status: "running",
+    created_at: "2026-12-09T06:00:00Z",
+  });
+  assert.equal(created.run_id, "run_001");
+
+  const cancelled = ChatRunCancelResponseSchema.parse({
+    run_id: "run_001",
+    status: "cancelled",
+    cancelled: true,
+  });
+  assert.equal(cancelled.cancelled, true);
+
+  const turnRec = ThreadTurnRecordSchema.parse({
+    turn_index: 1,
+    question: "2024년 매출은?",
+    answer: "300조원입니다.",
+    status: "sufficient",
+    trace_id: "tr_1",
+    sources: [],
+    created_at: "2026-12-09T06:00:10Z",
+  });
+  assert.equal(turnRec.profile, "adaptive_crag");
+
+  const thread = ThreadResponseSchema.parse({
+    thread_id: "thread_001",
+    turns: [turnRec],
+    created_at: "2026-12-09T06:00:00Z",
+    updated_at: "2026-12-09T06:00:10Z",
+    expires_at: "2026-12-10T06:00:00Z",
+  });
+  assert.equal(thread.turns.length, 1);
+
+  const cancelledPayload = SSECancelledPayloadSchema.parse({
+    run_id: "run_001",
+    thread_id: "thread_001",
+    trace_id: "tr_1",
+    status: "cancelled",
+    answer: "부분 답변",
+    sources: [],
+  });
+  assert.equal(cancelledPayload.answer, "부분 답변");
+
+  const decodedCancelled = decodeSseEvent(
+    "cancelled",
+    JSON.stringify({
+      run_id: "run_001",
+      thread_id: "thread_001",
+      trace_id: "tr_cancel",
+      status: "cancelled",
+      answer: "부분 생성됨",
+      sources: [],
+    }),
+  );
+  assert.ok(decodedCancelled);
+  assert.equal(decodedCancelled.event, "cancelled");
+  assert.equal(decodedCancelled.data.answer, "부분 생성됨");
+
+  let acc = createInitialStreamState();
+  acc = applyStreamEvent(acc, { event: "thinking_delta", data: { delta: "검토 중" } });
+  acc = applyStreamEvent(acc, { event: "delta", data: { delta: "초기 " } });
+  acc = applyStreamEvent(acc, decodedCancelled);
+  assert.equal(acc.thinking, "검토 중");
+  assert.equal(acc.answer, "부분 생성됨");
+  assert.equal(acc.traceId, "tr_cancel");
+});
+
+test("startChatRun, subscribeChatRun, and cancelChatRun handle FinDart SSE events, seq, reconnect, and 404/410 expired", async () => {
+  const startCalls: Array<{ url: string; headers: Headers; body: string }> = [];
+  const startFetch: typeof fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    startCalls.push({
+      url,
+      headers: new Headers(init?.headers),
+      body: String(init?.body ?? ""),
+    });
+    return new Response(
+      JSON.stringify({
+        run_id: "run_fd_1",
+        run_token: "tok_fd_1",
+        thread_id: "thread_fd_1",
+        status: "running",
+        created_at: "2026-12-09T06:00:00Z",
+      }),
+      { status: 202, headers: { "Content-Type": "application/json" } },
+    );
+  };
+
+  const started = await startChatRun({
+    question: "삼성전자 배당금은?",
+    threadId: "thread_fd_1",
+    profile: "adaptive_crag",
+    thinkingMode: "postthink_b512g",
+    includeDiagnostics: true,
+    includeThinking: true,
+    debugPin: "1234",
+    fetchImpl: startFetch,
+  });
+  assert.equal(started.run_id, "run_fd_1");
+  assert.equal(startCalls[0]?.url, "/api/v1/chat/runs");
+  assert.equal(startCalls[0]?.headers.get("X-Debug-Pin"), "1234");
+
+  const encoder = new TextEncoder();
+  let subAttempt = 0;
+  const subFetch: typeof fetch = async () => {
+    subAttempt += 1;
+    if (subAttempt === 1) {
+      let sent = false;
+      const stream = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (!sent) {
+            sent = true;
+            controller.enqueue(
+              encoder.encode(
+                [
+                  ": ping\n\n",
+                  'id: 1\nevent: thinking_delta\ndata: {"delta":"공시 확인"}\n\n',
+                  'id: 2\nevent: delta\ndata: {"delta":"배당금은 "}\n\n',
+                ].join(""),
+              ),
+            );
+            return;
+          }
+          controller.error(new TypeError("connection reset"));
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { "Content-Type": "text/event-stream" },
+      });
+    }
+
+    const donePayload = {
+      answer: "배당금은 주당 1,444원입니다.",
+      sources: [],
+      model_version: "qwen3-14b",
+      latency_ms: 820,
+      trace_id: "tr_fd_1",
+      status: "sufficient",
+      thread_id: "thread_fd_1",
+      profile: "adaptive_crag",
+      thinking: "공시 확인",
+    };
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          encoder.encode(
+            [
+              'id: 2\nevent: delta\ndata: {"delta":"배당금은 "}\n\n',
+              'id: 3\nevent: delta\ndata: {"delta":"주당 1,444원입니다."}\n\n',
+              `id: 4\nevent: done\ndata: ${JSON.stringify(donePayload)}\n\n`,
+            ].join(""),
+          ),
+        );
+        controller.close();
+      },
+    });
+    return new Response(stream, {
+      status: 200,
+      headers: { "Content-Type": "text/event-stream" },
+    });
+  };
+
+  const seen: Array<{ seq: number | null; event: ChatStreamEvent["event"] }> = [];
+  const subResult = await subscribeChatRun({
+    runId: started.run_id,
+    runToken: started.run_token,
+    baseRetryDelayMs: 5,
+    maxReconnectAttempts: 2,
+    fetchImpl: subFetch,
+    onEvent: (event, seq) => {
+      seen.push({ seq, event: event.event });
+    },
+  });
+
+  assert.equal(subResult.terminated, true);
+  assert.equal(subResult.terminalEvent, "done");
+  assert.equal(subResult.lastSeq, 4);
+  assert.equal(subResult.finalResponse?.answer, "배당금은 주당 1,444원입니다.");
+  assert.deepEqual(seen, [
+    { seq: 1, event: "thinking_delta" },
+    { seq: 2, event: "delta" },
+    { seq: 3, event: "delta" },
+    { seq: 4, event: "done" },
+  ]);
+
+  // 404/410 expired error bubbles as RagRunStreamError(code="expired")
+  await assert.rejects(
+    () =>
+      subscribeChatRun({
+        runId: "run_expired",
+        runToken: "tok_expired",
+        baseRetryDelayMs: 1,
+        fetchImpl: async () => new Response(null, { status: 404 }),
+        onEvent: () => {},
+      }),
+    (err: unknown) => err instanceof RagRunStreamError && err.code === "expired" && err.status === 404,
+  );
+
+  // cancelChatRun sends X-Run-Token and parses response
+  let cancelTokenHeader: string | null = null;
+  const cancelRes = await cancelChatRun({
+    runId: "run_fd_1",
+    runToken: "tok_fd_1",
+    fetchImpl: async (_input, init) => {
+      cancelTokenHeader = new Headers(init?.headers).get("X-Run-Token");
+      return new Response(
+        JSON.stringify({ run_id: "run_fd_1", status: "cancelled", cancelled: true }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    },
+  });
+  assert.equal(cancelTokenHeader, "tok_fd_1");
+  assert.equal(cancelRes.status, "cancelled");
+  assert.equal(cancelRes.cancelled, true);
+});
+
+test("fetchThread returns ThreadResponse on 200 and null on 404", async () => {
+  const okThread = await fetchThread("thread_sqlite_1", {
+    fetchImpl: async (input) => {
+      assert.equal(input, "/api/v1/threads/thread_sqlite_1");
+      return new Response(
+        JSON.stringify({
+          thread_id: "thread_sqlite_1",
+          slot_state: { company: "삼성전자" },
+          turn_history: [],
+          turn_summaries: [],
+          turns: [
+            {
+              turn_index: 1,
+              question: "매출은?",
+              answer: "300조원",
+              status: "sufficient",
+              trace_id: "tr_sql_1",
+              profile: "adaptive_crag",
+              sources: [],
+              created_at: "2026-12-09T06:00:00Z",
+            },
+          ],
+          created_at: "2026-12-09T06:00:00Z",
+          updated_at: "2026-12-09T06:00:01Z",
+          expires_at: "2026-12-10T06:00:00Z",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    },
+  });
+  assert.ok(okThread);
+  assert.equal(okThread.thread_id, "thread_sqlite_1");
+  assert.equal(okThread.turns[0]?.answer, "300조원");
+
+  const missingThread = await fetchThread("thread_missing", {
+    fetchImpl: async () => new Response(JSON.stringify({ detail: "not found" }), { status: 404 }),
+  });
+  assert.equal(missingThread, null);
+});
+
+test("findRecoveredThreadTurn matches traceId first, then latest matching question, or returns null", () => {
+  const thread = ThreadResponseSchema.parse({
+    thread_id: "thread_rec_1",
+    turns: [
+      {
+        turn_index: 1,
+        question: "HMM 매출액은?",
+        answer: "1차 답변",
+        status: "sufficient",
+        trace_id: "tr_1",
+        profile: "adaptive_crag",
+        sources: [],
+        created_at: "2026-12-09T06:00:00Z",
+      },
+      {
+        turn_index: 2,
+        question: "HMM 매출액은?",
+        answer: "최신 완료 답변",
+        status: "sufficient",
+        trace_id: "tr_2",
+        profile: "adaptive_crag",
+        sources: [],
+        created_at: "2026-12-09T06:01:00Z",
+      },
+    ],
+    created_at: "2026-12-09T06:00:00Z",
+    updated_at: "2026-12-09T06:01:00Z",
+    expires_at: "2026-12-10T06:00:00Z",
+  });
+
+  // 1. Exact traceId match wins over latest question
+  const byTrace = findRecoveredThreadTurn(thread, {
+    question: "HMM 매출액은?",
+    traceId: "tr_1",
+  });
+  assert.equal(byTrace?.answer, "1차 답변");
+
+  // 2. Without traceId (or unmatched traceId), latest matching question wins
+  const byQuestion = findRecoveredThreadTurn(thread, {
+    question: "  HMM 매출액은?  ",
+  });
+  assert.equal(byQuestion?.answer, "최신 완료 답변");
+  assert.equal(byQuestion?.trace_id, "tr_2");
+
+  // 3. Unmatched question or null thread returns null
+  assert.equal(
+    findRecoveredThreadTurn(thread, { question: "존재하지 않는 질문" }),
+    null,
+  );
+  assert.equal(findRecoveredThreadTurn(null, { question: "HMM 매출액은?" }), null);
 });

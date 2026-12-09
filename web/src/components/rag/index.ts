@@ -12,4 +12,22 @@ export { RagMarkdown } from "./RagMarkdown";
 export { RagSourcePanel } from "./RagSourcePanel";
 export type { RagSourcePanelProps } from "./RagSourcePanel";
 export { RagUsageGuideDialog } from "./RagUsageGuideDialog";
+export {
+  RagRunStreamError,
+  cancelRagRun,
+  parseSseFrame,
+  startRagRun,
+  subscribeRagRun,
+  type CancelRagRunOptions,
+  type StartRagRunOptions,
+  type SubscribeRagRunOptions,
+  type SubscribeRagRunResult,
+} from "./resumableStream";
+export {
+  loadActiveRagThreadId,
+  loadStoredRagThreads,
+  saveActiveRagThreadId,
+  saveStoredRagThreads,
+  type StorageLike,
+} from "./threadStorage";
 export * from "./types";

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+import json
 import unittest
 
 from src.baseline import load_baseline, validate_run_manifest
+from src.evaluation.constants import ROOT
 from src.postthink import (
     MODE_P0_LOCK,
     MODE_POSTTHINK_B512G,
@@ -115,6 +117,16 @@ class PostThinkConfigAndModuleTest(unittest.TestCase):
         self.assertEqual(cfg["training"]["per_device_train_batch_size"], 1)
         self.assertEqual(cfg["training"]["think_mask_label"], -100)
         self.assertTrue(cfg["training"]["dataset"]["leakage_checked"])
+
+        train_ids_path = ROOT / cfg["training"]["dataset"]["train_ids_path"]
+        self.assertTrue(train_ids_path.is_file(), "v14 학습 ID 격리 파일이 필요합니다.")
+        train_ids = json.loads(train_ids_path.read_text(encoding="utf-8"))
+        self.assertEqual(len(train_ids), cfg["training"]["dataset"]["total_examples"])
+        self.assertEqual(train_ids, sorted(set(train_ids)))
+        test_ids = set(json.loads((ROOT / "configs/evaluation/v1/sets/test.json").read_text(encoding="utf-8")))
+        cal_ids = set(json.loads((ROOT / "configs/evaluation/v1/sets/calibration.json").read_text(encoding="utf-8")))
+        self.assertTrue(set(train_ids).isdisjoint(test_ids))
+        self.assertTrue(set(train_ids).isdisjoint(cal_ids))
 
         b_mode, b_cfg = resolve_mode_config(cfg, MODE_POSTTHINK_B512G)
         p_mode, p_cfg = resolve_mode_config(cfg, MODE_P0_LOCK)

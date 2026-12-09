@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import numpy as np
 
@@ -121,7 +121,13 @@ class PrecisionSpanTest(unittest.TestCase):
         }
         sem_db = SemanticStructureDB(catalog, tags)
         cfg = {
-            "dense": {"model": "fake", "revision": "1", "dimensions": 8, "max_tokens": 512, "batch_size": 4},
+            "dense": {
+                "model": "fake",
+                "revision": "1",
+                "dimensions": 8,
+                "max_tokens": 512,
+                "batch_size": 4,
+            },
             "chunking": {"block_lines": 6, "stride": 3},
             "retrieval": {
                 "bm25_k1": 1.2,
@@ -132,10 +138,19 @@ class PrecisionSpanTest(unittest.TestCase):
                 "dense_weight": 0.5,
                 "top_k": 5,
             },
-            "resolution": {"min_similarity": 0.65, "min_margin": 0.15, "adjacent_key_cost": 0.45},
+            "resolution": {
+                "min_similarity": 0.65,
+                "min_margin": 0.15,
+                "adjacent_key_cost": 0.45,
+            },
         }
         ret = HybridContextualRetriever(
-            catalog, cfg, chunk_strategy="blocks", use_dense=True, dense_encoder=_FakeEnc(), sem_db=sem_db
+            catalog,
+            cfg,
+            chunk_strategy="blocks",
+            use_dense=True,
+            dense_encoder=_FakeEnc(),
+            sem_db=sem_db,
         )
         return catalog, sem_db, ret, cfg
 
@@ -144,7 +159,10 @@ class PrecisionSpanTest(unittest.TestCase):
         hits = sem_db.query(company="HMM", keyword="터미널운영", limit=5)
         self.assertEqual(len(hits), 1)
         self.assertEqual(hits[0]["doc_id"], "doc_hmm")
-        self.assertEqual(hits[0]["tables"][0]["summary"], "사업부문별 당기·전기 매출액 및 비중(백만원)")
+        self.assertEqual(
+            hits[0]["tables"][0]["summary"],
+            "사업부문별 당기·전기 매출액 및 비중(백만원)",
+        )
 
     def test_line_span_excerpt_attaches_table_invariants_and_strips_filler(self):
         catalog, _, _, _ = self._build_env()
@@ -238,7 +256,12 @@ class PrecisionSpanTest(unittest.TestCase):
                         "call_id": "q1",
                         "name": "query_struct_db",
                         "arguments": json.dumps(
-                            {"company": "HMM", "period": None, "keyword": "기타", "doc_ids": None}
+                            {
+                                "company": "HMM",
+                                "period": None,
+                                "keyword": "기타",
+                                "doc_ids": None,
+                            }
                         ),
                     },
                 ], {"input_tokens": 500, "output_tokens": 60, "reasoning_tokens": 0}
@@ -266,13 +289,19 @@ class PrecisionSpanTest(unittest.TestCase):
             ], {"input_tokens": 800, "output_tokens": 55, "reasoning_tokens": 20}
 
         wf_multi = PrecisionSpanWorkflow(
-            sem_db, ret, cfg, tool_client=PrecisionToolClient(transport=multistep_transport)
+            sem_db,
+            ret,
+            cfg,
+            tool_client=PrecisionToolClient(transport=multistep_transport),
         )
         out2 = wf_multi.run_question(
-            "HMM 전기 기타 매출 비중 계산해줘", run_options={"effort": "tiered", "max_steps": 3}
+            "HMM 전기 기타 매출 비중 계산해줘",
+            run_options={"effort": "tiered", "max_steps": 3},
         )
         self.assertEqual(out2["telemetry"]["steps"], 2)
-        self.assertEqual(out2["telemetry"]["tools_used"], ["read_lines", "query_struct_db"])
+        self.assertEqual(
+            out2["telemetry"]["tools_used"], ["read_lines", "query_struct_db"]
+        )
         self.assertIn("11,700,224", out2["final_payload"]["contexts"][0]["text"])
         self.assertIn("터미널운영사업", out2["final_payload"]["contexts"][0]["text"])
 
@@ -331,8 +360,402 @@ class PrecisionSpanTest(unittest.TestCase):
             )
             self.assertEqual(r_fast["status"], "ok")
             self.assertEqual(r_fast["answer"], "전기 비중은 2.30%입니다.")
-            self.assertEqual(received[0]["chat_template_kwargs"]["enable_thinking"], False)
-            self.assertEqual(received[1]["chat_template_kwargs"]["enable_thinking"], True)
+            self.assertEqual(
+                received[0]["chat_template_kwargs"]["enable_thinking"], False
+            )
+            self.assertEqual(
+                received[1]["chat_template_kwargs"]["enable_thinking"], True
+            )
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_korean_dart_heading_hierarchy_and_footnote_parent_table_invariants(self):
+        # 결함 1·2 회귀: 같은 ### 레벨의 '3. 한국서부발전(주)' > '라. 생산설비의 현황' 계층과 표 하단 각주->부모표 연동을 검증한다.
+        text = "\n".join(
+            [
+                "### 3. 한국서부발전(주)",
+                "### 가. 생산능력",
+                "요약 내용",
+                "### 라. 생산설비의 현황",
+                "(단위 : 백만원)",
+                "| 자산 항목 | 기말 장부가액 |",
+                "| --- | ---: |",
+                "| 기계장치(*) | 5,120,000 |",
+                "| 합계 | 9,800,000 |",
+                "",
+                "(*) 차감 항목으로 구입전력비 조정액이 반영됨.",
+            ]
+        )
+        catalog = StructureCatalog(
+            [
+                {
+                    "document_id": "doc_kepco",
+                    "text": text,
+                    "source_references": [
+                        {
+                            "source_doc_id": 9001,
+                            "company": "한국전력",
+                            "doc_type": "사업보고서",
+                        }
+                    ],
+                }
+            ]
+        )
+        filing = catalog.filings_by_id["doc_kepco"]
+        # 기계장치 행(8행) 발췌 시 상위 회사 소제목(1행)과 하위 절(4행)이 모두 보존되어야 한다.
+        excerpt_row, _ = assemble_line_span_excerpt(
+            filing,
+            [[8, 8]],
+            "한국서부발전 기계장치 기말 장부가액은?",
+            max_chars=800,
+            span_policy="ultra_tight",
+        )
+        self.assertIn("### 3. 한국서부발전(주)", excerpt_row)
+        self.assertIn("### 라. 생산설비의 현황", excerpt_row)
+
+        # 표 바깥 각주 줄(11행)만 커밋되어도 바로 위 표의 단위(5행)·표머리글(6행)이 자동 부착되어야 한다.
+        excerpt_fn, _ = assemble_line_span_excerpt(
+            filing,
+            [[11, 11]],
+            "차감 항목으로 반영된 내역은?",
+            max_chars=800,
+            span_policy="ultra_tight",
+        )
+        self.assertIn("(단위 : 백만원)", excerpt_fn)
+        self.assertIn("| 자산 항목 | 기말 장부가액 |", excerpt_fn)
+        self.assertIn("구입전력비 조정액", excerpt_fn)
+
+    def test_long_cell_small_table_keeps_query_row_and_large_table_harvests_matching_rows(
+        self,
+    ):
+        # 결함 3 회귀: 행 수는 적지만 셀이 길어 예산을 초과하는 표에서 뒤쪽 질의 일치 행이 앞단 절단으로 사라지지 않아야 한다.
+        big_filler = "무관한일반설명문장" * 120
+        small_long_doc = "\n".join(
+            [
+                "| 구분 | 제품 | 상세 설명 |",
+                "| --- | --- | --- |",
+                f"| 메모리 | 일반DRAM | {big_filler} |",
+                "| 메모리 | 모바일DRAM | 1bnm LPDDR5X 동작속도 10.7Gbps 및 SOCAMM LPCAMM 확장 계획 |",
+                f"| 메모리 | 기타 | {big_filler} |",
+            ]
+        )
+        # 결함 4 회귀: 30행 초과 대형 표에서 앞쪽 행만 커밋되어도 같은 표 뒤쪽의 질의 핵심어 일치 행을 자동 수확해야 한다.
+        roster_lines = [
+            "| 순번 | 성명 | 직급 | 담당업무 |",
+            "| --- | --- | --- | --- |",
+        ]
+        for i in range(1, 36):
+            if i in (3, 30, 34):
+                roster_lines.append(
+                    f"| {i} | 임원{i} | 상무 | Mobile eXperience 개발실 담당임원 |"
+                )
+            else:
+                roster_lines.append(f"| {i} | 임원{i} | 상무 | 글로벌마케팅 일반지원 |")
+        large_table_doc = "\n".join(roster_lines)
+
+        catalog = StructureCatalog(
+            [
+                {
+                    "document_id": "doc_small_long",
+                    "text": small_long_doc,
+                    "source_references": [
+                        {
+                            "source_doc_id": 1,
+                            "company": "SK하이닉스",
+                            "doc_type": "사업보고서",
+                        }
+                    ],
+                },
+                {
+                    "document_id": "doc_roster",
+                    "text": large_table_doc,
+                    "source_references": [
+                        {
+                            "source_doc_id": 2,
+                            "company": "삼성전자",
+                            "doc_type": "사업보고서",
+                        }
+                    ],
+                },
+            ]
+        )
+        ex1, _ = assemble_line_span_excerpt(
+            catalog.filings_by_id["doc_small_long"],
+            [[1, 4]],
+            "1bnm LPDDR5X 동작속도와 SOCAMM LPCAMM 계획은?",
+            max_chars=900,
+            span_policy="balanced",
+        )
+        self.assertIn("| 구분 | 제품 | 상세 설명 |", ex1)
+        self.assertIn("1bnm LPDDR5X", ex1)
+        self.assertIn("SOCAMM", ex1)
+
+        ex2, _ = assemble_line_span_excerpt(
+            catalog.filings_by_id["doc_roster"],
+            [[1, 6]],
+            "Mobile eXperience 개발실 담당 상무는 몇 명인가?",
+            max_chars=1800,
+            span_policy="balanced",
+        )
+        self.assertIn("임원3", ex2)
+        self.assertIn("임원30", ex2)
+        self.assertIn("임원34", ex2)
+
+    def test_digit_prefixed_process_term_is_not_misrouted_as_company_typo(self):
+        # 1bnm 같은 숫자 접두 공정명이 'bnm'->HMM 오타로 오분류되지 않아야 한다.
+        from experimentals.u_10o0o.rag.adaptive_crag.routing_v2 import route_query
+
+        catalog, _, _, cfg = self._build_env()
+        plan = route_query(
+            "1bnm LPDDR5X의 동작 속도와 전력 효율은?",
+            {},
+            catalog,
+            cfg,
+            mode="batch_eval",
+        )
+        self.assertIsNone(plan.get("company"))
+
+    def test_h3_multidoc_rollover_and_scattered_table_row_harvest(self):
+        # 1~2문서로 축소 시 7,000자까지 캡이 열리고, 대형 표에서 멀리 떨어진 질의 일치 행이 확보되어야 한다.
+        from experimentals.u_10o0o.rag.adaptive_crag.assembler import (
+            assemble_multidoc_payload,
+            assemble_small_to_big_excerpt,
+        )
+        from experimentals.u_10o0o.rag.adaptive_crag.hybrid_retriever import (
+            DocCandidate,
+        )
+
+        rows = ["| 번호 | 항목 | 설명 |", "| --- | --- | --- |"]
+        for i in range(1, 45):
+            if i == 2:
+                rows.append(
+                    "| 2 | SRS 3.0 개선 | 제81기 전방 충돌 방지 및 운전 편의성 향상 |"
+                )
+            elif i == 42:
+                rows.append(
+                    "| 42 | LFA 2 개선 | 제80기 차선 유지 보조 및 횡방향 제어 성능 향상 |"
+                )
+            else:
+                rows.append(
+                    f"| {i} | 일반항목{i} | " + ("일반공정관리내용" * 15) + " |"
+                )
+        doc_text = "\n".join(rows)
+        self.assertGreater(len(doc_text), 5200)
+        catalog = StructureCatalog(
+            [
+                {
+                    "document_id": "doc_kia",
+                    "text": doc_text,
+                    "source_references": [
+                        {
+                            "source_doc_id": 10,
+                            "company": "기아",
+                            "doc_type": "사업보고서",
+                        }
+                    ],
+                }
+            ]
+        )
+        filing = catalog.filings_by_id["doc_kia"]
+        # 1) 예산이 문서보다 작아도(2,400자) 멀리 떨어진 SRS 3.0(4행)과 LFA 2(44행)를 함께 확보해야 한다.
+        ex, _ = assemble_small_to_big_excerpt(
+            filing,
+            "제81기 SRS 3.0과 제80기 LFA 2 개선 사항 비교",
+            [],
+            max_chars=2400,
+        )
+        self.assertIn("SRS 3.0 개선", ex)
+        self.assertIn("LFA 2 개선", ex)
+
+        # 2) 1문서 단독 전달 시 max_doc_chars=5200이어도 7,000자 미만 문서는 전문 보존되어야 한다.
+        cand = DocCandidate(
+            doc_idx=0,
+            document_id="doc_kia",
+            rrf_score=1.0,
+            bm25_rank=1,
+            dense_rank=1,
+            top_chunks=[],
+            source_references=[
+                {"source_doc_id": 10, "company": "기아", "doc_type": "사업보고서"}
+            ],
+        )
+        payload = assemble_multidoc_payload(
+            [cand],
+            catalog,
+            "SRS 3.0과 LFA 2 비교",
+            top_n=3,
+            total_budget=10800,
+            max_doc_chars=5200,
+        )
+        self.assertIn("LFA 2 개선", payload["contexts"][0]["text"])
+        self.assertGreater(len(payload["contexts"][0]["excerpt"]), 5200)
+
+    def test_same_company_exact_norm_credit_and_zero_false_positive(self):
+        # 동일 회사 대체 공시에 100% 정규화 원문이 있으면 인정하되, 타사 또는 이름 다른 행은 엄격히 거절한다.
+        from experimentals.u_10o0o.rag.adaptive_crag.run_precision_sweep import (
+            _eval_same_company_exact_norm,
+        )
+
+        docs = {
+            "d_gold": {
+                "document_id": "d_gold",
+                "text": "헤더\n| 1068 | 한상욱 | 상무 | Mobile eXperience 개발실 |",
+                "source_references": [
+                    {
+                        "source_doc_id": 1,
+                        "company": "삼성전자",
+                        "doc_type": "주주총회소집공고",
+                    }
+                ],
+            },
+            "d_alt_same_co": {
+                "document_id": "d_alt_same_co",
+                "text": "제목\n| 1068 | 한상욱 | 상무 | Mobile<br>eXperience 개발실 |",
+                "source_references": [
+                    {
+                        "source_doc_id": 2,
+                        "company": "삼성전자",
+                        "doc_type": "사업보고서",
+                    }
+                ],
+            },
+            "d_diff_officer": {
+                "document_id": "d_diff_officer",
+                "text": "제목\n| 1055 | 최호석 | 상무 | Mobile eXperience 개발실 |",
+                "source_references": [
+                    {
+                        "source_doc_id": 3,
+                        "company": "삼성전자",
+                        "doc_type": "사업보고서",
+                    }
+                ],
+            },
+            "d_other_co": {
+                "document_id": "d_other_co",
+                "text": "제목\n| 1068 | 한상욱 | 상무 | Mobile eXperience 개발실 |",
+                "source_references": [
+                    {"source_doc_id": 4, "company": "LG전자", "doc_type": "사업보고서"}
+                ],
+            },
+        }
+        item = {"document_id": "d_gold", "evidence_lines": [2]}
+
+        r_alt = _eval_same_company_exact_norm(
+            item,
+            docs,
+            [{"document_id": "d_alt_same_co", "text": docs["d_alt_same_co"]["text"]}],
+        )
+        self.assertTrue(r_alt["eff_all_lines"])
+        self.assertTrue(r_alt["alt_source_hit"])
+
+        r_diff = _eval_same_company_exact_norm(
+            item,
+            docs,
+            [{"document_id": "d_diff_officer", "text": docs["d_diff_officer"]["text"]}],
+        )
+        self.assertFalse(r_diff["eff_all_lines"])
+
+        r_other = _eval_same_company_exact_norm(
+            item,
+            docs,
+            [{"document_id": "d_other_co", "text": docs["d_other_co"]["text"]}],
+        )
+        self.assertFalse(r_other["eff_all_lines"])
+
+    def test_empty_first_cell_table_row_attaches_period_parent_row(self):
+        # 거래기간 등 _GROUP_COL_RE 외 열에서도 첫 셀이 비어 있는 행을 발췌하면 직전 비공백 기간행(1/4·2/4 분기)이 붙어야 한다.
+        lines = [
+            "| 거래기간 | 계약명 | 매입금액 |",
+            "| --- | --- | ---: |",
+            "| 1/4 분기 | 기타 매출 | 4 |",
+        ]
+        for i in range(1, 14):
+            lines.append(f"|  | 일반용역{i} | {i * 10} |")
+        lines.append("|  | 주부식대 및 식당 용역 | 8,067 |")
+        lines.append("| 2/4 분기 | 기타 매출 | 4 |")
+        for i in range(15, 29):
+            lines.append(f"|  | 일반용역{i} | {i * 10} |")
+        lines.append("|  | 주부식대 및 식당 용역 | 30,278 |")
+        catalog = StructureCatalog(
+            [
+                {
+                    "document_id": "doc_quarter",
+                    "text": "\n".join(lines),
+                    "source_references": [{"source_doc_id": 7951, "company": "삼성전자", "doc_type": "특수관계인거래"}],
+                }
+            ]
+        )
+        ex, _ = assemble_line_span_excerpt(
+            catalog.filings_by_id["doc_quarter"],
+            [[17, 17], [32, 32]],
+            "1/4 분기와 2/4 분기 간 주부식대 및 식당 용역 최대 거래금액 변화는?",
+            max_chars=1200,
+            span_policy="ultra_tight",
+        )
+        self.assertIn("1/4 분기", ex)
+        self.assertIn("2/4 분기", ex)
+        self.assertIn("8,067", ex)
+        self.assertIn("30,278", ex)
+
+    def test_postthink_stage1_checklist_only_injects_into_stage1_not_stage2(self):
+        # 2-Stage Post-Think에서 stage1_guide='checklist'는 Stage-1(Base)에만 주입되고 Stage-2(LoRA)는 원문 P0를 유지해야 한다.
+        received: list[dict] = []
+
+        class _TwoStageHandler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                received.append(body)
+                if len(received) == 1:
+                    content = "<think>\n검산 완료: 4.99%"
+                else:
+                    content = "감소율은 4.99%입니다."
+                resp = {
+                    "choices": [{"message": {"content": content}, "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 100, "completion_tokens": 20},
+                }
+                enc = json.dumps(resp, ensure_ascii=False).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(enc)))
+                self.end_headers()
+                self.wfile.write(enc)
+
+            def log_message(self, fmt, *args):
+                return
+
+        server = HTTPServer(("127.0.0.1", 0), _TwoStageHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            url = f"http://127.0.0.1:{server.server_address[1]}/v1/chat/completions"
+            res = call_chat_endpoint(
+                endpoint=url,
+                model="v14_a1_postthink_dual",
+                base_model="qwen3-14b-base",
+                messages=[
+                    {"role": "system", "content": "기본 P0 시스템 프롬프트"},
+                    {"role": "user", "content": "질문 본문"},
+                ],
+                max_tokens=1024,
+                temperature=0.0,
+                thinking_mode="postthink_b512g",
+                item_gen_mode="b512g",
+                think_budget=896,
+                answer_budget=768,
+                stage1_guide="checklist",
+            )
+            self.assertEqual(res["status"], "ok")
+            self.assertEqual(len(received), 2)
+            # Stage-1: Base 모델 + think_budget=896 + 체크리스트 포함
+            self.assertEqual(received[0]["model"], "qwen3-14b-base")
+            self.assertEqual(received[0]["max_tokens"], 896)
+            self.assertIn("체크리스트", received[0]["messages"][0]["content"])
+            # Stage-2: LoRA 모델 + 순수 P0 시스템 프롬프트 유지 + continue_final_message
+            self.assertEqual(received[1]["model"], "v14_a1_postthink_dual")
+            self.assertEqual(received[1]["messages"][0]["content"], "기본 P0 시스템 프롬프트")
+            self.assertTrue(received[1].get("continue_final_message"))
         finally:
             server.shutdown()
             server.server_close()

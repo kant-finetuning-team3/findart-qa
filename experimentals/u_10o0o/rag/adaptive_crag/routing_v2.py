@@ -271,7 +271,7 @@ def route_query(
             )
 
     subject_m = re.search(
-        r"(?<![A-Za-z가-힣])([A-Za-z가-힣]+?)(?:의|이\s*낸|가\s*낸|은|는|이|가|\s|$)",
+        r"(?<![A-Za-z0-9가-힣])([A-Za-z가-힣]+?)(?:의|이\s*낸|가\s*낸|은|는|이|가|\s|$)",
         q,
     )
     raw_cand = subject_m.group(1) if subject_m else (acronyms[0] if acronyms else None)

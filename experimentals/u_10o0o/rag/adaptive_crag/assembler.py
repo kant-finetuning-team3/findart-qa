@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 import re
 from typing import Any
 
@@ -26,6 +27,37 @@ _MULTIDOC_GUIDE = (
 _RATIO_OR_TOTAL_RE = re.compile(
     r"비중|비율|점유율|합계|총계|소계|전체|총\s*매출|증감|대비|차이"
 )
+_RARE_WORD_RE = re.compile(r"[a-zA-Z][a-zA-Z0-9&./-]{1,}|[가-힣]{2,}|\d+(?:[./]\d+)?")
+_GENERIC_STOPWORDS = {
+    "얼마", "얼마인가", "무엇", "무엇인가", "어떻게", "설명", "설명하시오", "설명하세요",
+    "비교", "기준", "대비", "경우", "항목", "현황", "관련", "포함", "각각", "구분",
+    "내용", "여부", "시사점", "변화", "어떠한가", "있는가", "있다면", "따른", "대한",
+    "통해", "위해", "당사", "회사", "연결", "별도", "당기", "전기", "주요", "구체적",
+    "있는", "되는", "하는", "및", "등", "수", "때", "중", "간", "별",
+}
+
+
+def _rare_query_weights(
+    query: str,
+    filing: FilingStructure,
+    idf_map: dict[str, float] | None,
+) -> dict[str, float]:
+    """질문에서 일반 질의어를 제외한 고-IDF 변별 토큰과 가중치를 계산한다."""
+    weights: dict[str, float] = {}
+    for w in (m.lower() for m in _RARE_WORD_RE.findall(query)):
+        if w in _GENERIC_STOPWORDS or len(w) < 2:
+            continue
+        for tok in tokenize_hybrid_lexical(w):
+            if tok in _GENERIC_STOPWORDS or len(tok) < 2 or tok not in filing.local_idf:
+                continue
+            base_w = float(idf_map[tok]) if (idf_map and tok in idf_map) else 3.0
+            if not ("가" <= tok[0] <= "힣"):
+                base_w *= 1.35
+            elif len(tok) >= 3:
+                base_w *= 1.2
+            if base_w >= 2.0:
+                weights[tok] = max(weights.get(tok, 0.0), base_w)
+    return weights
 
 
 def _joined_raw_length(raw_lines: list[str], indices: list[int]) -> int:
@@ -65,12 +97,11 @@ def _fit_prefix_within_budget(
     """예산 범위 안에서 소제목→단위→표머리글·상위행 순으로 우선 보존할 접두 줄을 선택한다."""
     raw_lines = filing.raw_lines
     start_len = len(raw_lines[start_idx])
-    heading = (
-        [filing.line_section_ancestors[start_idx][-1]]
-        if filing.line_section_ancestors[start_idx]
-        and filing.line_section_ancestors[start_idx][-1] < start_idx
-        else []
-    )
+    heading = [
+        anc
+        for anc in filing.line_section_ancestors[start_idx]
+        if anc < start_idx
+    ]
     tbl = filing.line_to_table.get(start_idx)
     unit = (
         [tbl.unit_line]
@@ -251,7 +282,140 @@ def assemble_small_to_big_excerpt(
                 ):
                     kept_suffix = cand
 
-    selected = sorted(set(cur_prefix) | set(range(cur_start, cur_end)) | set(kept_suffix))
+    selected_set = set(cur_prefix) | set(range(cur_start, cur_end)) | set(kept_suffix)
+
+    # 문서가 예산으로 잘린 경우, 멀리 떨어진 대형 표 일치 행과 동일 문서 내 미커버 핵심어 앵커를
+    # 윈도우 내 저점수 비핵심 줄과 교체해 비교·목록형 누락을 추가 비용 없이 보완한다.
+    rare_w = _rare_query_weights(query, filing, idf_map)
+    if rare_w:
+        protected = set(cur_prefix) | set(kept_suffix)
+        for tid in sorted(seen_tables):
+            tbl = filing.tables[tid]
+            if tbl.unit_line is not None and tbl.unit_line in selected_set:
+                protected.add(tbl.unit_line)
+            protected.update(hi for hi in tbl.header_lines if hi in selected_set)
+
+        def _rare_score(li: int) -> float:
+            return sum(rare_w[t] for t in (filing.line_tokens[li] & set(rare_w)))
+
+        def _swap_in(add_lines: set[int]) -> bool:
+            new_only = add_lines - selected_set
+            if not new_only:
+                return False
+            trial = set(selected_set | new_only)
+            if _joined_raw_length(raw_lines, sorted(trial)) <= max_chars:
+                selected_set.update(new_only)
+                protected.update(new_only)
+                return True
+            # 교체 후보: 보호 집합·추가 집합·강한 핵심어 일치 줄을 제외한 저점수 줄부터 제거
+            add_score = sum(_rare_score(li) for li in new_only)
+            evictable = sorted(
+                (i for i in selected_set if i not in protected and i not in new_only),
+                key=lambda i: (_rare_score(i), line_scores[i], -i),
+            )
+            evicted: set[int] = set()
+            evicted_rare = 0.0
+            for cand_i in evictable:
+                if _joined_raw_length(raw_lines, sorted(trial - evicted)) <= max_chars:
+                    break
+                r_sc = _rare_score(cand_i)
+                # 추가하려는 앵커보다 더 강한 핵심어 줄을 밀어내지 않도록 상한을 둔다.
+                if evicted_rare + r_sc >= add_score and add_score > 0:
+                    break
+                evicted.add(cand_i)
+                evicted_rare += r_sc
+            final_set = trial - evicted
+            if _joined_raw_length(raw_lines, sorted(final_set)) <= max_chars:
+                selected_set.clear()
+                selected_set.update(final_set)
+                protected.update(new_only)
+                return True
+            return False
+
+        # (1) 대형 표(>25행) 내 윈도우 바깥의 질의 핵심어 일치 행 수확
+        for tid in sorted(seen_tables):
+            tbl = filing.tables[tid]
+            tbl_rows = tbl.end_line - tbl.start_line
+            if tbl_rows <= 25:
+                continue
+            row_freqs: Counter[str] = Counter()
+            for r in range(tbl.start_line, tbl.end_line):
+                if r not in tbl.header_lines:
+                    row_freqs.update(filing.line_tokens[r] & set(rare_w))
+            max_freq = max(3, int(tbl_rows * 0.45))
+            cand_rows: list[tuple[float, int]] = []
+            for r in range(tbl.start_line, tbl.end_line):
+                if r in selected_set or r in tbl.header_lines:
+                    continue
+                matched = [
+                    t for t in (filing.line_tokens[r] & set(rare_w)) if row_freqs[t] <= max_freq
+                ]
+                if not matched:
+                    continue
+                sc = sum(rare_w[t] for t in matched)
+                if len(matched) >= 2 or sc >= 4.0:
+                    cand_rows.append((sc, r))
+            cand_rows.sort(key=lambda x: (-x[0], x[1]))
+            if cand_rows:
+                top_sc = cand_rows[0][0]
+                pulled = 0
+                for sc, r in cand_rows:
+                    if pulled >= 20 or sc < top_sc * 0.55:
+                        break
+                    add_s = {r}
+                    if r in tbl.row_groups:
+                        add_s.add(tbl.row_groups[r])
+                    if r in tbl.footnote_links:
+                        add_s.update(tbl.footnote_links[r])
+                    if _swap_in(add_s):
+                        pulled += 1
+
+        # (2) 동일 문서 내 완전히 누락된 희귀 질의 핵심어 앵커 보강(최대 2회)
+        for _ in range(2):
+            covered: set[str] = set()
+            for i in selected_set:
+                covered.update(filing.line_tokens[i])
+            uncovered = {t: w for t, w in rare_w.items() if t not in covered}
+            if not uncovered:
+                break
+            best_i, best_sc = -1, 0.0
+            for i in range(n_lines):
+                if i in selected_set or not raw_lines[i].strip():
+                    continue
+                hit = filing.line_tokens[i] & set(uncovered)
+                if not hit:
+                    continue
+                sc = sum(uncovered[t] for t in hit)
+                if sc > best_sc and (len(hit) >= 2 or sc >= 3.6):
+                    best_sc, best_i = sc, i
+            if best_i < 0:
+                break
+            anchor_add: set[int] = {best_i}
+            anchor_add.update(filing.line_section_ancestors[best_i])
+            t2 = filing.line_to_table.get(best_i)
+            if t2 is not None:
+                if t2.unit_line is not None:
+                    anchor_add.add(t2.unit_line)
+                anchor_add.update(t2.header_lines)
+                if best_i in t2.row_groups:
+                    anchor_add.add(t2.row_groups[best_i])
+                if t2.end_line - t2.start_line <= 10:
+                    anchor_add.update(range(t2.start_line, t2.end_line))
+                    anchor_add.update(t2.note_lines)
+                else:
+                    for off in (-1, 1, 2):
+                        nb = best_i + off
+                        if t2.start_line <= nb < t2.end_line:
+                            anchor_add.add(nb)
+            else:
+                for off in (-1, 1, 2):
+                    nb = best_i + off
+                    if 0 <= nb < n_lines and raw_lines[nb].strip():
+                        anchor_add.add(nb)
+            if not _swap_in(anchor_add):
+                break
+
+    selected = sorted(selected_set)
     excerpt = "\n".join(raw_lines[i] for i in selected)
     if len(excerpt) > max_chars:
         excerpt = excerpt[:max_chars]
@@ -463,12 +627,15 @@ def assemble_multidoc_payload(
 
     filings = [catalog.filings_by_id[c.document_id] for c in selected]
     raw_lengths = [len(f.raw_text) for f in filings]
+    # Pruner로 후보가 1~2문서로 줄면 총 예산 범위 안에서 문서당 캡을 7,000자까지 열어 끝단 절단을 방지한다.
+    effective_doc_cap = max(max_doc_chars, 7000) if len(selected) <= 2 else max_doc_chars
+    shares_eff = (0.55, 0.45) if len(selected) == 2 else shares
     if len(selected) == 1:
-        budgets = [min(raw_lengths[0], max_doc_chars)]
+        budgets = [min(raw_lengths[0], effective_doc_cap)]
     else:
         budgets = [
-            min(b, max_doc_chars)
-            for b in _allocate_char_budgets(raw_lengths, total_budget, shares)
+            min(b, effective_doc_cap)
+            for b in _allocate_char_budgets(raw_lengths, total_budget, shares_eff)
         ]
 
     contexts: list[dict[str, Any]] = []

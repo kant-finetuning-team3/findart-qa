@@ -1,68 +1,95 @@
-# FinDart Bounded Adaptive-CRAG + Contextual Hybrid RAG 실험 리포트 (`H0 → H4`)
+# FinDart RAG 실험 리포트 (`H0 → H5 v6` Precision-Span Tool-RAG + 배포 SFT 종단간 검증)
 
-- **실행 ID / 날짜**: `adaptive-crag-v1` · `2026-12-09`
+- **실행 ID / 날짜**: `adaptive-crag-v1` + `precision-span-v6` + `sft-e2e-v14` · `2026-12-09`
+- **배포 SFT 모델 (고정)**: [`aicampusLLM/team03`](https://huggingface.co/aicampusLLM/team03) (`v14_a1_postthink_dual`, Base `qwen3-14b-base`, vLLM 0.11.0 `--max-model-len 8192`)
 - **비교 기준선**: [`src/rag.py`](../../../../src/rag.py) (`BM25RetrieverAssembler`: `top1_p0` / `top3_multidoc`) 및 [`company_resolution/report.md`](../company_resolution/report.md) (`issuer-rag-structure-v5`)
-- **설정 · 코드 위치**: [`experiments.json`](configs/experiments.json) · [`dev_v2_120_ids.json`](configs/dev_v2_120_ids.json) · [`dialogues_v2.json`](configs/dialogues_v2.json)
-- **실행 산출물**: `data/experiments/u_10o0o/rag_adaptive_crag/` (`step1_sweep/results.json`, `step2_luna_sweep/axis_a_120.json`, `axis_a_120_v2.json`, `axis_b_100_v2.json`, `step4_multiturn/results_v2.json`, `rag_inputs_dev120_h3.jsonl`)
+- **핵심 코드·설정**:
+  - 설정: [`experiments.json`](configs/experiments.json) · [`dev_v2_120_ids.json`](configs/dev_v2_120_ids.json) · [`dialogues_v2.json`](configs/dialogues_v2.json)
+  - 1차(고회수 `H1~H4`): [`structure_db.py`](structure_db.py) · [`hybrid_retriever.py`](hybrid_retriever.py) · [`assembler.py`](assembler.py) · [`routing_v2.py`](routing_v2.py) · [`graph.py`](graph.py)
+  - 2차(정밀발췌 `H5` + 이중 채점 + 배포 SFT 종단간 평가): [`semantic_indexer.py`](semantic_indexer.py) · [`span_assembler.py`](span_assembler.py) · [`tools_v2.py`](tools_v2.py) · [`precision_graph.py`](precision_graph.py) · [`run_precision_sweep.py`](run_precision_sweep.py) · [`run_sft_endpoint_eval.py`](run_sft_endpoint_eval.py)
+- **실행 산출물(Git 제외)**: `data/experiments/u_10o0o/rag_adaptive_crag/`
+  - 구조·시맨틱 DB: `catalog_v2.sqlite3` (`doc_semantic` 905건, `table_semantic` 2,307건, `section` 6,176건, `filing_table` 2,350건, `row_group` 1,971건, `footnote_link` 5,721건, `total_row` 369건)
+  - 오프라인 3축·이중 채점: `step5_precision_sweep/axis_a_120_pareto_v5.json`, `step5_precision_sweep/axis_b_100_pareto_v5.json`, `step4_multiturn/results_v5.json`
+  - 실배포 SFT 종단간 결과: `sft_compare_inputs_v6/`, `sft_eval_dev120_p0lock/`, `sft_eval_dev120_b512g/`, `sft_eval_dev120_v6_b896_chk/`
 
-## 1. 핵심 결과 요약
+---
 
-### 1.1 Axis A — 무누수 신규 Dev 120 (`dev_v2_120_ids.json`, `N=120`)
+## 1. 최종 결론: 배포 SFT 종단간 검증 (`v14_a1_postthink_dual` 고정, 무누수 Dev 120)
 
-`v14_a1` SFT 학습 풀(`529`건)·Test(`1,299`)·Calibration(`57`) 공시 그룹과 0% 겹치는 10개 발행사 균형 Dev `120`문항에서의 오프라인 검색·발췌·레이턴시·토큰 비교 결과입니다.
+튜터가 배포한 Hugging Face Dedicated vLLM 0.11.0 서버(`qwen3-14b-base` + `v14_a1_postthink_dual`, `--max-model-len 8192`)에서 동일 무누수 Dev `120`문항을 추론하고, 공식 [`scripts/evaluate.py`](../../../../scripts/evaluate.py) (`pure_llm` 6-앵커 블라인드 Judge `gpt-6-luna`, `effort=low`)로 채점·쌍대 비교한 누적 결과다.
 
-| 구분 | `Hit@1` | `Hit@3` | `Hit@5` | `MRR@5` | `InCtx` | `AllLines` | `LineRec` | 평균 문자 | Luna 호출(입력/추론토큰) | 비고 |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
-| `H0_top1_p0` (`src/rag.py`) | 69 | 93 | 106 | 0.6949 | 69 | 66 (55.0%) | 0.5449 | - | 0회 | P50 `4.63ms` |
-| `H0_top3_multidoc` (`src/rag.py`) | 69 | 93 | 106 | 0.6949 | 93 | 86 (71.7%) | 0.7230 | - | 0회 | P50 `6.16ms` |
-| **`H1a` Contextual Blocks RRF (No LLM)** | **81** | **104** | 110~111 | **0.7731** | 103~104 | **98~99 (82.5%)** | 0.8174~0.8204 | 9,510 | 0회 | P50 `57~65ms` |
-| `H1b` Atomic Section/Table RRF | 73 | 101 | 107 | 0.7232 | 101 | 94 (78.3%) | 0.8204 | - | 0회 | 겹침 경계 부재로 `H1a` 대비 열세 |
-| `H2_select_low` *(20q 파일럿)* | - | - | 20/20 | - | 17/20 | 17/20 | 0.9684 | 3,236 | 20회 | Rank 1~3 정답 탈락 재현(`-15%p`) |
-| `H2_prune_medium` *(절 포함)* | - | - | 110 | - | 102 | 91 (75.8%) | 0.7976 | 5,466 | 120회 (`1.11M` / `r=47.7k`) | 비캐시 P50 `4.6~4.9s` · 과도한 절단 |
-| `H2_prune_low` *(절 포함)* | - | - | 110 | - | 103 | 95 (79.2%) | 0.8128 | 6,304 | 120회 (`1.11M` / `r=5.1k`) | 비캐시 P50 `2.43s` |
-| `H2_prune_none` *(절 포함)* | - | - | 110 | - | **107** | 97 (80.8%) | 0.8387 | 6,465 | 120회 (`1.11M` / `r=0`) | Rank 4~5 정답 `+4` 승격, 절 축소로 `-5`행 |
-| `H3_crag_prune_low_p1000` | - | - | **111** | - | 106 | 98 (81.7%) | 0.8356 | 6,745 | 120회 (`860k` / `r=4.9k`) | `struct_expand=16`, `requery=4` |
-| **`H2_doc_prune_none`** *(문서단위)* | - | - | 110 | - | **107** | **101 (84.2%)** | **0.8478** | 7,553 | 120회 (`1.11M` / `r=0`) | 비캐시 P50 `2.34s / P95 2.97s` |
-| **`H3_crag_doc_prune_none_skip`** *(최종)* | - | - | **111** | - | **107 (89.2%)** | **101 (84.2%)** | **0.8478** | 8,065 | **103회** (`945k` / `r=0`) | **`Adaptive Skip 17건 무손실` · `CRAG 6건` · `p0lock 27 / b512g 93`** |
+| 파이프라인 + 생성 모드 | **완전 충족 (`Full Pass`)** | 부분 충족 | 미흡 | 8,192 초과 실패 *(원본)* | **Judge 충분 근거율** | **근거 충분 시 14B 독해율** | 지문 밖 주장(환각) | 평균 입력 토큰 | 추론 지연 `P50` *(6병렬)* |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `H0_top3` (`p0lock`, 미보정 원본) | `37 / 120 (30.8%)` | 17 | 26 | **40건** | 70/120 (58.3%) | 52.9% (37/70) | - | 5,450+ | 27.3s |
+| `H3_HighRecall` (`p0lock`, 미보정 원본) | `44 / 120 (36.7%)` | 16 | 23 | **37건** | 75/120 (62.5%) | 58.7% (44/75) | - | 4,697+ | 26.3s |
+| `H0_top3` (`p0lock`, `max_tokens` 클램핑 보정) | `59 / 120 (49.2%)` | 26 | 34 | 1 *(원본 40)* | 102/120 (85.0%) | 57.8% (59/102) | 30건 | 6,109 | 31.9s |
+| `H3_HighRecall` (`p0lock`, `max_tokens` 클램핑 보정) | `59 / 120 (49.2%)` | 26 | 26 | 9 *(원본 37)* | 102/120 (85.0%) | 57.8% (59/102) | 24건 | 5,413 | 32.7s |
+| `H5_Balanced_low` (`p0lock`) | `63 / 120 (52.5%)` | 30 | 27 | **0** *(원본 0)* | **107/120 (89.2%)** | 58.9% (63/107) | 22건 | **1,613** | **16.4s** |
+| `H5_UltraTight_low` (`p0lock`) | `63 / 120 (52.5%)` | 33 | 24 | **0** *(원본 0)* | 99/120 (82.5%) | 63.6% (63/99) | 22건 | **797** | **13.5s** |
+| `H5_UltraTight_low` (2-Stage `b512g`) | `61 / 120 (50.8%)` | 37 | 22 | **0** *(원본 0)* | 97/120 (80.8%) | 62.9% (61/97) | 17건 | 793 | 61.2s |
+| `H5_Balanced_low` (`Adaptive Post-Think`) | `66 / 120 (55.0%)` | 32 | 22 | **0** *(원본 0)* | 105/120 (87.5%) | 62.9% (66/105) | - | 1,610 | 74.3s |
+| `H5_Balanced_low` (2-Stage `b512g`, `v5`) | `68 / 120 (56.7%)` | 32 | 20 | **0** *(원본 0)* | 105/120 (87.5%) | 64.8% (68/105) | 18건 | 1,609 | 75.5s |
+| **`H5_Balanced_v6` + Stage-1 체크리스트 + `think=896` (최종 우승)** | **`74 / 120 (61.7%)`** | **26** | **20** | **0** *(원본 0)* | **107/120 (89.2%)** | **`69.2% (74/107)`** | **`15건`** | **1,863** | **74.2s** |
 
-### 1.2 Axis B — 레거시 Dev 100 ([`rag-dev-ids.json`](../company_resolution/fixtures/rag-dev-ids.json), `N=100`)
+### 공식 쌍대 비교 (`scripts/evaluate.py compare --scope pipeline`)
+- **`H0_top3 (p0lock, 클램핑)` → `v6 (H5_Balanced_v6 + Stage-1 체크리스트 + think=896)`**: `both=50, base_only=9, cand_only=24` (**순증 `+15문항 (+12.5%p)`**, 미보정 원본 대비 **`+37문항 (+30.8%p)`**). 부분+완전 충족 `85 → 100/120 (83.3%)`, 실제 지문 밖 주장(환각) `30 → 15건 (-50.0%)`.
+- **`v5 (H5_Balanced + 2-Stage b512g)` → `v6 (Stage-1 체크리스트 + think=896 + RAG v6)`**: `both=62, base_only=6, cand_only=12` (**순증 `+6문항 (+5.0%p)`**, SFT 재학습 `0회`).
+  - `v5` 오답 해부에서 확인된 3대 병목(Stage-1 `<think>` 512토큰 절단 `31→15건`, 세부 항목·상대변화율·산술 `0.01%` 오차 `Q133`/`Q4255`, 표 첫 셀 공백 상위 기간행 누락 `Q6521`·명시 회사 타사 보조문서 차단)을 **Stage-1(`qwen3-14b-base`) 전용 체크리스트(Stage-2 `v14` LoRA는 원문 `P0` 유지)**와 결정론적 표 조립 보강으로 해결했으며, 지연도 `P50 75.5s → 74.2s`로 오히려 단축됐다.
 
-기존 [`company_resolution/report.md`](../company_resolution/report.md)와 완전 동일 100문항 비교 결과입니다.
+### 실서비스 1인 채팅 체감 지연 (`concurrency=1`, `H5_Balanced_low` 대표 3문항 실측)
+- **RAG 구간 (`gpt-6-luna`, `effort=low`)**: `Dev 120` 전체 `P50 1.72초 / P95 4.29초` (대표 3문항 `1.44~2.55초`).
+- **단일 사용자 총 E2E (RAG + L4 14B SFT)**:
+  - **`p0lock` (`52.5%`)**: 일반 조회·중간 복합 질의 **`~8.0초`** (장문 327토큰 답변 `22.2초`).
+  - **정식 2-Stage Post-Think (`56.7~61.7%`)**: 일반 조회 **`20.2초`**, 중간 복합 **`32.8초`**, 장문 복합 **`45.8초`**.
 
-| 구분 | `Hit@1` | `Hit@5` | `MRR@5` | `InCtx` | `AllLines` | `LineRec` | 입력 토큰 (Luna) |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 기존 `structure-v5` (Luna `medium` 루프, Top-2) | - | 95 | - | 68 | 55 | 0.5007 (`373/745`) | `1,202k` (`cross-v1` `1,441k` · `59/100`) |
-| `H0_top1_p0` (`src/rag.py`) | 65 | 92 | 0.7615 | 65 | 62 | 0.4617 | 0 |
-| `H0_top3_multidoc` (`src/rag.py`) | 65 | 92 | 0.7615 | 87 | 80 | 0.6993 | 0 |
-| `H1a` Contextual Blocks RRF (Top-2) | 75 | **99** | **0.8478** | 89 | 85 | 0.8013 | 0 |
-| `H1a` Contextual Blocks RRF (Top-3) | 75 | **99** | **0.8478** | 93 | **88** | 0.8188 | 0 |
-| **`H3_crag_doc_prune_none_skip`** | - | **99** | **0.8478** | **94** | **88** | **0.8805** | **`725k` (`84회`, 16% Skip)** |
-| `H3_crag_doc_prune_low` | - | **99** | **0.8478** | **94** | **88** | **0.8980** | `859k` (`100회`, `CRAG struct_expand=8`) |
+---
 
-### 1.3 Axis C — 멀티턴 30턴 시나리오 (`H4`, [`dialogues_v2.json`](configs/dialogues_v2.json))
+## 2. 오프라인 3축(회수율 · 노이즈 · 지연) 및 멀티턴 검증 (`v5`)
 
-- **전체 통과율**: **`30 / 30 (100.0%)`** (13개 스레드, 오타 보정 `HNN`/`삼성젼자`, 종목코드 `066570`, 약칭 `한전`, 본문 약어 `HMMA`, 단순 재표시 검색 0회, **1턴 원문 온디맨드 이력 확장(`history_expand`)**, 명시 출처 0건 차단, 모호성 `SK` 되묻기, 스레드 격리 전 항목 통과).
+- **오프라인 시맨틱 전처리 DB**: 전체 공시 `905`건 원문(`text` + `source_references`, QA·Test 0% 참조)을 `gpt-6-luna`로 1회 태깅(`LLM 895건` + HTTP 400 안전필터 폴백 `10건`, 표 요약 `2,307건`).
+- **이중 채점 기준** ([`run_precision_sweep.py`](run_precision_sweep.py)): `StrictAll`(`document_id` 고정)과 동일 회사·100% 원문 정규화 일치 대체 출처 지표 **`EffAll` (`Same-Co ExactNorm`, 거짓양성 0%)** 병기.
 
-## 2. 핵심 발견 및 설계 근거
+### 2.1 Axis A — 무누수 신규 Dev 120 (`dev_v2_120_ids.json`, `N=120`)
 
-1. **슬라이딩 문맥 블록(`H1a`) > 절·표 원자 분할(`H1b`)**: `H1a`는 4줄 겹침으로 표-본문-각주 경계 문맥을 동시에 유지해 `H1b` 대비 `Hit@1` +8~10건, `AllLines` +5건 우위를 보였다. 여기에 `<br>` 정규화(346/905 문서의 `br` 토큰 오염 제거)와 **표 불변식 Small-to-Big 조립**(`assembler.py`)을 결합해 생성 시 표·합계·각주를 온전히 복원했다.
-2. **Direct Selector(`95→68`) 대신 `Doc-Level Negative Pruner`**: LLM이 1~2개 문서·절을 직접 찍는 방식(`H2_select`, `sections_only`)은 `20q` 파일럿(`20→17`)과 `120q`(`101→95`) 모두에서 정답 행을 잘라냈다. 반대로 **문서 단위 타사 오검색 제거만 수행(`allow_section_trim=False`)**하면 Rank 4~5 정답을 Top-3로 승격(`InCtx 103→107`)시키면서도 절단 손실을 0건으로 막았다.
-3. **`gpt-6-luna` `reasoning.effort` 역전 현상 및 합의점**: `medium`(`r=47.7k`, `P50=4.9s`)과 `low`(`r=5.1k`, `P50=2.4s`)는 사고 토큰이 늘수록 과감하게 문서를 제거해 오히려 `InCtx`/`AllLines`가 하락했다. **`effort="none"` + Consensus `Adaptive Skip`**(`BM25`와 `Dense` 1순위가 일치하고 `bm25_margin_gap >= 0.18`이면 Luna 0회 스킵)이 **정확도(`InCtx 107/120`, `AllLines 101/120`)·지연(`비캐시 P50 ~2.2s, P95 ~2.9s`, 스킵 시 ~60ms)·비용(`945k`, 14~16% 호출 절감)** 모두에서 파레토 최적점이었다.
-4. **외부 API 안전 필터 폴백**: `axis_b` 내 특정 공시 본문이 OpenAI HTTP 400 콘텐츠 필터를 유발했으나, `graph.py`의 무손실 `H1` 폴백 가드로 중단 없이 `99/100 Hit@5`를 완주했다.
+| 구분 (Arm) | `Hit@5` | `InCtx` (`Eff`) | `StrictAll` | **`EffAll` (`Same-Co ExactNorm`)** | `LineRec` | 평균 문자 | 비정답 노이즈 | 신호 밀도 | 단일 문서율 | 1스텝 비율 | RAG 지연 `P50 / P95` |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `H0_top3` (`src/rag.py`) | 106 | 93 (96) | 86 (71.7%) | 90 (+4alt, 75.0%) | 0.7230 | 9,465.5 | 72.2% | 4.7% | 0.0% | - | 5.3ms / 9.4ms |
+| `H1a_no_luna` (Contextual RRF) | 110 | 104 (106) | **102 (85.0%)** | **104 (+2alt, 86.7%)** | 0.8250 | 9,511.8 | 70.2% | 4.9% | 0.0% | - | 62.2ms / 85.2ms |
+| `H3_HighRecall` | **111** | **105 (107)** | **102 (85.0%)** | **104 (+2alt, 86.7%)** | **0.8326** | 8,546.7 | 64.1% | 5.5% | 15.0% | 83.3% | 2.43s / **3.61s** |
+| **`H5_Balanced_low`** | 110 | 94 (**99**) | **89 (74.2%)** | **94 (+5alt, 78.3%)** | **0.7869** | **2,335.4** | **42.8%** | **18.0% (3.8×)** | **60.8%** | **75.8%** | **1.72s** / 4.29s |
+| `H5_Precision_low` (`ultra_tight`) | 110 | 92 (96) | 79 (65.8%) | 83 (+4alt, 69.2%) | 0.7534 | **1,102.0** | **30.2%** | **37.8% (8.0×)** | **89.2%** | **75.8%** | **1.72s** / 4.29s |
 
-## 3. 재현 방법 및 다음 단계
+### 2.2 Axis B — 레거시 Dev 100 ([`rag-dev-ids.json`](../company_resolution/fixtures/rag-dev-ids.json), `N=100`) & Axis C 멀티턴
+
+| 구분 (Arm) | `Hit@5` | `InCtx` (`Eff`) | `StrictAll` | `EffAll` | `LineRec` | 평균 문자 | 비정답 노이즈 | 신호 밀도 | 단일 문서율 | RAG `P50 / P95` |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 기존 `structure-v5` (Luna `medium`) | 95 | 68 | 55 | - | 0.5007 | - | - | - | - | - |
+| `H0_top3` (`src/rag.py`) | 92 | 87 (89) | 80 | 83 (+3alt) | 0.6993 | 9,471.0 | 73.2% | 4.9% | 0.0% | 4.9ms / 9.5ms |
+| `H3_HighRecall` | **99** | 93 (93) | **91** | **91** | **0.8497** | 7,523.0 | 59.1% | 6.6% | 25.0% | 2.09s / 3.10s |
+| **`H5_Balanced_low`** | **99** | 86 (87) | 79 | **80 (+1alt)** | 0.7114 | **2,302.6** | **33.0%** | **19.9% (4.0×)** | **67.0%** | **1.73s** / **3.08s** |
+| `H5_Precision_low` (`ultra_tight`) | **99** | 81 (82) | 73 | 74 (+1alt) | 0.6725 | **1,174.0** | **23.2%** | **38.4% (7.8×)** | **94.0%** | **1.73s** / **3.08s** |
+
+- **Axis C 멀티턴 30턴 시나리오 (`H4`, [`dialogues_v2.json`](configs/dialogues_v2.json))**: **`30 / 30 (100.0%)`** 통과(`results_v5.json`).
+
+---
+
+## 3. 실서비스 권장 조합 및 재현 명령
+
+- **최고 정확도 최종 우승 조합**: **`H5_Balanced_v6` (`gpt-6-luna`, `effort=low`, `max_steps=3`, RAG `P50 1.72s`) + `v14_a1_postthink_dual` 2-Stage Post-Think (`--think-budget 896 --stage1-guide checklist`)** → Dev 120 완전 충족 **`61.7% (74/120)`**, 근거 충분 시 독해율 **`69.2%`**, 부분+완전 **`83.3%`**, 환각 **`-50%`**, 8,192 초과 **`0건`**.
+- **저지연 빠른 답변 모드**: 동일 `H5_Balanced_v6`에 **`p0lock`** (`52.5%`, 1인 기준 **~8초**)을 UI 모드 토글("빠른 답변 / 정밀 분석") 또는 `Adaptive Post-Think`로 병행 제공.
 
 ```bash
 # 1) 단위·회귀 테스트 및 저장소 규약 검증
-.venv-rag/bin/python -m unittest discover -s experimentals/u_10o0o/rag/adaptive_crag/tests -v
-python3 -m unittest discover -s tests -v
+NO_PROXY=127.0.0.1,localhost python3 -m unittest discover -s tests -v
 python3 scripts/evaluate.py check-key
+NO_PROXY=127.0.0.1,localhost .venv-rag/bin/python -m unittest discover -s experimentals/u_10o0o/rag/adaptive_crag/tests -v
 
-# 2) Step 1~4 실행 및 우승 RAG 입력 내보내기
-.venv-rag/bin/python experimentals/u_10o0o/rag/adaptive_crag/run_retrieval_sweep.py
-.venv-rag/bin/python experimentals/u_10o0o/rag/adaptive_crag/run_luna_crag_sweep.py --env-file <ENV_PATH> --dataset axis_a --arms H1_no_luna H2_doc_prune_none H3_crag_doc_prune_none_skip --out data/experiments/u_10o0o/rag_adaptive_crag/step2_luna_sweep/axis_a_120_v2.json
-.venv-rag/bin/python experimentals/u_10o0o/rag/adaptive_crag/run_multiturn_eval.py --env-file <ENV_PATH> --out data/experiments/u_10o0o/rag_adaptive_crag/step4_multiturn/results_v2.json
-.venv-rag/bin/python experimentals/u_10o0o/rag/adaptive_crag/export_rag_inputs.py --env-file <ENV_PATH> --use-luna --luna-strategy prune --effort none --adaptive-skip --no-section-trim --enable-crag --out data/experiments/u_10o0o/rag_adaptive_crag/rag_inputs_dev120_h3.jsonl
+# 2) 최종 우승 v6 조합 재현 (Stage-1 체크리스트 + think_budget=896, Stage-2는 순수 P0 유지)
+.venv-rag/bin/python experimentals/u_10o0o/rag/adaptive_crag/run_sft_endpoint_eval.py infer \
+  --env-file .env \
+  --endpoint "${TUTOR_LLM_BASE_URL:-https://<tutor-hf-endpoint>/v1}/chat/completions" \
+  --model v14_a1_postthink_dual --base-model qwen3-14b-base \
+  --inputs data/experiments/u_10o0o/rag_adaptive_crag/sft_compare_inputs_v6/inputs_dev_h5_balanced_low.jsonl \
+  --out data/experiments/u_10o0o/rag_adaptive_crag/sft_eval_dev120_v6_b896_chk/preds_dev120_v6_b896_chk.jsonl \
+  --thinking-mode postthink_b512g --think-budget 896 --answer-budget 768 --stage1-guide checklist --workers 6 --resume
 ```
-
-- **후속 단계 (`Step 4` 14B 종단간 검증)**: 생성된 `data/experiments/u_10o0o/rag_adaptive_crag/rag_inputs_dev120_h3.jsonl`(각 문항의 `messages`, `contexts`, `generation_mode` 포함)을 RunPod GPU에서 [`v14_a1_postthink_dual`](../../../../configs/sft-postthink/v14.json)의 `p0lock` / `b512g` / **`adaptive_think`**(`generation_mode`에 따라 `p0lock` 27건 + `b512g` 93건 동적 전환) 및 `Base`로 추론한 뒤 `scripts/evaluate.py`로 `rag_breakdown`을 최종 비교한다.

@@ -29,6 +29,27 @@ _ACRONYM_RE = re.compile(r"(?<![A-Za-z0-9])[A-Z][A-Z0-9&]{1,11}(?![A-Za-z0-9])")
 _WORD_RE = re.compile(r"[a-z]+(?:&[a-z]+)?|\d+(?:[,.]\d+)*|[가-힣]+", re.I)
 
 _HEADING_LEVEL_RE = re.compile(r"^(#{1,6})\s+(.+)|^\*\*([^*]{2,100})\*\*$")
+_KO_ROMAN_HEAD_RE = re.compile(r"^[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩivxIVX]+\\?\.")
+_KO_NUM_HEAD_RE = re.compile(r"^\d+\\?\.(?!\d)")
+_KO_HANGUL_HEAD_RE = re.compile(r"^[가-힣]\\?\.")
+_KO_PAREN_NUM_RE = re.compile(r"^(?:\(\d+\)|\d+\\?\))")
+_KO_PAREN_HANGUL_RE = re.compile(r"^(?:\([가-힣]\)|[가-힣]\\?\))")
+
+
+def _korean_heading_sublevel(title: str) -> int:
+    """한국 전자공시 번호 위계(로마자 < 숫자 < 가나다 < 괄호숫자 < 괄호가나다) 세부 레벨을 반환한다."""
+    t = title.strip()
+    if _KO_ROMAN_HEAD_RE.match(t):
+        return 0
+    if _KO_NUM_HEAD_RE.match(t):
+        return 1
+    if _KO_HANGUL_HEAD_RE.match(t):
+        return 2
+    if _KO_PAREN_NUM_RE.match(t):
+        return 3
+    if _KO_PAREN_HANGUL_RE.match(t):
+        return 4
+    return 0
 _MARKER_RE = re.compile(r"\(\s*(?:\*+\d*|주\s*\d+)\s*\)")
 _UNIT_RE = re.compile(r"^[\s(*（\[]*단\s*위\s*[:：]")
 _NOTE_PREFIX_RE = re.compile(r"^\s*(?:\(\s*(?:\*+\d*|주\s*\d+)\s*\)|※|주\s*\d+[.)])")
@@ -181,14 +202,14 @@ class FilingStructure:
             if _is_heading_line(raw_s):
                 m = _HEADING_LEVEL_RE.fullmatch(norm)
                 if m and m.group(1):
-                    level = len(m.group(1))
                     title = m.group(2).strip()
+                    level = len(m.group(1)) * 10 + _korean_heading_sublevel(title)
                 elif m and m.group(3):
-                    level = 7
                     title = m.group(3).strip()
+                    level = 70 + _korean_heading_sublevel(title)
                 else:
-                    level = 6
                     title = norm.strip("#* ").strip()
+                    level = 60 + _korean_heading_sublevel(title)
                 stack = [(lvl, li, tt) for lvl, li, tt in stack if lvl < level]
                 stack.append((level, idx, title))
                 heading_points.append((idx, level, title))

@@ -508,9 +508,9 @@ class PrecisionSpanWorkflow:
         committed = state.get("committed")
         opts = state.get("run_options") or {}
         span_policy = str(opts.get("span_policy", "balanced"))
-        single_cap = int(opts.get("single_doc_max_chars", 3200))
-        multi_total = int(opts.get("multi_doc_total_chars", 5200))
-        multi_per = int(opts.get("multi_doc_per_doc_cap", 2400))
+        single_cap = int(opts.get("single_doc_max_chars", 3600))
+        multi_total = int(opts.get("multi_doc_total_chars", 5400))
+        multi_per = int(opts.get("multi_doc_per_doc_cap", 2600))
 
         evidences: list[dict[str, Any]] = []
         confidence = "medium"
@@ -552,17 +552,24 @@ class PrecisionSpanWorkflow:
                     )
                     if not strong_consensus:
                         confidence = "medium"
+                        confirmed_co = sr.get("filter_company")
                         for cand in sr["candidates"][:3]:
-                            if cand.document_id != chosen_did:
-                                evidences.append(
-                                    {
-                                        "doc_id": cand.document_id,
-                                        "line_ranges": [],
-                                        "reason": "검색 경합 보조 후보",
-                                    }
-                                )
-                                if len(evidences) >= 2:
-                                    break
+                            if cand.document_id == chosen_did:
+                                continue
+                            # 확정된 회사 필터가 있으면 타사 보조 문서를 절대 혼입하지 않는다.
+                            if confirmed_co:
+                                c_cos = self.catalog.filings_by_id[cand.document_id].company_set
+                                if confirmed_co not in c_cos:
+                                    continue
+                            evidences.append(
+                                {
+                                    "doc_id": cand.document_id,
+                                    "line_ranges": [],
+                                    "reason": "검색 경합 보조 후보",
+                                }
+                            )
+                            if len(evidences) >= 2:
+                                break
             # 커밋된 문서가 최상위에 오도록 retrieved_document_ids를 보강한다.
             for ev in reversed(evidences):
                 did = ev.get("doc_id")

@@ -7,6 +7,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
+import re
 import statistics
 import sys
 from typing import Any
@@ -42,6 +43,51 @@ from src.evaluation.catalog import corpus, select_key  # noqa: E402
 from src.evaluation.constants import CATALOG  # noqa: E402
 from src.evaluation.io import load  # noqa: E402
 from src.rag import BM25RetrieverAssembler  # noqa: E402
+
+
+_NORM_BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
+_NORM_WS_RE = re.compile(r"\s+")
+
+
+def _norm_exact(text: str) -> str:
+    """<br> 태그와 공백만 제거한 엄격 정규화 문자열을 반환한다(퍼지 매칭 없음)."""
+    return _NORM_WS_RE.sub("", _NORM_BR_RE.sub(" ", text)).lower()
+
+
+def _eval_same_company_exact_norm(
+    item: dict[str, Any],
+    docs: dict[str, dict[str, Any]],
+    contexts: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """동일 회사 대체 공시에 정답 근거 줄이 100% 정규화 원문 그대로 포함된 실질 회수 여부를 판정한다."""
+    gold_did = item["document_id"]
+    gold_cos = {sr["company"] for sr in docs[gold_did]["source_references"]}
+    raw_lines = docs[gold_did]["text"].splitlines()
+    ev_lines = [raw_lines[ln - 1].strip() for ln in item["evidence_lines"] if raw_lines[ln - 1].strip()]
+
+    # 엄격 동일 document_id 기준 포함 여부
+    gctx = next((c["text"] for c in contexts if c["document_id"] == gold_did), None)
+    strict_in = gctx is not None
+    strict_all = strict_in and all(ln in gctx for ln in ev_lines)
+    if strict_all:
+        return {"eff_in_contexts": True, "eff_all_lines": True, "alt_source_hit": False}
+
+    # 동일 회사의 다른 공시 컨텍스트에 정답 근거 줄이 100% 원문 정규화 일치로 들어있는지 검증한다.
+    same_co_texts = [
+        c["text"]
+        for c in contexts
+        if ({sr["company"] for sr in docs[c["document_id"]]["source_references"]} & gold_cos)
+    ]
+    if not same_co_texts:
+        return {"eff_in_contexts": strict_in, "eff_all_lines": False, "alt_source_hit": False}
+
+    joined_norm = _norm_exact("\n".join(same_co_texts))
+    alt_ok = bool(ev_lines) and all(_norm_exact(ln) in joined_norm for ln in ev_lines)
+    return {
+        "eff_in_contexts": strict_in or alt_ok,
+        "eff_all_lines": alt_ok,
+        "alt_source_hit": alt_ok,
+    }
 
 
 def _compute_noise_and_signal(
@@ -95,6 +141,9 @@ def _aggregate_3axis(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "hit_at_5": sum(r["rank"] is not None and r["rank"] <= 5 for r in rows),
         "in_contexts": sum(r["in_contexts"] for r in rows),
         "all_lines": sum(r["all_lines"] for r in rows),
+        "eff_in_contexts": sum(r.get("eff_in_contexts", r["in_contexts"]) for r in rows),
+        "eff_all_lines": sum(r.get("eff_all_lines", r["all_lines"]) for r in rows),
+        "alt_source_hits": sum(bool(r.get("alt_source_hit")) for r in rows),
         "line_recall": round(del_lines / req_lines, 4) if req_lines else 0.0,
         "mean_context_chars": round(statistics.mean(r["total_chars"] for r in rows), 1),
         "median_context_chars": round(statistics.median(r["total_chars"] for r in rows), 1),
@@ -138,9 +187,11 @@ def _eval_arm(
         lat_ms = out["effective_latency_ms"]
         base = _eval_case(item, docs, ret_ids, ctxs, lat_ms)
         ns = _compute_noise_and_signal(item, docs, ctxs)
+        alt = _eval_same_company_exact_norm(item, docs, ctxs)
         return {
             **base,
             **ns,
+            **alt,
             "effective_latency_ms": lat_ms,
             "steps": out.get("steps", 0),
             "tools_used": out.get("tools_used", []),
@@ -162,7 +213,8 @@ def _eval_arm(
     summary = _aggregate_3axis(rows)
     print(
         f"[{arm_name}] Hit@5={summary['hit_at_5']} | InCtx={summary['in_contexts']}/{summary['questions']} | "
-        f"AllLines={summary['all_lines']} | LineRec={summary['line_recall']} | "
+        f"StrictAll={summary['all_lines']} | EffAll={summary['eff_all_lines']} (+{summary['alt_source_hits']}alt) | "
+        f"LineRec={summary['line_recall']} | "
         f"Chars={summary['mean_context_chars']} | Noise={summary['noise_doc_ratio']*100:.1f}% | "
         f"Signal={summary['signal_ratio']*100:.1f}% | 1Doc={summary['single_doc_rate']*100:.1f}% | "
         f"1Step={summary['fast_path_1step_rate']*100:.1f}% (avg {summary['mean_steps']}) | "

@@ -4,20 +4,29 @@ from __future__ import annotations
 
 import hmac
 import logging
+import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException, Request, status
+from fastapi import FastAPI, Header, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from src.service.config import ServiceSettings
 from src.service.orchestrator import AVAILABLE_PROFILES, FinDartChatOrchestrator
+from src.service.run_manager import (
+    ChatRunManager,
+    RunCapacityError,
+    RunForbiddenError,
+    RunNotFoundError,
+)
 from src.service.schemas import (
     ChatRequest,
     ChatResponse,
+    ChatRunCancelResponse,
+    ChatRunCreateResponse,
     CompaniesResponse,
     DebugPinVerifyRequest,
     DebugPinVerifyResponse,
@@ -89,13 +98,33 @@ def _is_reserved_path(path_value: str) -> bool:
     return first_segment in _RESERVED_SPA_PREFIXES
 
 
+def _parse_last_event_id(raw_value: str | None) -> int:
+    """Last-Event-ID 헤더에서 0 이상의 정수 시퀀스 번호를 안전하게 파싱한다."""
+    if raw_value is None:
+        return 0
+    cleaned = raw_value.strip()
+    if not cleaned:
+        return 0
+    try:
+        parsed = int(cleaned)
+    except ValueError:
+        return 0
+    return max(0, parsed)
+
+
 def create_app(
     settings: ServiceSettings | None = None,
     orchestrator: FinDartChatOrchestrator | None = None,
+    run_manager: ChatRunManager | None = None,
     auto_initialize: bool = True,
 ) -> FastAPI:
     """FinDart 챗봇 FastAPI 애플리케이션 인스턴스를 생성한다."""
     resolved_settings = settings or ServiceSettings.load(load_dotenv_file=True)
+    resolved_run_manager = run_manager or ChatRunManager(
+        ttl_seconds=resolved_settings.run_ttl_sec,
+        max_buffered_runs=resolved_settings.max_buffered_runs,
+        heartbeat_seconds=resolved_settings.stream_heartbeat_sec,
+    )
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
@@ -112,6 +141,9 @@ def create_app(
         try:
             yield
         finally:
+            current_run_manager: ChatRunManager | None = application.state.run_manager
+            if current_run_manager is not None:
+                await current_run_manager.shutdown()
             current_orch: FinDartChatOrchestrator | None = application.state.orchestrator
             if current_orch is not None:
                 await current_orch.shutdown()
@@ -126,6 +158,7 @@ def create_app(
     )
     application.state.settings = resolved_settings
     application.state.orchestrator = orchestrator
+    application.state.run_manager = resolved_run_manager
 
     def _get_ready_orchestrator() -> FinDartChatOrchestrator:
         """초기화가 완료된 오케스트레이터를 반환하고 미준비 시 503 오류를 발생시킨다."""
@@ -277,6 +310,96 @@ def create_app(
                 "X-Accel-Buffering": "no",
             },
         )
+
+    @application.post(
+        "/api/v1/chat/runs",
+        response_model=ChatRunCreateResponse,
+        status_code=status.HTTP_202_ACCEPTED,
+    )
+    async def create_chat_run(
+        payload: ChatRequest,
+        request: Request,
+    ) -> ChatRunCreateResponse:
+        """가드를 1회 검증한 뒤 백그라운드 Resumable Run을 시작하고 run_id·run_token을 발급한다."""
+        orch = _get_ready_orchestrator()
+        _enforce_chat_guards(request, payload, orch)
+        resolved_thread_id = payload.thread_id or f"thread-{uuid.uuid4().hex[:12]}"
+        run_payload = (
+            payload
+            if payload.thread_id == resolved_thread_id
+            else payload.model_copy(update={"thread_id": resolved_thread_id})
+        )
+        try:
+            return await resolved_run_manager.start_run(
+                lambda: orch.stream_chat(run_payload),
+                thread_id=resolved_thread_id,
+            )
+        except RunCapacityError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=str(exc),
+            ) from exc
+
+    @application.get("/api/v1/chat/runs/{run_id}/stream")
+    async def stream_chat_run(
+        run_id: str,
+        after: int = Query(default=0, ge=0),
+        x_run_token: str | None = Header(default=None, alias="X-Run-Token"),
+        last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
+    ) -> StreamingResponse:
+        """X-Run-Token 검증 후 after/Last-Event-ID 기준 무손실 SSE 리플레이·실시간 스트림을 반환한다."""
+        effective_after = max(after, _parse_last_event_id(last_event_id))
+        try:
+            stream = resolved_run_manager.subscribe(
+                run_id,
+                run_token=x_run_token,
+                after=effective_after,
+            )
+        except RunNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=str(exc),
+            ) from exc
+        except RunForbiddenError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=str(exc),
+            ) from exc
+
+        return StreamingResponse(
+            stream,
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    @application.post(
+        "/api/v1/chat/runs/{run_id}/cancel",
+        response_model=ChatRunCancelResponse,
+    )
+    async def cancel_chat_run(
+        run_id: str,
+        x_run_token: str | None = Header(default=None, alias="X-Run-Token"),
+    ) -> ChatRunCancelResponse:
+        """X-Run-Token 검증 후 실행 중인 백그라운드 Run을 멱등하게 중단한다."""
+        try:
+            return await resolved_run_manager.cancel_run(
+                run_id,
+                run_token=x_run_token,
+            )
+        except RunNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=str(exc),
+            ) from exc
+        except RunForbiddenError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=str(exc),
+            ) from exc
 
     @application.get("/api/v1/docs/{document_id}", response_model=DocumentResponse)
     async def get_document(document_id: str) -> DocumentResponse:

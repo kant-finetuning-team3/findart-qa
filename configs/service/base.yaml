@@ -6,6 +6,12 @@ service:
   version: "0.1.0"
   # Swagger(/docs)·ReDoc(/redoc)·OpenAPI(/openapi.json) 노출 여부 (local.yaml에서만 true)
   docs_enabled: false
+  # 완료·실패·취소된 Resumable Run 인메모리 버퍼 보존 시간(초)
+  run_ttl_sec: 600
+  # 인메모리 버퍼에 보관할 최대 Run 수
+  max_buffered_runs: 200
+  # SSE 유휴 keep-alive 코멘트(: ping) 전송 간격(초)
+  stream_heartbeat_sec: 15.0
 
 llm:
   # 튜터 14B 공급자: openai_compat | mock

@@ -22,6 +22,7 @@ ThinkingMode = Literal[
     "endpoint_default",
 ]
 FeedbackRating = Literal["up", "down"]
+RunStatus = Literal["running", "completed", "failed", "cancelled"]
 
 
 class ChatRequest(BaseModel):
@@ -266,3 +267,21 @@ class DebugPinVerifyResponse(BaseModel):
 
     ok: bool
     pin_required: bool
+
+
+class ChatRunCreateResponse(BaseModel):
+    """백그라운드 Resumable Run 생성(POST /api/v1/chat/runs) 응답 스키마."""
+
+    run_id: str
+    run_token: str
+    thread_id: str
+    status: RunStatus
+    created_at: str
+
+
+class ChatRunCancelResponse(BaseModel):
+    """백그라운드 Resumable Run 중단(POST /api/v1/chat/runs/{run_id}/cancel) 응답 스키마."""
+
+    run_id: str
+    status: RunStatus
+    cancelled: bool

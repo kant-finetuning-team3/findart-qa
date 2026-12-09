@@ -10,6 +10,7 @@ import time
 import uuid
 from collections import defaultdict
 from collections.abc import AsyncIterator, Iterable, Sequence
+from contextlib import aclosing
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -56,6 +57,7 @@ SSEEventName = Literal[
     "diagnostics",
     "done",
     "error",
+    "cancelled",
 ]
 
 AVAILABLE_PROFILES: tuple[RagProfile, ...] = (
@@ -1156,6 +1158,7 @@ class FinDartChatOrchestrator:
         )
         trace_id = trace.trace_id
         trace_url = trace.langfuse_trace_url
+        answer_parts: list[str] = []
 
         try:
             # 1) status 이벤트: 검색·라우팅 시작 알림
@@ -1304,7 +1307,6 @@ class FinDartChatOrchestrator:
             # 4) 14B 실시간 토큰 스트리밍
             emit_thinking = request.include_thinking or request.include_diagnostics
             thinking_parts: list[str] = []
-            answer_parts: list[str] = []
             usage: dict[str, int] = {}
             llm_meta: dict[str, Any] = {}
             t_gen_start = time.perf_counter()
@@ -1321,50 +1323,67 @@ class FinDartChatOrchestrator:
                 },
             ) as gen_span:
                 try:
-                    async for chunk in self.llm_client.stream_chat(
-                        stage.messages,
-                        thinking_mode=request.thinking_mode,
-                        generation_mode_hint=stage.generation_mode,
-                    ):
-                        if chunk.kind == "status":
-                            stage_name = chunk.status or "generating"
-                            status_msg = chunk.text or (
-                                "추론 서버를 깨우고 있습니다…"
-                                if stage_name == "warming_up"
-                                else (
-                                    "공시 근거를 검산하고 있습니다…"
-                                    if stage_name == "thinking"
-                                    else "답변을 생성하고 있습니다."
+                    async with aclosing(
+                        self.llm_client.stream_chat(
+                            stage.messages,
+                            thinking_mode=request.thinking_mode,
+                            generation_mode_hint=stage.generation_mode,
+                        )
+                    ) as llm_stream:
+                        async for chunk in llm_stream:
+                            if chunk.kind == "status":
+                                stage_name = chunk.status or "generating"
+                                status_msg = chunk.text or (
+                                    "추론 서버를 깨우고 있습니다…"
+                                    if stage_name == "warming_up"
+                                    else (
+                                        "공시 근거를 검산하고 있습니다…"
+                                        if stage_name == "thinking"
+                                        else "답변을 생성하고 있습니다."
+                                    )
                                 )
-                            )
-                            yield SSEEvent(
-                                event="status",
-                                data={
-                                    "stage": stage_name,
-                                    "message": status_msg,
-                                    "thread_id": thread_id,
-                                    "trace_id": trace_id,
-                                    "profile": profile,
-                                },
-                            )
-                        elif chunk.kind == "thinking_delta" and chunk.text:
-                            thinking_parts.append(chunk.text)
-                            if emit_thinking:
                                 yield SSEEvent(
-                                    event="thinking_delta",
-                                    data={"delta": chunk.text},
+                                    event="status",
+                                    data={
+                                        "stage": stage_name,
+                                        "message": status_msg,
+                                        "thread_id": thread_id,
+                                        "trace_id": trace_id,
+                                        "profile": profile,
+                                    },
                                 )
-                        elif chunk.kind == "delta" and chunk.text:
-                            if ttft_ms is None:
-                                ttft_ms = round(
-                                    (time.perf_counter() - t_gen_start) * 1000.0, 2
-                                )
-                            answer_parts.append(chunk.text)
-                            yield SSEEvent(event="delta", data={"delta": chunk.text})
-                        elif chunk.kind == "usage" and chunk.usage:
-                            usage = dict(chunk.usage)
-                        elif chunk.kind == "meta" and chunk.metadata:
-                            llm_meta.update(chunk.metadata)
+                            elif chunk.kind == "thinking_delta" and chunk.text:
+                                thinking_parts.append(chunk.text)
+                                if emit_thinking:
+                                    yield SSEEvent(
+                                        event="thinking_delta",
+                                        data={"delta": chunk.text},
+                                    )
+                            elif chunk.kind == "delta" and chunk.text:
+                                if ttft_ms is None:
+                                    ttft_ms = round(
+                                        (time.perf_counter() - t_gen_start) * 1000.0, 2
+                                    )
+                                answer_parts.append(chunk.text)
+                                yield SSEEvent(event="delta", data={"delta": chunk.text})
+                            elif chunk.kind == "usage" and chunk.usage:
+                                usage = dict(chunk.usage)
+                            elif chunk.kind == "meta" and chunk.metadata:
+                                llm_meta.update(chunk.metadata)
+                except (asyncio.CancelledError, GeneratorExit):
+                    generation_ms = round(
+                        (time.perf_counter() - t_gen_start) * 1000.0, 2
+                    )
+                    gen_span.update(
+                        output="".join(answer_parts),
+                        status_message="cancelled",
+                        metadata={
+                            "cancelled": True,
+                            "ttft_ms": ttft_ms,
+                            "generation_ms": generation_ms,
+                        },
+                    )
+                    raise
                 except Exception as exc:  # noqa: BLE001
                     err = (
                         exc
@@ -1554,6 +1573,20 @@ class FinDartChatOrchestrator:
                 },
             )
             yield SSEEvent(event="done", data=response.model_dump())
+        except (asyncio.CancelledError, GeneratorExit):
+            # 명시적 중단 또는 조기 종료 시 완료 턴으로 SQLite에 저장하지 않고 Langfuse를 cancelled로 마감한다.
+            total_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
+            trace.finish(
+                output={"answer": "".join(answer_parts), "cancelled": True},
+                status="cancelled",
+                status_message="cancelled",
+                metadata={
+                    "latency_ms": total_ms,
+                    "profile": profile,
+                    "cancelled": True,
+                },
+            )
+            raise
         finally:
             trace.finish()
 

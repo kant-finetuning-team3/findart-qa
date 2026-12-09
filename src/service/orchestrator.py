@@ -1385,21 +1385,28 @@ class FinDartChatOrchestrator:
                     )
                     raise
                 except Exception as exc:  # noqa: BLE001
-                    err = (
-                        exc
-                        if isinstance(exc, ModelCallError)
-                        else ModelCallError(str(exc))
-                    )
+                    if isinstance(exc, ModelCallError):
+                        err = exc
+                    else:
+                        logger.exception("오케스트레이터 답변 생성 중 예기치 않은 오류")
+                        err = ModelCallError(
+                            "일시적인 서버 오류로 답변을 생성하지 못했습니다. "
+                            "잠시 후 '다시 답변'을 눌러 다시 시도해 주세요.",
+                            code="internal_error",
+                            internal_detail=str(exc),
+                        )
                     generation_ms = round(
                         (time.perf_counter() - t_gen_start) * 1000.0, 2
                     )
                     total_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
+                    internal_status_msg = err.internal_detail or err.message
                     gen_span.update(
                         level="ERROR",
-                        status_message=err.message,
+                        status_message=internal_status_msg,
                         metadata={
                             "error_code": err.code,
                             "status_code": err.status_code,
+                            "error_detail": err.internal_detail,
                             "effective_thinking_mode": llm_meta.get(
                                 "effective_thinking_mode"
                             ),
@@ -1448,13 +1455,14 @@ class FinDartChatOrchestrator:
                         error_code=err.code,
                     )
                     trace.finish(
-                        output={"error": err.message},
+                        output={"error": err.message, "error_code": err.code},
                         status="model_call_failed",
                         level="ERROR",
-                        status_message=err.message,
+                        status_message=internal_status_msg,
                         metadata={
                             "error_code": err.code,
                             "status_code": err.status_code,
+                            "error_detail": err.internal_detail,
                             "latency_ms": total_ms,
                         },
                     )

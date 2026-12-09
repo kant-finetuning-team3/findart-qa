@@ -135,6 +135,7 @@ export interface RagChatTurn {
   progressText?: string;
   citations: RagCitation[];
   escalation: RagEscalation | null;
+  errorCode?: string;
   errorMessage?: string;
   feedbackGiven?: "helpful" | "needs_improvement";
   feedbackPending?: boolean;

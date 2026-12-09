@@ -671,6 +671,56 @@ class HFEndpointClientTest(unittest.TestCase):
                 )
             )
 
+    def test_error_normalization_hides_upstream_http_status_and_raw_exception_details(
+        self,
+    ) -> None:
+        """업스트림 HTTP 400·5xx·타임아웃 예외가 사용자 메시지에 내부 코드·원문·토큰을 노출하지 않아야 한다."""
+        import httpx
+        import openai
+        from src.service.llm_client import _normalize_openai_error
+
+        req = httpx.Request("POST", "https://example.endpoints.huggingface.cloud/v1/chat/completions")
+
+        # 1. 일반 업스트림 HTTP 400(파라미터 오류 등) -> 내부 상세는 internal_detail에만 남고 사용자 문구는 안전해야 한다.
+        resp_400 = httpx.Response(400, request=req)
+        exc_400 = openai.BadRequestError(
+            "invalid continue_final_message with Bearer hf_secret_token_999",
+            response=resp_400,
+            body={"error": {"message": "invalid continue_final_message"}},
+        )
+        err_400 = _normalize_openai_error(exc_400)
+        self.assertEqual(err_400.code, "http_400")
+        self.assertEqual(err_400.status_code, 400)
+        self.assertNotIn("HTTP 400", err_400.message)
+        self.assertNotIn("튜터 모델", err_400.message)
+        self.assertNotIn("continue_final_message", err_400.message)
+        self.assertIn("다시 답변", err_400.message)
+        self.assertIn("continue_final_message", err_400.internal_detail or "")
+        self.assertNotIn("hf_secret_token_999", err_400.internal_detail or "")
+
+        # 2. vLLM 컨텍스트 길이 초과 HTTP 400 -> context_overflow 코드와 구체적 질문 안내로 정규화되어야 한다.
+        exc_ctx = openai.BadRequestError(
+            "This model's maximum context length is 8192 tokens. However, your request has 9100 input tokens.",
+            response=resp_400,
+            body=None,
+        )
+        err_ctx = _normalize_openai_error(exc_ctx)
+        self.assertEqual(err_ctx.code, "context_overflow")
+        self.assertEqual(err_ctx.status_code, 400)
+        self.assertNotIn("HTTP 400", err_ctx.message)
+        self.assertIn("공시 내용", err_ctx.message)
+
+        # 3. 타임아웃·연결·예기치 않은 예외는 원시 예외 문자열을 사용자 문구에 포함하면 안 된다.
+        err_timeout = _normalize_openai_error(openai.APITimeoutError(request=req))
+        self.assertEqual(err_timeout.code, "timeout")
+        self.assertTrue(err_timeout.retryable)
+        self.assertNotIn("튜터 모델", err_timeout.message)
+
+        err_generic = _normalize_openai_error(RuntimeError("internal_secret_boom_1234"))
+        self.assertEqual(err_generic.code, "model_call_failed")
+        self.assertNotIn("internal_secret_boom_1234", err_generic.message)
+        self.assertIn("internal_secret_boom_1234", err_generic.internal_detail or "")
+
 
 if __name__ == "__main__":
     unittest.main()

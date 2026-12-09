@@ -59,6 +59,8 @@ export interface RagChatWorkspaceProps {
   activeThreadId?: string | null;
   feedbackItems?: RagFeedbackItem[];
   isRunning: boolean;
+  submitDisabled?: boolean;
+  submitDisabledMessage?: string;
   isSavingDoc?: boolean;
   enableDocumentManager?: boolean;
   viewportHeightClassName?: string;
@@ -81,6 +83,7 @@ export interface RagChatWorkspaceProps {
   onResolveFeedback?: (feedbackId: string, resolvedDocId?: string) => Promise<void> | void;
   onParseUploadedFile?: (file: File) => Promise<{ title?: string; markdown: string }>;
   headerExtra?: ReactNode;
+  statusBanner?: ReactNode;
   citationGroupBy?: RagCitationGroupBy;
   citationNumbering?: RagCitationNumbering;
   renderTurnFooter?: (turn: RagChatTurn) => ReactNode;
@@ -138,6 +141,8 @@ export function RagChatWorkspace({
   activeThreadId,
   feedbackItems = [],
   isRunning,
+  submitDisabled = false,
+  submitDisabledMessage,
   isSavingDoc: _isSavingDoc = false,
   enableDocumentManager = false,
   viewportHeightClassName = "h-[100dvh]",
@@ -152,6 +157,7 @@ export function RagChatWorkspace({
   onResolveFeedback: _onResolveFeedback,
   onParseUploadedFile: _onParseUploadedFile,
   headerExtra,
+  statusBanner,
   citationGroupBy = "docId",
   citationNumbering = "hierarchical",
   renderTurnFooter,
@@ -193,6 +199,12 @@ export function RagChatWorkspace({
   }, [draft, mode]);
 
   useEffect(() => {
+    if (!submitDisabled) {
+      setInputError("");
+    }
+  }, [submitDisabled]);
+
+  useEffect(() => {
     const vp = viewportRef.current;
     if (!vp || isEmpty) return;
     const distanceFromBottom = vp.scrollHeight - vp.scrollTop - vp.clientHeight;
@@ -225,6 +237,12 @@ export function RagChatWorkspace({
       return;
     }
     if (isRunning) return;
+    if (submitDisabled) {
+      setInputError(
+        submitDisabledMessage || "공시 검색 인덱스를 초기화하고 있습니다. 잠시 후 다시 시도해 주세요.",
+      );
+      return;
+    }
     setInputError("");
     setDraft("");
     onSendQuestion(text);
@@ -661,6 +679,7 @@ export function RagChatWorkspace({
 
           {/* Center Chat Column */}
           <div className="relative flex min-w-0 flex-1 flex-col bg-white">
+            {statusBanner}
             <main
               ref={viewportRef}
               onScroll={handleViewportScroll}
@@ -766,7 +785,7 @@ export function RagChatWorkspace({
                           </span>
                           <button
                             type="submit"
-                            disabled={isRunning}
+                            disabled={isRunning || submitDisabled}
                             style={{ backgroundColor: theme.accent }}
                             className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl px-4 text-xs font-semibold text-white transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                           >
@@ -787,8 +806,9 @@ export function RagChatWorkspace({
                         <button
                           key={ex.label}
                           type="button"
+                          disabled={isRunning || submitDisabled}
                           onClick={() => submitDraft(ex.question)}
-                          className="group flex min-h-[54px] w-full min-w-0 cursor-pointer items-center justify-between gap-3 overflow-hidden rounded-xl border border-slate-200/90 bg-white/90 px-4 py-3 text-left transition-all hover:border-slate-400 hover:bg-slate-50/90"
+                          className="group flex min-h-[54px] w-full min-w-0 cursor-pointer items-center justify-between gap-3 overflow-hidden rounded-xl border border-slate-200/90 bg-white/90 px-4 py-3 text-left transition-all hover:border-slate-400 hover:bg-slate-50/90 disabled:cursor-not-allowed disabled:opacity-55"
                         >
                           <div className="min-w-0 flex-1 overflow-hidden">
                             <span
@@ -963,7 +983,7 @@ export function RagChatWorkspace({
                                   {onRetryTurn ? (
                                     <button
                                       type="button"
-                                      disabled={isRunning}
+                                      disabled={isRunning || submitDisabled}
                                       onClick={() => onRetryTurn(turn.id)}
                                       className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-45"
                                     >
@@ -1231,7 +1251,7 @@ export function RagChatWorkspace({
                       ) : (
                         <button
                           type="submit"
-                          disabled={isRunning}
+                          disabled={isRunning || submitDisabled}
                           style={{ backgroundColor: theme.accent }}
                           className="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1 rounded-xl px-3.5 text-xs font-semibold text-white transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                         >

@@ -537,6 +537,18 @@ class ServiceConfigSeparationTest(unittest.TestCase):
                 ServiceSettings.load("production", env=partial)
             self.assertIn(missing_key, str(ctx.exception))
 
+    def test_local_dev_api_port_defaults_match_between_makefile_and_vite(self) -> None:
+        """Makefile과 Vite 개발 프록시의 기본 로컬 API 포트·리로더 감시 범위 계약이 일치해야 한다."""
+        makefile_text = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
+        vite_text = (REPO_ROOT / "web" / "vite.config.ts").read_text(encoding="utf-8")
+
+        self.assertIn("API_PORT ?= 8001", makefile_text)
+        self.assertIn("--reload-dir src --reload-dir configs/service", makefile_text)
+        self.assertIn("--port $(API_PORT)", makefile_text)
+        self.assertIn("API_PORT=$(API_PORT) npm --prefix web run dev", makefile_text)
+        self.assertIn('process.env.API_PORT?.trim() || "8001"', vite_text)
+        self.assertIn("target: `http://127.0.0.1:${apiPort}`", vite_text)
+
 
 if __name__ == "__main__":
     unittest.main()

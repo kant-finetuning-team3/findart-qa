@@ -893,6 +893,23 @@ class ResumableRunsIntegrationTests(unittest.IsolatedAsyncioTestCase):
         frames = [wire async for wire in r4_stream]
         self.assertTrue(any("event: cancelled" in wire for wire in frames))
 
+    async def test_unhandled_stream_exception_emits_sanitized_internal_error(self) -> None:
+        """백그라운드 스트림 미처리 예외가 원시 예외 문자열을 클라이언트로 노출하면 안 된다."""
+        manager = ChatRunManager(ttl_seconds=60.0, max_buffered_runs=10)
+
+        async def _boom() -> AsyncIterator[tuple[str, dict[str, Any]]]:
+            yield ("status", {"stage": "retrieving"})
+            raise RuntimeError("secret_internal_stack_path_/opt/findart")
+
+        created = await manager.start_run(_boom, thread_id="thr-boom")
+        stream = manager.subscribe(created.run_id, run_token=created.run_token)
+        wires = [wire async for wire in stream]
+        error_wires = [w for w in wires if "event: error" in w]
+        self.assertEqual(len(error_wires), 1)
+        self.assertIn('"error_code": "internal_error"', error_wires[0])
+        self.assertNotIn("secret_internal_stack_path", error_wires[0])
+        self.assertIn("다시 답변", error_wires[0])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -47,6 +47,8 @@ export function DebugPinDialog({ onVerified, onClose }: DebugPinDialogProps) {
     } catch (err) {
       if (err instanceof RagApiError && err.status === 403) {
         setErrorMessage("비밀번호가 일치하지 않습니다. 다시 확인해 주세요.");
+      } else if (err instanceof RagApiError && err.status === 429) {
+        setErrorMessage("비밀번호 입력 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.");
       } else {
         setErrorMessage("확인 중 일시적인 오류가 발생했습니다. 다시 시도해 주세요.");
       }

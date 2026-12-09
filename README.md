@@ -122,8 +122,9 @@ make setup
 # 2) 비밀 전용 6키 템플릿 복사 후 필수 비밀 입력 (local 프로파일: HF_CALL_TOKEN, OPENAI_API_KEY, LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY)
 cp .env.example .env
 
-# 3) 풀스택 로컬 개발 서버 동시 실행 (권장: FastAPI API :8000 정적서빙 비활성 + Vite HMR :5173)
-#    - 브라우저 접속: http://127.0.0.1:5173 (/api -> 127.0.0.1:8000 자동 프록시, Ctrl+C로 동시 종료)
+# 3) 풀스택 로컬 개발 서버 동시 실행 (권장: FastAPI API :8001 정적서빙 비활성 + Vite HMR :5173)
+#    - 브라우저 접속: http://127.0.0.1:5173 (/api -> 127.0.0.1:8001 자동 프록시, Ctrl+C로 동시 종료)
+#    - API 포트 변경이 필요할 때: make dev API_PORT=8002
 #    - 비밀 0개 오프라인 모의 풀스택 실행: make dev-mock
 #    - 개별 실행이 필요할 때: make server-dev / make web-dev / make server / make server-mock
 make dev

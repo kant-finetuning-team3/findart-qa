@@ -42,6 +42,20 @@ _VLLM_INPUT_TOKS_RE = re.compile(
     re.IGNORECASE,
 )
 _VLLM_MESSAGES_TOKS_RE = re.compile(r"\((\d+)\s+in the messages", re.IGNORECASE)
+_SECRET_TOKEN_RE = re.compile(
+    r"(?:Bearer\s+\S+|(?:hf_|sk-|pk-lf-|sk-lf-)[A-Za-z0-9_\-]+)",
+    re.IGNORECASE,
+)
+
+
+def _summarize_upstream_detail(exc: Exception, *, max_chars: int = 500) -> str:
+    """업스트림 예외에서 서버 로그·추적용 상세 사유를 추출하고 토큰 패턴을 마스킹한다."""
+    raw = _extract_error_text(exc)
+    compact = " ".join(raw.split())
+    masked = _SECRET_TOKEN_RE.sub("<REDACTED>", compact)
+    if len(masked) > max_chars:
+        return masked[:max_chars].rstrip() + "…"
+    return masked
 
 
 class ModelCallError(RuntimeError):
@@ -54,12 +68,14 @@ class ModelCallError(RuntimeError):
         code: str = "model_call_failed",
         status_code: int | None = None,
         retryable: bool = False,
+        internal_detail: str | None = None,
     ) -> None:
         super().__init__(message)
         self.message = message
         self.code = code
         self.status_code = status_code
         self.retryable = retryable
+        self.internal_detail = internal_detail
 
 
 class SplitDelta(NamedTuple):
@@ -311,44 +327,77 @@ def _extract_usage_dict(usage_obj: Any) -> dict[str, int] | None:
 
 
 def _normalize_openai_error(exc: Exception) -> ModelCallError:
-    """OpenAI SDK 및 httpx 예외를 일관된 ModelCallError로 변환한다."""
+    """OpenAI SDK·httpx 예외를 사용자 안전 메시지와 서버 추적용 상세 사유로 분리 정규화한다."""
     if isinstance(exc, ModelCallError):
         return exc
+    detail = _summarize_upstream_detail(exc)
     if isinstance(exc, openai.APITimeoutError):
+        logger.warning("원격 LLM 응답 시간 초과: %s", detail)
         return ModelCallError(
-            f"튜터 모델 응답 시간이 초과되었습니다: {exc}",
+            "답변 생성 시간이 초과되었습니다. 잠시 후 '다시 답변'을 눌러 다시 시도해 주세요.",
             code="timeout",
             status_code=None,
             retryable=True,
+            internal_detail=detail,
         )
     if isinstance(exc, openai.APIConnectionError):
+        logger.warning("원격 LLM 연결 실패: %s", detail)
         return ModelCallError(
-            f"튜터 모델 엔드포인트 연결에 실패했습니다: {exc}",
+            "답변 서버와 일시적으로 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.",
             code="connection_error",
             status_code=None,
             retryable=True,
+            internal_detail=detail,
         )
     if isinstance(exc, openai.APIStatusError):
         status = int(exc.status_code)
         retryable = status in {429, 500, 502, 503, 504}
+        if status == 429:
+            code = "http_429"
+            user_message = (
+                "현재 요청이 몰려 답변 생성이 지연되고 있습니다. 잠시 후 다시 시도해 주세요."
+            )
+        elif status == 400 and parse_vllm_context_overflow(exc) is not None:
+            code = "context_overflow"
+            user_message = (
+                "참고할 공시 내용이 너무 길어 답변을 생성하지 못했습니다. "
+                "질문을 더 구체적으로 나누어 다시 질문해 주세요."
+            )
+        else:
+            code = f"http_{status}"
+            user_message = (
+                "일시적인 서버 오류로 답변을 생성하지 못했습니다. "
+                "잠시 후 '다시 답변'을 눌러 다시 시도해 주세요."
+            )
+        logger.warning(
+            "원격 LLM HTTP 오류 (code=%s, status=%d): %s",
+            code,
+            status,
+            detail,
+        )
         return ModelCallError(
-            f"튜터 모델 엔드포인트가 HTTP {status} 오류를 반환했습니다.",
-            code=f"http_{status}",
+            user_message,
+            code=code,
             status_code=status,
             retryable=retryable,
+            internal_detail=detail,
         )
     if isinstance(exc, (openai.APIError, httpx.HTTPError)):
+        logger.warning("원격 LLM 통신 오류: %s", detail)
         return ModelCallError(
-            f"튜터 모델 호출 중 통신 오류가 발생했습니다: {exc}",
+            "답변 서버와의 통신 중 일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
             code="api_error",
             status_code=None,
             retryable=True,
+            internal_detail=detail,
         )
+    logger.warning("원격 LLM 호출 중 예기치 않은 오류: %s", detail)
     return ModelCallError(
-        f"튜터 모델 호출 중 예기치 않은 오류가 발생했습니다: {exc}",
+        "일시적인 서버 오류로 답변을 생성하지 못했습니다. 잠시 후 '다시 답변'을 눌러 다시 시도해 주세요.",
         code="model_call_failed",
         status_code=None,
         retryable=False,
+        internal_detail=detail,
     )
 
 
@@ -777,9 +826,12 @@ class OpenAICompatTutorLLM:
                 resp = await client.chat.completions.create(**kwargs)
                 choices = getattr(resp, "choices", None) or []
                 if not choices:
+                    logger.warning("원격 LLM 응답에 choices 항목이 비어 있습니다.")
                     raise ModelCallError(
-                        "튜터 모델 응답에 생성 결과가 비어 있습니다.",
+                        "답변을 생성하지 못했습니다. 잠시 후 '다시 답변'을 눌러 다시 시도해 주세요.",
                         code="empty_response",
+                        retryable=True,
+                        internal_detail="empty_choices",
                     )
                 msg = choices[0].message
                 reasoning = getattr(msg, "reasoning_content", None) or getattr(

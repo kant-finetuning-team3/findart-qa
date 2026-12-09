@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import logging
 import uuid
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
@@ -42,6 +43,12 @@ from src.service.storage import extract_client_ip
 logger = logging.getLogger(__name__)
 
 _RESERVED_SPA_PREFIXES = ("api", "docs", "redoc", "openapi.json")
+_INITIALIZING_REASON = (
+    "공시 코퍼스·검색 인덱스를 초기화하고 있습니다. 잠시 후 다시 시도해 주세요."
+)
+_INIT_FAILED_REASON = (
+    "공시 코퍼스 초기화에 실패해 서비스를 준비하지 못했습니다. 잠시 후 다시 시도해 주세요."
+)
 
 
 def _verify_pin(provided: str | None, expected: str) -> bool:
@@ -117,6 +124,7 @@ def create_app(
     orchestrator: FinDartChatOrchestrator | None = None,
     run_manager: ChatRunManager | None = None,
     auto_initialize: bool = True,
+    background_initialize: bool = False,
 ) -> FastAPI:
     """FinDart 챗봇 FastAPI 애플리케이션 인스턴스를 생성한다."""
     resolved_settings = settings or ServiceSettings.load(load_dotenv_file=True)
@@ -133,14 +141,41 @@ def create_app(
         if orch is None:
             orch = FinDartChatOrchestrator(resolved_settings)
             application.state.orchestrator = orch
-        if auto_initialize and not orch.is_ready:
+
+        init_task: asyncio.Task[None] | None = None
+
+        async def _run_initialize() -> None:
             try:
                 await orch.initialize_async()
+                logger.info(
+                    "공시 코퍼스·검색 인덱스 초기화 완료 (문서 %d건)",
+                    orch.document_count,
+                )
+            except asyncio.CancelledError:
+                raise
             except Exception as exc:  # noqa: BLE001
                 logger.error("서비스 코퍼스 초기화 실패(fail-closed 유지): %s", exc)
+
+        if auto_initialize and not orch.is_ready:
+            if background_initialize:
+                logger.info(
+                    "백그라운드에서 공시 코퍼스·검색 인덱스 초기화를 시작합니다."
+                )
+                init_task = asyncio.create_task(
+                    _run_initialize(),
+                    name="findart-orchestrator-init",
+                )
+                application.state.init_task = init_task
+            else:
+                await _run_initialize()
         try:
             yield
         finally:
+            if init_task is not None and not init_task.done():
+                init_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await init_task
+            application.state.init_task = None
             current_run_manager: ChatRunManager | None = application.state.run_manager
             if current_run_manager is not None:
                 await current_run_manager.shutdown()
@@ -159,15 +194,29 @@ def create_app(
     application.state.settings = resolved_settings
     application.state.orchestrator = orchestrator
     application.state.run_manager = resolved_run_manager
+    application.state.background_initialize = background_initialize
+    application.state.init_task = None
+
+    def _resolve_unready_reason(
+        orch: FinDartChatOrchestrator | None,
+        *,
+        default_message: str,
+    ) -> str:
+        """미준비 상태에서 내부 경로·예외 원문을 노출하지 않는 안전한 한국어 사유를 반환한다."""
+        if orch is not None and orch.init_error:
+            return _INIT_FAILED_REASON
+        active_init: asyncio.Task[None] | None = application.state.init_task
+        if active_init is not None and not active_init.done():
+            return _INITIALIZING_REASON
+        return default_message
 
     def _get_ready_orchestrator() -> FinDartChatOrchestrator:
         """초기화가 완료된 오케스트레이터를 반환하고 미준비 시 503 오류를 발생시킨다."""
         orch: FinDartChatOrchestrator | None = application.state.orchestrator
         if orch is None or not orch.is_ready:
-            reason = (
-                orch.init_error
-                if orch is not None and orch.init_error
-                else "서비스가 아직 준비되지 않았습니다."
+            reason = _resolve_unready_reason(
+                orch,
+                default_message="서비스가 아직 준비되지 않았습니다.",
             )
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -190,7 +239,7 @@ def create_app(
             if not pin_lock.allowed:
                 raise HTTPException(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                    detail="디버그 PIN 시도 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+                    detail="점검 모드 비밀번호 시도 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요.",
                     headers={"Retry-After": str(pin_lock.retry_after_seconds)},
                 )
             provided_pin = request.headers.get("x-debug-pin")
@@ -201,12 +250,12 @@ def create_app(
                 if not pin_rl.allowed:
                     raise HTTPException(
                         status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                        detail="디버그 PIN 시도 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+                        detail="점검 모드 비밀번호 시도 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요.",
                         headers={"Retry-After": str(pin_rl.retry_after_seconds)},
                     )
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
-                    detail="디버그 모드 PIN 인증이 필요합니다.",
+                    detail="점검 모드 비밀번호 인증이 필요합니다.",
                 )
 
         rl_decision = orch.storage.check_and_record_rate_limit(client_ip, scope="chat")
@@ -234,10 +283,9 @@ def create_app(
         )
         reason: str | None = None
         if not is_ready:
-            reason = (
-                orch.init_error
-                if orch is not None and orch.init_error
-                else "서비스가 아직 초기화되지 않았습니다."
+            reason = _resolve_unready_reason(
+                orch,
+                default_message="서비스가 아직 초기화되지 않았습니다.",
             )
         body = HealthResponse(
             status="ready" if is_ready else "not_ready",
@@ -485,7 +533,7 @@ def create_app(
             if not pin_rl.allowed:
                 raise HTTPException(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                    detail="디버그 PIN 시도 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+                    detail="점검 모드 비밀번호 시도 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요.",
                     headers={"Retry-After": str(pin_rl.retry_after_seconds)},
                 )
 
@@ -563,10 +611,10 @@ if TYPE_CHECKING:
 
 
 def __getattr__(name: str) -> Any:
-    """모듈 수준 `app` 접근 시 지연 생성해 import 시점의 비밀 검증 부작용을 방지한다."""
+    """모듈 수준 `app` 접근 시 실서버용 백그라운드 초기화 앱을 지연 생성한다."""
     if name == "app":
         global _default_app
         if _default_app is None:
-            _default_app = create_app()
+            _default_app = create_app(background_initialize=True)
         return _default_app
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

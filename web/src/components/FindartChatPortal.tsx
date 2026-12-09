@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { SlidersHorizontal } from "lucide-react";
+import { Loader2, SlidersHorizontal } from "lucide-react";
 import { DebugPinDialog } from "@/components/DebugPinDialog";
 import { DiagnosticsDrawer } from "@/components/DiagnosticsDrawer";
 import { FindartSourcePanel } from "@/components/FindartSourcePanel";
@@ -22,9 +22,12 @@ import {
   RagRunStreamError,
   cancelChatRun,
   deleteThread,
+  deriveServiceReadiness,
   fetchHealth,
   fetchThread,
   findRecoveredThreadTurn,
+  formatUserFacingStreamError,
+  getHealthRefetchInterval,
   mapSourcesToCitations,
   sendFeedback,
   shouldFinalizeUnterminatedStream,
@@ -151,8 +154,19 @@ export function FindartChatPortal() {
     queryKey: ["findart-health"],
     queryFn: ({ signal }) => fetchHealth(signal),
     staleTime: 60_000,
-    retry: 1,
+    retry: false,
+    refetchInterval: (query) => getHealthRefetchInterval(query.state.data, query.state.status),
   });
+  const { refetch: refetchHealth } = healthQuery;
+
+  const serviceReadiness = useMemo(
+    () =>
+      deriveServiceReadiness({
+        data: healthQuery.data,
+        isError: healthQuery.isError,
+      }),
+    [healthQuery.data, healthQuery.isError],
+  );
 
   useEffect(() => {
     const serverDefault = healthQuery.data?.default_thinking_mode;
@@ -306,7 +320,7 @@ export function FindartChatPortal() {
           statusLabel: turn.answer ? "답변 중단" : "연결 만료",
           errorMessage: turn.answer
             ? "이전 응답 연결이 만료되어 일부 답변만 표시되었습니다. 필요하면 다시 시도해 주세요."
-            : "이전 응답의 연결 시간이 만료되었습니다. 아래 다시 시도 버튼을 눌러 주세요.",
+            : "이전 응답의 연결 시간이 만료되었습니다. 아래 '다시 답변' 버튼을 눌러 주세요.",
         }),
         { persistImmediately: true },
       );
@@ -468,7 +482,10 @@ export function FindartChatPortal() {
                     turn.diagnostics,
                   latencyMs: ev.data.latency_ms,
                   modelVersion: ev.data.model_version,
-                  errorMessage: ev.data.error_message ?? undefined,
+                  errorCode: ev.data.error_code ?? undefined,
+                  errorMessage: ev.data.error_message
+                    ? formatUserFacingStreamError(ev.data.error_code, ev.data.error_message)
+                    : undefined,
                 }),
                 { persistImmediately: true },
               );
@@ -498,9 +515,11 @@ export function FindartChatPortal() {
                   profile: ev.data.profile,
                   latencyMs: ev.data.latency_ms,
                   modelVersion: ev.data.model_version,
-                  errorMessage:
-                    ev.data.error_message ||
-                    "답변 생성 중 일시적인 오류가 발생했습니다. 아래 다시 시도 버튼을 눌러 주세요.",
+                  errorCode: ev.data.error_code ?? "model_call_failed",
+                  errorMessage: formatUserFacingStreamError(
+                    ev.data.error_code,
+                    ev.data.error_message,
+                  ),
                 }),
                 { persistImmediately: true },
               );
@@ -551,15 +570,29 @@ export function FindartChatPortal() {
               runToken: undefined,
               status: "error",
               statusLabel: "연결 만료",
-              errorMessage: "응답 연결 확인이 만료되었습니다. 아래 다시 시도 버튼을 눌러 주세요.",
+              errorMessage: "응답 연결 확인이 만료되었습니다. 아래 '다시 답변' 버튼을 눌러 주세요.",
             }),
             { persistImmediately: true },
           );
         } else {
+          const isServerStreamError =
+            err instanceof RagRunStreamError &&
+            typeof err.status === "number" &&
+            err.status >= 500;
+          if (
+            isServerStreamError ||
+            err instanceof RagRunStreamError ||
+            !(err instanceof RagApiError) ||
+            err.status >= 500
+          ) {
+            void refetchHealth();
+          }
           const message =
             err instanceof RagApiError
               ? err.message
-              : "일시적인 연결 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.";
+              : isServerStreamError
+                ? "일시적인 서버 오류가 발생했습니다. 잠시 후 아래 '다시 답변' 버튼을 눌러 다시 시도해 주세요."
+                : "일시적인 연결 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.";
           updateTurn(
             currentThreadId,
             turnId,
@@ -570,6 +603,14 @@ export function FindartChatPortal() {
               runToken: undefined,
               status: turn.answer ? "answered" : "error",
               statusLabel: turn.answer ? "답변 중단" : "답변 생성 실패",
+              errorCode:
+                err instanceof RagRunStreamError
+                  ? err.status
+                    ? `stream_http_${err.status}`
+                    : `stream_${err.code}`
+                  : err instanceof RagApiError
+                    ? `api_http_${err.status}`
+                    : "network_error",
               errorMessage: message,
             }),
             { persistImmediately: true },
@@ -581,7 +622,7 @@ export function FindartChatPortal() {
         }
       }
     },
-    [recoverExpiredTurn, rekeyThreadId, updateTurn],
+    [recoverExpiredTurn, refetchHealth, rekeyThreadId, updateTurn],
   );
 
   // 마운트 시 진행 중인 실행(running + runId + runToken)을 자동 재개하고, 언마운트 시 구독만 해제한다.
@@ -765,6 +806,9 @@ export function FindartChatPortal() {
             { persistImmediately: true },
           );
         } else {
+          if (!(err instanceof RagApiError) || err.status >= 500) {
+            void refetchHealth();
+          }
           const message =
             err instanceof RagApiError
               ? err.message
@@ -779,6 +823,8 @@ export function FindartChatPortal() {
               runToken: undefined,
               status: "error",
               statusLabel: "답변 생성 실패",
+              errorCode:
+                err instanceof RagApiError ? `api_http_${err.status}` : "network_error",
               errorMessage: message,
             }),
             { persistImmediately: true },
@@ -790,6 +836,7 @@ export function FindartChatPortal() {
       attachToRun,
       debugMode,
       debugPin,
+      refetchHealth,
       rekeyThreadId,
       selectedProfile,
       selectedThinkingMode,
@@ -1036,6 +1083,17 @@ export function FindartChatPortal() {
     </div>
   );
 
+  const statusBanner = serviceReadiness.bannerText ? (
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex flex-none items-center justify-center gap-2 border-b border-amber-200/80 bg-amber-50/90 px-4 py-2 text-xs font-medium text-amber-900"
+    >
+      <Loader2 className="size-3.5 shrink-0 animate-spin text-amber-700" aria-hidden="true" />
+      <span>{serviceReadiness.bannerText}</span>
+    </div>
+  ) : null;
+
   return (
     <>
       <RagChatWorkspace
@@ -1055,10 +1113,13 @@ export function FindartChatPortal() {
         threads={threads}
         activeThreadId={activeThreadId}
         isRunning={isRunning}
+        submitDisabled={!serviceReadiness.canSubmit}
+        submitDisabledMessage={serviceReadiness.blockedSubmitMessage ?? undefined}
         enableDocumentManager={false}
         citationGroupBy="docTitle"
         citationNumbering="hierarchical"
         headerExtra={headerExtra}
+        statusBanner={statusBanner}
         onSendQuestion={handleSendQuestion}
         onCancelRun={handleCancelRun}
         onRetryTurn={handleRetryTurn}
@@ -1093,6 +1154,7 @@ export function FindartChatPortal() {
                     profile={turn.profile}
                     modelVersion={turn.modelVersion}
                     latencyMs={turn.latencyMs}
+                    errorCode={turn.errorCode}
                   />
                 ) : null
             : undefined

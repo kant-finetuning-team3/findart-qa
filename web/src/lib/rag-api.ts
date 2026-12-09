@@ -406,11 +406,18 @@ async function extractErrorDetail(res: Response): Promise<string | undefined> {
   return undefined;
 }
 
-function buildFriendlyHttpError(status: number, detail?: string): RagApiError {
-  if (status === 429) {
+const TECHNICAL_LEAK_RE =
+  /(?:HTTP\s+\d{3}|튜터\s*모델|엔드포인트|Traceback|Exception|Error:|\/opt\/|\/home\/|\/tmp\/)/i;
+
+const DEFAULT_SERVER_RETRY_MESSAGE =
+  "일시적인 서버 오류로 답변을 생성하지 못했습니다. 잠시 후 아래 '다시 답변' 버튼을 눌러 다시 시도해 주세요.";
+
+/** HTTP 상태 코드를 사용자 친화적 한국어 오류로 변환하며 5xx·검증 오류의 내부 detail은 차단한다. */
+export function buildFriendlyHttpError(status: number, detail?: string): RagApiError {
+  if (status === 400 || status === 422) {
     return new RagApiError(
-      detail || "잠시 요청이 몰려 응답을 제한하고 있습니다. 잠시 후 다시 질문해 주세요.",
-      429,
+      "요청 내용을 확인해 주세요. 질문 길이와 입력 형식을 확인한 뒤 다시 시도해 주세요.",
+      status,
       detail,
     );
   }
@@ -421,18 +428,72 @@ function buildFriendlyHttpError(status: number, detail?: string): RagApiError {
       detail,
     );
   }
-  if (status === 503) {
+  if (status === 404) {
     return new RagApiError(
-      "공시 검색 준비가 아직 완료되지 않았습니다. 잠시 후 다시 시도해 주세요.",
-      503,
+      detail || "요청한 정보를 찾을 수 없습니다.",
+      404,
       detail,
     );
   }
+  if (status === 429) {
+    return new RagApiError(
+      detail || "잠시 요청이 몰려 응답을 제한하고 있습니다. 잠시 후 다시 질문해 주세요.",
+      429,
+      detail,
+    );
+  }
+  if (status === 503) {
+    const safe503 =
+      detail && !TECHNICAL_LEAK_RE.test(detail)
+        ? detail
+        : "공시 검색 준비가 아직 완료되지 않았습니다. 잠시 후 다시 시도해 주세요.";
+    return new RagApiError(safe503, 503, detail);
+  }
+  if (status >= 500) {
+    return new RagApiError(
+      "일시적인 서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
+      status,
+      detail,
+    );
+  }
+  const safeDetail = detail && !TECHNICAL_LEAK_RE.test(detail) ? detail : undefined;
   return new RagApiError(
-    detail || "요청을 처리하는 중 일시적인 오류가 발생했습니다. 다시 시도해 주세요.",
+    safeDetail || "요청을 처리하는 중 일시적인 오류가 발생했습니다. 다시 시도해 주세요.",
     status,
     detail,
   );
+}
+
+/** SSE error 이벤트의 error_code·원문 문구를 최종 사용자용 안전 한국어 안내로 정규화한다. */
+export function formatUserFacingStreamError(
+  errorCode?: string | null,
+  rawMessage?: string | null,
+): string {
+  const code = (errorCode || "").trim().toLowerCase();
+  if (code === "timeout") {
+    return "답변 생성 시간이 초과되었습니다. 잠시 후 아래 '다시 답변' 버튼을 눌러 다시 시도해 주세요.";
+  }
+  if (code === "connection_error" || code === "api_error") {
+    return "답변 서버와 일시적으로 연결할 수 없습니다. 잠시 후 아래 '다시 답변' 버튼을 눌러 다시 시도해 주세요.";
+  }
+  if (code === "context_overflow") {
+    return "참고할 공시 내용이 너무 길어 답변을 생성하지 못했습니다. 질문을 더 구체적으로 나누어 다시 질문해 주세요.";
+  }
+  if (code === "http_429") {
+    return "현재 요청이 몰려 답변 생성이 지연되고 있습니다. 잠시 후 다시 시도해 주세요.";
+  }
+  if (code === "empty_response") {
+    return "답변을 생성하지 못했습니다. 잠시 후 아래 '다시 답변' 버튼을 눌러 다시 시도해 주세요.";
+  }
+  if (code === "internal_error" || code === "model_call_failed" || /^http_\d+$/.test(code)) {
+    return DEFAULT_SERVER_RETRY_MESSAGE;
+  }
+
+  const trimmed = rawMessage?.trim();
+  if (trimmed && !TECHNICAL_LEAK_RE.test(trimmed)) {
+    return trimmed;
+  }
+  return DEFAULT_SERVER_RETRY_MESSAGE;
 }
 
 /** POST /api/v1/chat/stream SSE 스트림을 구독하고 Zod 검증된 이벤트를 전달한다. */
@@ -917,6 +978,71 @@ export function isLineRangeOverlapping(
   if (!normalized) return false;
   const [spanStart, spanEnd] = normalized;
   return blockStart <= spanEnd && blockEnd >= spanStart;
+}
+
+/** 준비 완료 전 /api/health/ready 자동 재조회 간격(밀리초). */
+export const HEALTH_POLL_INTERVAL_MS = 2_500;
+
+export type ServiceReadinessPhase = "checking" | "initializing" | "reconnecting" | "ready";
+
+export interface ServiceReadinessState {
+  phase: ServiceReadinessPhase;
+  canSubmit: boolean;
+  bannerText: string | null;
+  blockedSubmitMessage: string | null;
+}
+
+/** /api/health/ready 응답·오류 상태를 바탕으로 서비스 준비 상태와 안내 문구를 계산한다. */
+export function deriveServiceReadiness(params: {
+  data?: HealthResponse;
+  isError?: boolean;
+}): ServiceReadinessState {
+  const { data, isError = false } = params;
+  if (isError) {
+    return {
+      phase: "reconnecting",
+      canSubmit: false,
+      bannerText: "백엔드 API 서버에 연결하고 있습니다. 잠시만 기다려 주세요.",
+      blockedSubmitMessage: "백엔드 API 서버에 연결하는 중입니다. 잠시 후 다시 시도해 주세요.",
+    };
+  }
+  if (data?.ready) {
+    return {
+      phase: "ready",
+      canSubmit: true,
+      bannerText: null,
+      blockedSubmitMessage: null,
+    };
+  }
+  if (data && !data.ready) {
+    const reason = data.reason?.trim();
+    return {
+      phase: "initializing",
+      canSubmit: false,
+      bannerText:
+        reason ||
+        "공시 코퍼스·검색 인덱스를 초기화하고 있습니다. 준비가 완료되면 자동으로 질문할 수 있습니다.",
+      blockedSubmitMessage:
+        reason || "공시 검색 인덱스를 초기화하고 있습니다. 잠시 후 다시 시도해 주세요.",
+    };
+  }
+  return {
+    phase: "checking",
+    canSubmit: true,
+    bannerText: null,
+    blockedSubmitMessage: null,
+  };
+}
+
+/** 준비 완료 전(503 not_ready 또는 연결 실패)에만 주기적으로 /api/health/ready를 재조회한다. */
+export function getHealthRefetchInterval(
+  data: HealthResponse | undefined,
+  status: "pending" | "error" | "success",
+): number | false {
+  if (status === "error") return HEALTH_POLL_INTERVAL_MS;
+  if (data?.ready) return false;
+  if (data && !data.ready) return HEALTH_POLL_INTERVAL_MS;
+  return false;
 }
 
 /** GET /api/health/ready 서비스 준비 상태를 조회한다. */

@@ -91,7 +91,7 @@ SFT 학습 결과를 RAG 비교(STEP 5)나 FastAPI 시연(STEP 6)에 연결할 �
   - 튜터 배포 요청 시 **팀·요청 종류 / 저장소·브랜치 / 40자리 커밋 SHA 링크 / 모델 ID·버전(LoRA `r`·학습 방식) / 버전 선택 이유 1줄 / 새 코랩 재현 결과** 6요소를 함께 전달한다.
 - **FastAPI 서비스 응답 & 오류 구분 계약 (`src/service/app.py`)**:
   - **엔드포인트**:
-    - `GET /api/health/ready`: 코퍼스·검색기 준비 완료 시 `200 ready`, 초기화 실패/미준비 시 fail-closed `503 not_ready`
+    - `GET /api/health/ready`: 코퍼스·검색기 준비 완료 시 `200 ready`, 백그라운드 초기화 진행 중·초기화 실패/미준비 시 fail-closed `503 not_ready` (실서버 진입점 `src.service.app:app`은 `background_initialize=True`로 HTTP 포트를 즉시 열고 초기화 중에도 `503 not_ready`를 반환하며 프론트엔드가 준비 완료까지 자동 재조회)
     - `POST /api/v1/chat`: 단건 JSON 응답 (`ChatResponse`)
     - `POST /api/v1/chat/stream`: 실시간 SSE(`Cache-Control: no-cache`, `X-Accel-Buffering: no`), 이벤트 순서 `status -> sources -> [thinking_delta] -> delta -> [diagnostics] -> done` (실패 시 `error`)
     - `POST /api/v1/chat/runs`: 재개 가능 백그라운드 Run 시작 (`202 Accepted`, `run_id`·`run_token`·`thread_id`·`status`·`created_at` 반환; PIN·레이트리밋·일일 예산 가드를 시작 시 1회만 검증)

@@ -5,6 +5,7 @@ import {
   ChatRunCancelResponseSchema,
   ChatRunCreateResponseSchema,
   DocumentResponseSchema,
+  HEALTH_POLL_INTERVAL_MS,
   HealthResponseSchema,
   RunStatusSchema,
   SSECancelledPayloadSchema,
@@ -13,11 +14,15 @@ import {
   ThreadTurnRecordSchema,
   applyStreamEvent,
   buildChatStreamRequest,
+  buildFriendlyHttpError,
   cancelChatRun,
   createInitialStreamState,
   decodeSseEvent,
+  deriveServiceReadiness,
   fetchThread,
   findRecoveredThreadTurn,
+  formatUserFacingStreamError,
+  getHealthRefetchInterval,
   isLineRangeOverlapping,
   mapSourcesToCitations,
   normalizeLineSpan,
@@ -716,4 +721,86 @@ test("findRecoveredThreadTurn matches traceId first, then latest matching questi
     null,
   );
   assert.equal(findRecoveredThreadTurn(null, { question: "HMM 매출액은?" }), null);
+});
+
+test("deriveServiceReadiness and getHealthRefetchInterval handle startup 503, reconnect, and ready transitions", () => {
+  const notReady = HealthResponseSchema.parse({
+    status: "not_ready",
+    ready: false,
+    default_profile: "adaptive_crag",
+    reason: "공시 코퍼스·검색 인덱스를 초기화하고 있습니다. 잠시 후 다시 시도해 주세요.",
+  });
+  const ready = HealthResponseSchema.parse({
+    status: "ready",
+    ready: true,
+    default_profile: "adaptive_crag",
+    document_count: 905,
+  });
+
+  // 1. 초기 확인 전에는 배너를 깜빡이지 않고 폴링을 시작하지 않는다.
+  const checking = deriveServiceReadiness({});
+  assert.equal(checking.phase, "checking");
+  assert.equal(checking.canSubmit, true);
+  assert.equal(checking.bannerText, null);
+  assert.equal(getHealthRefetchInterval(undefined, "pending"), false);
+
+  // 2. 503 not_ready 수신 시 초기화 배너·전송 차단·주기적 재조회를 활성화한다.
+  const initializing = deriveServiceReadiness({ data: notReady });
+  assert.equal(initializing.phase, "initializing");
+  assert.equal(initializing.canSubmit, false);
+  assert.match(initializing.bannerText ?? "", /초기화/);
+  assert.equal(getHealthRefetchInterval(notReady, "success"), HEALTH_POLL_INTERVAL_MS);
+
+  // 3. 200 ready 도달 시 배너를 숨기고 전송을 허용하며 폴링을 중단한다.
+  const readyState = deriveServiceReadiness({ data: ready });
+  assert.equal(readyState.phase, "ready");
+  assert.equal(readyState.canSubmit, true);
+  assert.equal(readyState.bannerText, null);
+  assert.equal(getHealthRefetchInterval(ready, "success"), false);
+
+  // 4. 네트워크 오류(재기동 등)는 기존 stale ready 데이터보다 우선해 재연결 폴링을 유지한다.
+  const reconnecting = deriveServiceReadiness({ data: ready, isError: true });
+  assert.equal(reconnecting.phase, "reconnecting");
+  assert.equal(reconnecting.canSubmit, false);
+  assert.match(reconnecting.bannerText ?? "", /연결/);
+  assert.equal(getHealthRefetchInterval(ready, "error"), HEALTH_POLL_INTERVAL_MS);
+});
+
+test("buildFriendlyHttpError and formatUserFacingStreamError hide internal details and upstream HTTP codes", () => {
+  const err500 = buildFriendlyHttpError(500, "Traceback: /opt/findart-qa/src/service/app.py");
+  assert.equal(err500.status, 500);
+  assert.doesNotMatch(err500.message, /Traceback|\/opt\//);
+  assert.match(err500.message, /일시적인 서버 오류/);
+
+  const err422 = buildFriendlyHttpError(422, "field required");
+  assert.equal(err422.status, 422);
+  assert.doesNotMatch(err422.message, /field required/);
+  assert.match(err422.message, /요청 내용/);
+
+  const err429 = buildFriendlyHttpError(429, "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.");
+  assert.equal(err429.message, "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.");
+
+  const err503Leaky = buildFriendlyHttpError(503, "코퍼스 없음: /opt/findart-qa/data/x.jsonl");
+  assert.doesNotMatch(err503Leaky.message, /\/opt\//);
+
+  // 업스트림 HTTP 400 및 내부 용어("튜터 모델")는 사용자 친화적 재시도 안내로 정규화되어야 한다.
+  const msg400 = formatUserFacingStreamError(
+    "http_400",
+    "튜터 모델 엔드포인트가 HTTP 400 오류를 반환했습니다.",
+  );
+  assert.doesNotMatch(msg400, /HTTP 400|튜터 모델|엔드포인트/);
+  assert.match(msg400, /일시적인 서버 오류/);
+  assert.match(msg400, /다시 답변/);
+
+  const msgCtx = formatUserFacingStreamError("context_overflow", "raw vllm overflow");
+  assert.match(msgCtx, /공시 내용/);
+  assert.doesNotMatch(msgCtx, /raw vllm/);
+
+  const msgTimeout = formatUserFacingStreamError("timeout", "ReadTimeout");
+  assert.match(msgTimeout, /시간이 초과/);
+  assert.match(msgTimeout, /다시 답변/);
+
+  const msgLeakyFallback = formatUserFacingStreamError(null, "Traceback: /home/jake/secret");
+  assert.doesNotMatch(msgLeakyFallback, /Traceback|\/home\//);
+  assert.match(msgLeakyFallback, /다시 답변/);
 });

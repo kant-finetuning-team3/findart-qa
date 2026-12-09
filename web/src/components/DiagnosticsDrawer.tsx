@@ -20,6 +20,7 @@ export interface DiagnosticsDrawerProps {
   profile?: string | null;
   modelVersion?: string | null;
   latencyMs?: number | null;
+  errorCode?: string | null;
 }
 
 function formatMs(value: number | null | undefined): string {
@@ -40,6 +41,7 @@ export function DiagnosticsDrawer({
   profile,
   modelVersion,
   latencyMs,
+  errorCode,
 }: DiagnosticsDrawerProps) {
   const [expanded, setExpanded] = useState(false);
   const [thinkingOpen, setThinkingOpen] = useState(false);
@@ -57,7 +59,7 @@ export function DiagnosticsDrawer({
   const effectiveMaxTokens = diagnostics?.effective_max_tokens ?? null;
   const coldStartRetries = diagnostics?.cold_start_retries ?? 0;
 
-  if (!diagnostics && !effectiveThinking && !effectiveTraceId) {
+  if (!diagnostics && !effectiveThinking && !effectiveTraceId && !errorCode) {
     return null;
   }
 
@@ -99,6 +101,11 @@ export function DiagnosticsDrawer({
           {effectiveProfile ? (
             <span className="rounded bg-[#e9f2f6] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#1d4354]">
               {effectiveProfile}
+            </span>
+          ) : null}
+          {errorCode ? (
+            <span className="rounded border border-red-200 bg-[#fef2f2] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#b91c1c]">
+              {errorCode}
             </span>
           ) : null}
           {diagnostics?.crag_action ? (

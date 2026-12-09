@@ -121,8 +121,13 @@ class ChatRunManager:
             1 for record in self._runs.values() if record.status == "running"
         )
         if active_count >= self._max_concurrent_runs:
+            logger.warning(
+                "동시 실행 Run 상한 도달 (active=%d, limit=%d)",
+                active_count,
+                self._max_concurrent_runs,
+            )
             raise RunCapacityError(
-                f"동시 실행 가능한 백그라운드 Run 상한({self._max_concurrent_runs})에 도달했습니다."
+                "현재 요청이 몰려 처리가 지연되고 있습니다. 잠시 후 다시 질문해 주세요."
             )
 
         run_id = f"run_{secrets.token_urlsafe(18)}"
@@ -256,10 +261,10 @@ class ChatRunManager:
         record = self._runs.get(run_id)
         if record is None:
             raise RunNotFoundError(
-                f"요청한 실행({run_id})을 찾을 수 없거나 버퍼 보존 시간이 만료되었습니다."
+                "이전 응답 연결이 만료되었거나 찾을 수 없습니다."
             )
         if not run_token or not hmac.compare_digest(record.run_token, run_token):
-            raise RunForbiddenError("유효한 X-Run-Token 인증 헤더가 필요합니다.")
+            raise RunForbiddenError("응답 연결 인증에 실패했습니다.")
         return record
 
     async def _finalize_cancelled(self, record: _RunRecord) -> None:
@@ -348,10 +353,18 @@ class ChatRunManager:
             await _close_async_iterator(stream)
             await self._finalize_cancelled(record)
             raise
-        except Exception as exc:  # noqa: BLE001
+        except Exception:  # noqa: BLE001
+            logger.exception(
+                "백그라운드 응답 실행 중 예기치 않은 오류 (run_id=%s, thread_id=%s)",
+                record.run_id,
+                record.thread_id,
+            )
             async with record.condition:
                 if not record.terminal_emitted:
-                    err_msg = f"응답 생성 중 오류가 발생했습니다: {exc}"
+                    err_msg = (
+                        "일시적인 서버 오류로 답변을 생성하지 못했습니다. "
+                        "잠시 후 '다시 답변'을 눌러 다시 시도해 주세요."
+                    )
                     ev = RunEvent(
                         seq=len(record.events) + 1,
                         event="error",

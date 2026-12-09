@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import threading
+import time
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -115,8 +117,99 @@ class FastAPIEndpointsTests(unittest.TestCase):
         try:
             with patch.dict(os.environ, {"FINDART_ENV": "test"}, clear=False):
                 self.assertIsInstance(app_module.app, FastAPI)
+                self.assertTrue(app_module.app.state.background_initialize)
         finally:
             app_module._default_app = prev_app
+
+    def test_background_initialize_exposes_503_while_loading_then_200_ready(self) -> None:
+        """background_initialize=True는 즉시 기동해 로딩 중 503을 반환하고 완료 후 200 ready로 전환해야 한다."""
+        with TemporaryDirectory() as tmp:
+            settings = self._build_settings(Path(tmp))
+            orch = self._build_orchestrator(settings)
+            started = threading.Event()
+            release = threading.Event()
+            orig_initialize = orch.initialize
+
+            def _gated_initialize() -> None:
+                started.set()
+                release.wait(timeout=5.0)
+                orig_initialize()
+
+            orch.initialize = _gated_initialize  # type: ignore[method-assign]
+            app = create_app(
+                settings=settings,
+                orchestrator=orch,
+                auto_initialize=True,
+                background_initialize=True,
+            )
+            try:
+                with TestClient(app) as client:
+                    self.assertTrue(started.wait(timeout=2.0))
+
+                    # 초기화 진행 중에도 HTTP 응답(503 not_ready)이 즉시 반환되어야 한다.
+                    health_loading = client.get("/api/health/ready")
+                    self.assertEqual(health_loading.status_code, 503)
+                    loading_body = health_loading.json()
+                    self.assertEqual(loading_body["status"], "not_ready")
+                    self.assertFalse(loading_body["ready"])
+                    self.assertIn("초기화", loading_body["reason"])
+
+                    run_loading = client.post(
+                        "/api/v1/chat/runs",
+                        json={"question": "HMM 매출액"},
+                    )
+                    self.assertEqual(run_loading.status_code, 503)
+                    self.assertIn("초기화", run_loading.json()["detail"])
+
+                    release.set()
+                    deadline = time.monotonic() + 5.0
+                    ready_resp = None
+                    while time.monotonic() < deadline:
+                        cand = client.get("/api/health/ready")
+                        if cand.status_code == 200:
+                            ready_resp = cand
+                            break
+                        time.sleep(0.02)
+
+                    self.assertIsNotNone(ready_resp, "백그라운드 초기화 완료 후 200 ready가 되어야 한다")
+                    assert ready_resp is not None
+                    ready_body = ready_resp.json()
+                    self.assertEqual(ready_body["status"], "ready")
+                    self.assertTrue(ready_body["ready"])
+                    self.assertEqual(ready_body["document_count"], 2)
+            finally:
+                release.set()
+
+    def test_background_initialize_fail_closed_503_when_init_raises(self) -> None:
+        """백그라운드 초기화가 실패하더라도 서버는 크래시 없이 fail-closed 503을 유지해야 한다."""
+        with TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            settings = self._build_settings(
+                tmp_path,
+                data_dir=tmp_path / "missing_data",
+            )
+            orch = FinDartChatOrchestrator(settings, use_dense=False)
+            app = create_app(
+                settings=settings,
+                orchestrator=orch,
+                auto_initialize=True,
+                background_initialize=True,
+            )
+            with TestClient(app) as client:
+                deadline = time.monotonic() + 5.0
+                final_body: dict[str, Any] = {}
+                while time.monotonic() < deadline:
+                    resp = client.get("/api/health/ready")
+                    self.assertEqual(resp.status_code, 503)
+                    final_body = resp.json()
+                    if "코퍼스" in (final_body.get("reason") or ""):
+                        break
+                    time.sleep(0.02)
+                self.assertEqual(final_body["status"], "not_ready")
+                self.assertFalse(final_body["ready"])
+                self.assertIn("코퍼스", final_body["reason"])
+                self.assertNotIn("missing_data", final_body["reason"])
+                self.assertNotIn("/tmp/", final_body["reason"])
 
     def test_health_ready_fail_closed_503_when_not_initialized(self) -> None:
         """초기화되지 않은 상태에서는 /api/health/ready가 503 not_ready를 반환해야 한다."""
@@ -161,6 +254,8 @@ class FastAPIEndpointsTests(unittest.TestCase):
                 self.assertEqual(body["status"], "not_ready")
                 self.assertFalse(body["ready"])
                 self.assertIn("코퍼스", body["reason"])
+                self.assertNotIn("missing_data", body["reason"])
+                self.assertNotIn("/tmp/", body["reason"])
 
     def test_core_routes_chat_stream_docs_companies_feedback_threads(self) -> None:
         """헬스, 채팅, SSE 스트리밍, 문서 조회, 발행사 목록, 피드백, 스레드 조회/삭제가 모두 동작해야 한다."""

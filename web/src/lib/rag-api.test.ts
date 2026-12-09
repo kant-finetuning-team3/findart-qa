@@ -10,10 +10,12 @@ import {
   createInitialStreamState,
   decodeSseEvent,
   isLineRangeOverlapping,
+  mapSourcesToCitations,
   normalizeLineSpan,
   parseSseFrame,
   streamChat,
   type ChatStreamEvent,
+  type SourceCitation,
   type ThinkingMode,
 } from "./rag-api";
 
@@ -317,4 +319,73 @@ test("extended diagnostics and health schemas decode thinking, clamping, and col
     default_profile: "adaptive_crag",
   });
   assert.equal(healthFallback.default_thinking_mode, "postthink_b512g");
+});
+
+test("SourceCitationSchema decodes optional excerpt_index/excerpt_label and mapSourcesToCitations creates unique sectionIds", () => {
+  const sourcesEvent = decodeSseEvent(
+    "sources",
+    JSON.stringify({
+      sources: [
+        {
+          source_id: "S1",
+          rank: 1,
+          document_id: "doc-hmm-1",
+          company: "HMM",
+          doc_type: "사업보고서",
+          title: "HMM 2024 사업보고서",
+          excerpt: "재무제표 본문",
+          line_span: [5, 12],
+          score: 0.91,
+          excerpt_index: 1,
+          excerpt_label: "요약 재무정보",
+        },
+        {
+          source_id: "S2",
+          rank: 2,
+          document_id: "doc-hmm-1",
+          company: "HMM",
+          doc_type: "사업보고서",
+          title: "HMM 2024 사업보고서",
+          excerpt: "주석 배당 정책",
+          line_span: [80, 95],
+          score: 0.91,
+          excerpt_index: 2,
+          excerpt_label: "배당 주석",
+        },
+        {
+          source_id: "S3",
+          rank: 3,
+          document_id: "doc-sec-1",
+          company: "삼성전자",
+          doc_type: "사업보고서",
+          title: "삼성전자 2024 사업보고서",
+          excerpt: "단일 발췌",
+          line_span: [30, 42],
+          score: 0.85,
+        },
+      ],
+    }),
+  );
+
+  assert.ok(sourcesEvent);
+  assert.equal(sourcesEvent.event, "sources");
+  const sources: SourceCitation[] = sourcesEvent.data.sources;
+  assert.equal(sources[0]?.excerpt_index, 1);
+  assert.equal(sources[0]?.excerpt_label, "요약 재무정보");
+  assert.equal(sources[1]?.excerpt_index, 2);
+  assert.equal(sources[1]?.excerpt_label, "배당 주석");
+  assert.equal(sources[2]?.excerpt_index, undefined);
+  assert.equal(sources[2]?.excerpt_label, undefined);
+
+  const mapped = mapSourcesToCitations(sources);
+  assert.equal(mapped.length, 3);
+  assert.equal(mapped[0]?.sectionId, "doc-hmm-1:5-12:1");
+  assert.equal(mapped[1]?.sectionId, "doc-hmm-1:80-95:2");
+  assert.notEqual(mapped[0]?.sectionId, mapped[1]?.sectionId);
+  assert.equal(mapped[0]?.excerptIndex, 1);
+  assert.equal(mapped[0]?.excerptLabel, "요약 재무정보");
+  assert.equal(mapped[1]?.excerptIndex, 2);
+  assert.equal(mapped[1]?.excerptLabel, "배당 주석");
+  assert.equal(mapped[2]?.excerptIndex, undefined);
+  assert.equal(mapped[2]?.excerptLabel, undefined);
 });

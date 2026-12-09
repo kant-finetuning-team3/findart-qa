@@ -9,7 +9,6 @@ import {
   RagChatWorkspace,
   type RagAnswerStatus,
   type RagChatTurn,
-  type RagCitation,
   type RagConversationThread,
   type RagExamplePrompt,
   type RagIndexMeta,
@@ -18,12 +17,12 @@ import {
   RagApiError,
   deleteThread,
   fetchHealth,
+  mapSourcesToCitations,
   sendFeedback,
   streamChat,
   type ChatDiagnostics,
   type ChatStatus,
   type RagProfile,
-  type SourceCitation,
   type ThinkingMode,
 } from "@/lib/rag-api";
 
@@ -108,30 +107,6 @@ function mapChatStatus(status: ChatStatus): { status: RagAnswerStatus; label: st
     default:
       return { status: "error", label: "답변 생성 실패" };
   }
-}
-
-function mapSourcesToCitations(sources: SourceCitation[]): RagCitation[] {
-  return sources.map((src, idx) => {
-    const rankNum = src.rank ?? idx + 1;
-    const spanLabel =
-      src.line_span && src.line_span.length >= 2
-        ? `${src.line_span[0]}~${src.line_span[1]}행`
-        : `${rankNum}번 근거`;
-    const docLabel = [src.company, src.doc_type].filter(Boolean).join(" · ");
-    return {
-      id: src.source_id || `${src.document_id}-${rankNum}`,
-      docId: src.document_id,
-      docTitle: src.title || docLabel || src.document_id.slice(0, 10),
-      sectionId: `${src.document_id}:${src.line_span?.[0] ?? rankNum}:${rankNum}`,
-      sectionHeading: docLabel ? `${docLabel} · ${spanLabel}` : spanLabel,
-      snippet: src.excerpt,
-      department: src.company,
-      company: src.company,
-      docType: src.doc_type,
-      lineSpan: src.line_span,
-      score: src.score,
-    };
-  });
 }
 
 function loadStoredThreads(): RagConversationThread[] {
@@ -746,6 +721,8 @@ export function FindartChatPortal() {
         activeThreadId={activeThreadId}
         isRunning={isRunning}
         enableDocumentManager={false}
+        citationGroupBy="docTitle"
+        citationNumbering="hierarchical"
         headerExtra={headerExtra}
         onSendQuestion={handleSendQuestion}
         onCancelRun={handleCancelRun}

@@ -488,6 +488,102 @@ export async function verifyDebugPin(pin: string): Promise<DebugPinVerifyRespons
   return DebugPinVerifyResponseSchema.parse(data);
 }
 
+export interface StreamAccumulatorState {
+  answer: string;
+  thinking: string;
+  sources: SourceCitation[];
+  diagnostics: ChatDiagnostics | null;
+  langfuseTraceUrl: string | null;
+  traceId: string | null;
+  profile: RagProfile | null;
+  status: ChatStatus | null;
+}
+
+/** 스트리밍 턴의 누적 상태를 초기화한다. */
+export function createInitialStreamState(): StreamAccumulatorState {
+  return {
+    answer: "",
+    thinking: "",
+    sources: [],
+    diagnostics: null,
+    langfuseTraceUrl: null,
+    traceId: null,
+    profile: null,
+    status: null,
+  };
+}
+
+/** SSE 이벤트를 순수하게 누적하며 thinking_delta와 delta를 엄격히 분리한다. */
+export function applyStreamEvent(
+  state: StreamAccumulatorState,
+  event: ChatStreamEvent,
+): StreamAccumulatorState {
+  switch (event.event) {
+    case "status":
+      return {
+        ...state,
+        traceId: event.data.trace_id ?? state.traceId,
+        profile: event.data.profile ?? state.profile,
+      };
+    case "sources":
+      return {
+        ...state,
+        sources: event.data.sources,
+      };
+    case "thinking_delta":
+      return {
+        ...state,
+        thinking: state.thinking + event.data.delta,
+      };
+    case "delta":
+      return {
+        ...state,
+        answer: state.answer + event.data.delta,
+      };
+    case "diagnostics":
+      return {
+        ...state,
+        diagnostics: event.data,
+        langfuseTraceUrl: event.data.langfuse_trace_url ?? state.langfuseTraceUrl,
+        traceId: event.data.trace_id ?? state.traceId,
+      };
+    case "done":
+    case "error":
+      return {
+        ...state,
+        answer: event.data.answer || state.answer,
+        thinking: event.data.thinking ?? state.thinking,
+        sources: event.data.sources.length > 0 ? event.data.sources : state.sources,
+        diagnostics: event.data.diagnostics ?? state.diagnostics,
+        langfuseTraceUrl: event.data.langfuse_trace_url ?? state.langfuseTraceUrl,
+        traceId: event.data.trace_id || state.traceId,
+        profile: event.data.profile ?? state.profile,
+        status: event.data.status,
+      };
+  }
+}
+
+/** 1-based line_span 배열을 정렬된 [start, end] 튜플로 정규화한다. */
+export function normalizeLineSpan(span?: number[] | null): [number, number] | null {
+  if (!span || span.length === 0) return null;
+  const nums = span.filter((n) => Number.isFinite(n) && n >= 1);
+  if (nums.length === 0) return null;
+  if (nums.length === 1) return [nums[0], nums[0]];
+  return nums[0] <= nums[1] ? [nums[0], nums[1]] : [nums[1], nums[0]];
+}
+
+/** 1-based 블록 행 범위가 근거 line_span과 겹치는지 판별한다. */
+export function isLineRangeOverlapping(
+  blockStart: number,
+  blockEnd: number,
+  span?: number[] | null,
+): boolean {
+  const normalized = normalizeLineSpan(span);
+  if (!normalized) return false;
+  const [spanStart, spanEnd] = normalized;
+  return blockStart <= spanEnd && blockEnd >= spanStart;
+}
+
 /** GET /api/health/ready 서비스 준비 상태를 조회한다. */
 export async function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
   const res = await fetch("/api/health/ready", {

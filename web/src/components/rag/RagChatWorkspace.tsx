@@ -9,11 +9,11 @@ import {
   FileText,
   HelpCircle,
   MessageSquare,
-  MessageSquarePlus,
   PanelLeft,
   RotateCw,
   Square,
   SquarePen,
+  ThumbsDown,
   ThumbsUp,
   Trash2,
   X,
@@ -967,10 +967,11 @@ export function RagChatWorkspace({
                                   <div className="flex items-center gap-1">
                                     <button
                                       type="button"
+                                      disabled={Boolean(turn.feedbackPending)}
                                       aria-pressed={turn.feedbackGiven === "helpful"}
                                       title={
                                         turn.feedbackGiven === "helpful"
-                                          ? "다시 눌러 도움됨 해제"
+                                          ? "도움됨 기록 완료"
                                           : "답변이 도움이 됨"
                                       }
                                       onClick={() => {
@@ -982,7 +983,7 @@ export function RagChatWorkspace({
                                           helpful: isActive ? null : true,
                                         });
                                       }}
-                                      className={`inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-medium transition-colors ${
+                                      className={`inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                                         turn.feedbackGiven === "helpful"
                                           ? "border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
                                           : "border border-transparent text-slate-500 hover:bg-slate-100 hover:text-slate-900"
@@ -1000,22 +1001,32 @@ export function RagChatWorkspace({
                                     </button>
                                     <button
                                       type="button"
+                                      disabled={Boolean(turn.feedbackPending)}
+                                      aria-pressed={turn.feedbackGiven === "needs_improvement"}
                                       aria-expanded={feedbackOpenTurnId === turn.id}
+                                      title="답변 개선 의견 남기기"
                                       onClick={() => {
                                         setFeedbackMemo("");
                                         setFeedbackOpenTurnId((prev) =>
                                           prev === turn.id ? null : turn.id,
                                         );
                                       }}
-                                      className={`inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-medium transition-colors ${
+                                      className={`inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                                         turn.feedbackGiven === "needs_improvement"
-                                          ? "border border-slate-300 bg-slate-100 text-slate-900 hover:bg-slate-200/70"
+                                          ? "border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100/80"
                                           : feedbackOpenTurnId === turn.id
                                             ? "border border-slate-200 bg-slate-100 text-slate-900 hover:bg-slate-200/70"
                                             : "border border-transparent text-slate-500 hover:bg-slate-100 hover:text-slate-900"
                                       }`}
                                     >
-                                      <MessageSquarePlus className="size-3.5" aria-hidden="true" />
+                                      <ThumbsDown
+                                        className={`size-3.5 ${
+                                          turn.feedbackGiven === "needs_improvement"
+                                            ? "fill-amber-600/20"
+                                            : ""
+                                        }`}
+                                        aria-hidden="true"
+                                      />
                                       <span>
                                         {turn.feedbackGiven === "needs_improvement"
                                           ? "보완 요청됨"
@@ -1025,6 +1036,15 @@ export function RagChatWorkspace({
                                   </div>
                                 ) : null}
                               </div>
+
+                              {turn.feedbackError ? (
+                                <p
+                                  role="alert"
+                                  className="rounded-lg border border-red-200 bg-[#fef2f2] px-3 py-1.5 text-xs font-medium text-[#b91c1c]"
+                                >
+                                  {turn.feedbackError}
+                                </p>
+                              ) : null}
 
                               {feedbackOpenTurnId === turn.id && onSendFeedback ? (
                                 <form

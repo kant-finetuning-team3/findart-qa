@@ -1,4 +1,5 @@
 import * as React from "react";
+import { isLineRangeOverlapping, normalizeLineSpan } from "@/lib/rag-api";
 import type { RagCitation } from "./types";
 
 interface RagMarkdownProps {
@@ -7,6 +8,7 @@ interface RagMarkdownProps {
   activeSectionId?: string | null;
   onOpenCitation?: (citation: RagCitation, trigger: HTMLButtonElement) => void;
   highlightHeading?: string | null;
+  highlightLineSpan?: number[] | null;
   accentColor?: string;
   accentSoftColor?: string;
 }
@@ -123,10 +125,36 @@ function renderFlowBlocks(
   accentColor: string,
   accentSoftColor: string,
   baseTextSize = "text-[15px]",
+  lineOffset = 1,
+  highlightLineSpan?: number[] | null,
 ): React.ReactNode[] {
   const blocks: React.ReactNode[] = [];
+  const normalizedSpan = normalizeLineSpan(highlightLineSpan);
   let i = 0;
   let key = 0;
+
+  const wrapIfHighlighted = (
+    node: React.ReactNode,
+    blockStart: number,
+    blockEnd: number,
+  ): React.ReactNode => {
+    if (!normalizedSpan || !isLineRangeOverlapping(blockStart, blockEnd, normalizedSpan)) {
+      return node;
+    }
+    return (
+      <div
+        key={`hl-${key++}`}
+        data-highlighted="true"
+        style={{
+          backgroundColor: accentSoftColor,
+          borderColor: accentColor,
+        }}
+        className="rounded-lg border-l-[3px] px-3 py-2 transition-colors"
+      >
+        {node}
+      </div>
+    );
+  };
 
   while (i < lines.length) {
     const trimmed = lines[i].trim();
@@ -134,6 +162,8 @@ function renderFlowBlocks(
       i += 1;
       continue;
     }
+
+    const blockStartLine = lineOffset + i;
 
     // Markdown table: header row + separator row
     if (
@@ -143,16 +173,18 @@ function renderFlowBlocks(
     ) {
       const headers = parseTableRow(lines[i]);
       const alignments = parseTableAlignments(lines[i + 1]);
-      const rows: string[][] = [];
+      const rows: Array<{ cells: string[]; lineNum: number }> = [];
       i += 2;
       while (i < lines.length) {
         const nextLine = lines[i].trim();
         if (!nextLine || !nextLine.includes("|")) break;
         const parsedCells = parseTableRow(lines[i]);
         if (parsedCells.length < 2 && headers.length >= 2) break;
-        rows.push(parsedCells);
+        rows.push({ cells: parsedCells, lineNum: lineOffset + i });
         i += 1;
       }
+      const blockEndLine = lineOffset + i - 1;
+      const tableOverlaps = isLineRangeOverlapping(blockStartLine, blockEndLine, normalizedSpan);
       const alignClass = (idx: number) =>
         alignments[idx] === "center"
           ? "text-center"
@@ -162,6 +194,8 @@ function renderFlowBlocks(
       blocks.push(
         <div
           key={key++}
+          data-highlighted={tableOverlaps ? "true" : undefined}
+          style={tableOverlaps ? { borderColor: accentColor } : undefined}
           className="max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-white"
         >
           <table className="w-full min-w-[380px] border-collapse text-left text-[13px]">
@@ -186,25 +220,36 @@ function renderFlowBlocks(
               </tr>
             </thead>
             <tbody>
-              {rows.map((row, rIdx) => (
-                <tr key={rIdx} className="border-b border-slate-100 last:border-b-0">
-                  {headers.map((_, cIdx) => (
-                    <td
-                      key={cIdx}
-                      className={`px-3 py-2 align-top text-slate-700 leading-relaxed tabular-nums ${alignClass(cIdx)}`}
-                    >
-                      {renderInline(
-                        row[cIdx] ?? "",
-                        citations,
-                        activeSectionId,
-                        onOpenCitation,
-                        accentColor,
-                        accentSoftColor,
-                      )}
-                    </td>
-                  ))}
-                </tr>
-              ))}
+              {rows.map((row, rIdx) => {
+                const rowHighlighted = isLineRangeOverlapping(
+                  row.lineNum,
+                  row.lineNum,
+                  normalizedSpan,
+                );
+                return (
+                  <tr
+                    key={rIdx}
+                    style={rowHighlighted ? { backgroundColor: accentSoftColor } : undefined}
+                    className="border-b border-slate-100 last:border-b-0"
+                  >
+                    {headers.map((_, cIdx) => (
+                      <td
+                        key={cIdx}
+                        className={`px-3 py-2 align-top text-slate-700 leading-relaxed tabular-nums ${alignClass(cIdx)}`}
+                      >
+                        {renderInline(
+                          row.cells[cIdx] ?? "",
+                          citations,
+                          activeSectionId,
+                          onOpenCitation,
+                          accentColor,
+                          accentSoftColor,
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>,
@@ -219,21 +264,26 @@ function renderFlowBlocks(
         items.push(lines[i].trim().replace(/^[-*•]\s+/, ""));
         i += 1;
       }
+      const blockEndLine = lineOffset + i - 1;
       blocks.push(
-        <ul key={key++} className={`list-disc space-y-1.5 pl-5 leading-[1.7] ${baseTextSize}`}>
-          {items.map((item, idx) => (
-            <li key={idx}>
-              {renderInline(
-                item,
-                citations,
-                activeSectionId,
-                onOpenCitation,
-                accentColor,
-                accentSoftColor,
-              )}
-            </li>
-          ))}
-        </ul>,
+        wrapIfHighlighted(
+          <ul key={key++} className={`list-disc space-y-1.5 pl-5 leading-[1.7] ${baseTextSize}`}>
+            {items.map((item, idx) => (
+              <li key={idx}>
+                {renderInline(
+                  item,
+                  citations,
+                  activeSectionId,
+                  onOpenCitation,
+                  accentColor,
+                  accentSoftColor,
+                )}
+              </li>
+            ))}
+          </ul>,
+          blockStartLine,
+          blockEndLine,
+        ),
       );
       continue;
     }
@@ -245,21 +295,26 @@ function renderFlowBlocks(
         items.push(lines[i].trim().replace(/^\d+[.)]\s+/, ""));
         i += 1;
       }
+      const blockEndLine = lineOffset + i - 1;
       blocks.push(
-        <ol key={key++} className={`list-decimal space-y-1.5 pl-5 leading-[1.7] ${baseTextSize}`}>
-          {items.map((item, idx) => (
-            <li key={idx}>
-              {renderInline(
-                item,
-                citations,
-                activeSectionId,
-                onOpenCitation,
-                accentColor,
-                accentSoftColor,
-              )}
-            </li>
-          ))}
-        </ol>,
+        wrapIfHighlighted(
+          <ol key={key++} className={`list-decimal space-y-1.5 pl-5 leading-[1.7] ${baseTextSize}`}>
+            {items.map((item, idx) => (
+              <li key={idx}>
+                {renderInline(
+                  item,
+                  citations,
+                  activeSectionId,
+                  onOpenCitation,
+                  accentColor,
+                  accentSoftColor,
+                )}
+              </li>
+            ))}
+          </ol>,
+          blockStartLine,
+          blockEndLine,
+        ),
       );
       continue;
     }
@@ -271,14 +326,19 @@ function renderFlowBlocks(
         quotes.push(lines[i].trim().slice(2));
         i += 1;
       }
+      const blockEndLine = lineOffset + i - 1;
       blocks.push(
-        <blockquote
-          key={key++}
-          style={{ borderColor: accentColor }}
-          className="border-l-[3px] pl-3.5 text-[13.5px] leading-relaxed text-slate-600"
-        >
-          {quotes.join(" ")}
-        </blockquote>,
+        wrapIfHighlighted(
+          <blockquote
+            key={key++}
+            style={{ borderColor: accentColor }}
+            className="border-l-[3px] pl-3.5 text-[13.5px] leading-relaxed text-slate-600"
+          >
+            {quotes.join(" ")}
+          </blockquote>,
+          blockStartLine,
+          blockEndLine,
+        ),
       );
       continue;
     }
@@ -289,16 +349,20 @@ function renderFlowBlocks(
       const level = hMatch[1].length;
       const Tag = level === 1 ? "h2" : level === 2 ? "h3" : "h4";
       blocks.push(
-        <Tag
-          key={key++}
-          className={
-            level === 1
-              ? "mt-1 text-lg font-bold tracking-tight text-slate-950"
-              : "mt-3 text-[15px] font-bold leading-snug text-slate-900"
-          }
-        >
-          {hMatch[2].trim()}
-        </Tag>,
+        wrapIfHighlighted(
+          <Tag
+            key={key++}
+            className={
+              level === 1
+                ? "mt-1 text-lg font-bold tracking-tight text-slate-950"
+                : "mt-3 text-[15px] font-bold leading-snug text-slate-900"
+            }
+          >
+            {hMatch[2].trim()}
+          </Tag>,
+          blockStartLine,
+          blockStartLine,
+        ),
       );
       i += 1;
       continue;
@@ -316,17 +380,22 @@ function renderFlowBlocks(
       paraLines.push(lines[i].trim());
       i += 1;
     }
+    const blockEndLine = lineOffset + i - 1;
     blocks.push(
-      <p key={key++} className={`leading-[1.75] text-slate-800 ${baseTextSize}`}>
-        {renderInline(
-          paraLines.join(" "),
-          citations,
-          activeSectionId,
-          onOpenCitation,
-          accentColor,
-          accentSoftColor,
-        )}
-      </p>,
+      wrapIfHighlighted(
+        <p key={key++} className={`leading-[1.75] text-slate-800 ${baseTextSize}`}>
+          {renderInline(
+            paraLines.join(" "),
+            citations,
+            activeSectionId,
+            onOpenCitation,
+            accentColor,
+            accentSoftColor,
+          )}
+        </p>,
+        blockStartLine,
+        blockEndLine,
+      ),
     );
   }
 
@@ -339,10 +408,30 @@ export function RagMarkdown({
   activeSectionId,
   onOpenCitation,
   highlightHeading,
+  highlightLineSpan,
   accentColor = "#1d4354",
   accentSoftColor = "#e9f2f6",
 }: RagMarkdownProps) {
   const lines = text.split(/\r?\n/);
+
+  // 라인 범위 하이라이트 모드: 공시 원문 전체를 블록 단위로 렌더링하며 line_span 구간을 강조한다.
+  if (highlightLineSpan !== undefined) {
+    return (
+      <div className="grid gap-3 break-words [overflow-wrap:anywhere]">
+        {renderFlowBlocks(
+          lines,
+          citations,
+          activeSectionId,
+          onOpenCitation,
+          accentColor,
+          accentSoftColor,
+          "text-[13.5px]",
+          1,
+          highlightLineSpan,
+        )}
+      </div>
+    );
+  }
 
   // Document viewer / studio preview mode: group ## headings into highlightable section cards
   if (highlightHeading !== undefined) {

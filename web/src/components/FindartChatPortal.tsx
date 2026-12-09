@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { SlidersHorizontal } from "lucide-react";
+import { DebugPinDialog } from "@/components/DebugPinDialog";
+import { DiagnosticsDrawer } from "@/components/DiagnosticsDrawer";
+import { FindartSourcePanel } from "@/components/FindartSourcePanel";
 import {
   RAG_THEME_PRESETS,
   RagChatWorkspace,
@@ -16,7 +20,9 @@ import {
   fetchHealth,
   sendFeedback,
   streamChat,
+  type ChatDiagnostics,
   type ChatStatus,
+  type RagProfile,
   type SourceCitation,
 } from "@/lib/rag-api";
 
@@ -163,6 +169,10 @@ export function FindartChatPortal() {
   const [threads, setThreads] = useState<RagConversationThread[]>(initialState.threads);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(initialState.activeThreadId);
   const [isRunning, setIsRunning] = useState(false);
+  const [debugMode, setDebugMode] = useState(false);
+  const [debugPin, setDebugPin] = useState<string>("");
+  const [showPinDialog, setShowPinDialog] = useState(false);
+  const [selectedProfile, setSelectedProfile] = useState<RagProfile>("adaptive_crag");
 
   const healthQuery = useQuery({
     queryKey: ["findart-health"],
@@ -170,6 +180,12 @@ export function FindartChatPortal() {
     staleTime: 60_000,
     retry: 1,
   });
+
+  const availableProfiles = useMemo<RagProfile[]>(() => {
+    const list = healthQuery.data?.available_profiles;
+    if (list && list.length > 0) return list;
+    return ["adaptive_crag", "hybrid_no_luna", "bm25_top3"];
+  }, [healthQuery.data?.available_profiles]);
 
   const indexMeta = useMemo<RagIndexMeta>(() => {
     const docCount = healthQuery.data?.document_count ?? 0;
@@ -318,6 +334,10 @@ export function FindartChatPortal() {
         const finalResp = await streamChat({
           question: cleaned,
           threadId: resolvedThreadId,
+          profile: debugMode ? selectedProfile : undefined,
+          includeDiagnostics: debugMode,
+          includeThinking: debugMode,
+          debugPin: debugMode && debugPin ? debugPin : undefined,
           signal: controller.signal,
           onEvent: (ev) => {
             if (ev.event === "status") {
@@ -447,6 +467,17 @@ export function FindartChatPortal() {
             statusLabel: "요청 한도 초과",
             errorMessage: err.message,
           }));
+        } else if (err instanceof RagApiError && err.status === 403) {
+          setDebugPin("");
+          setDebugMode(false);
+          setShowPinDialog(true);
+          updateTurn(resolvedThreadId, turnId, (turn) => ({
+            ...turn,
+            running: false,
+            status: "blocked",
+            statusLabel: "점검 인증 필요",
+            errorMessage: "점검 모드 비밀번호를 다시 확인해 주세요.",
+          }));
         } else {
           const message =
             err instanceof RagApiError
@@ -467,7 +498,7 @@ export function FindartChatPortal() {
         setIsRunning(false);
       }
     },
-    [rekeyThreadId, updateTurn],
+    [debugMode, debugPin, rekeyThreadId, selectedProfile, updateTurn],
   );
 
   const handleSendQuestion = useCallback(
@@ -538,62 +569,163 @@ export function FindartChatPortal() {
         updateTurn(activeThread.id, payload.turnId, (prev) => ({
           ...prev,
           feedbackGiven: undefined,
+          feedbackError: undefined,
         }));
         return;
       }
 
+      if (!turn.traceId) {
+        updateTurn(activeThread.id, payload.turnId, (prev) => ({
+          ...prev,
+          feedbackError: "평가 대상 응답 식별자가 없어 피드백을 기록할 수 없습니다.",
+        }));
+        return;
+      }
+
+      const prevFeedback = turn.feedbackGiven;
       const feedbackState = payload.helpful ? "helpful" : "needs_improvement";
       updateTurn(activeThread.id, payload.turnId, (prev) => ({
         ...prev,
         feedbackGiven: feedbackState,
+        feedbackPending: true,
+        feedbackError: undefined,
       }));
 
-      if (turn.traceId) {
-        try {
-          await sendFeedback({
-            traceId: turn.traceId,
-            threadId: activeThread.id,
-            rating: payload.helpful ? "up" : "down",
-            comment: payload.note,
-          });
-        } catch {
-          // 전송 실패 시 로컬 표시를 원복한다.
-          updateTurn(activeThread.id, payload.turnId, (prev) => ({
-            ...prev,
-            feedbackGiven: turn.feedbackGiven,
-          }));
-        }
+      try {
+        await sendFeedback({
+          traceId: turn.traceId,
+          threadId: activeThread.id,
+          rating: payload.helpful ? "up" : "down",
+          comment: payload.note,
+        });
+        updateTurn(activeThread.id, payload.turnId, (prev) => ({
+          ...prev,
+          feedbackGiven: feedbackState,
+          feedbackPending: false,
+          feedbackError: undefined,
+        }));
+      } catch (err) {
+        const message =
+          err instanceof RagApiError
+            ? err.message
+            : "피드백 저장에 실패했습니다. 잠시 후 다시 시도해 주세요.";
+        updateTurn(activeThread.id, payload.turnId, (prev) => ({
+          ...prev,
+          feedbackGiven: prevFeedback,
+          feedbackPending: false,
+          feedbackError: message,
+        }));
       }
     },
     [activeThread, updateTurn],
   );
 
+  const handleToggleDebugMode = useCallback(() => {
+    if (debugMode) {
+      setDebugMode(false);
+      return;
+    }
+    if (healthQuery.data?.pin_required && !debugPin) {
+      setShowPinDialog(true);
+      return;
+    }
+    setDebugMode(true);
+  }, [debugMode, debugPin, healthQuery.data?.pin_required]);
+
+  const headerExtra = (
+    <div className="flex items-center gap-1.5">
+      {debugMode ? (
+        <label className="inline-flex items-center">
+          <span className="sr-only">RAG 프로파일 선택</span>
+          <select
+            aria-label="RAG 프로파일 선택"
+            value={selectedProfile}
+            onChange={(e) => setSelectedProfile(e.target.value as RagProfile)}
+            className="min-h-8 cursor-pointer rounded-lg border border-[#1d4354]/30 bg-[#e9f2f6] px-2 font-mono text-[11px] font-semibold text-[#1d4354] focus-visible:outline-2 focus-visible:outline-offset-2"
+          >
+            {availableProfiles.map((prof) => (
+              <option key={prof} value={prof}>
+                {prof}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+      <button
+        type="button"
+        aria-pressed={debugMode}
+        onClick={handleToggleDebugMode}
+        className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 ${
+          debugMode
+            ? "border border-[#1d4354]/30 bg-[#e9f2f6] font-semibold text-[#1d4354] hover:bg-[#dceaf0]"
+            : "text-slate-700 hover:bg-slate-100 hover:text-slate-950"
+        }`}
+      >
+        <SlidersHorizontal className="size-3.5" aria-hidden="true" />
+        <span className="hidden sm:inline">점검 모드</span>
+      </button>
+    </div>
+  );
+
   return (
-    <RagChatWorkspace
-      brandName="FinDart"
-      brandSubtitle="기업 공시 도우미"
-      assistantName="FinDart 공시 도우미"
-      welcomeEyebrow="DART 기업 공시 질의응답"
-      welcomeTitle="어떤 공시 내용이 궁금하신가요?"
-      welcomeDescription="주요 상장사의 사업보고서·기업지배구조보고서·투자설명서를 바탕으로 사실과 수치를 근거 원문과 함께 안내합니다."
-      scopeSummary="사업보고서 · 기업지배구조보고서 · 투자설명서 · 주주총회 공시"
-      inputPlaceholder="예: 삼성전자의 최근 공시된 배당 정책을 알려주세요"
-      examples={FINDART_EXAMPLES}
-      docs={[]}
-      indexMeta={indexMeta}
-      theme={RAG_THEME_PRESETS.navy}
-      turns={activeThread?.turns ?? []}
-      threads={threads}
-      activeThreadId={activeThreadId}
-      isRunning={isRunning}
-      enableDocumentManager={false}
-      onSendQuestion={handleSendQuestion}
-      onCancelRun={handleCancelRun}
-      onRetryTurn={handleRetryTurn}
-      onResetChat={handleResetChat}
-      onSelectThread={handleSelectThread}
-      onDeleteThread={handleDeleteThread}
-      onSendFeedback={handleSendFeedback}
-    />
+    <>
+      <RagChatWorkspace
+        brandName="FinDart"
+        brandSubtitle="기업 공시 도우미"
+        assistantName="FinDart 공시 도우미"
+        welcomeEyebrow="DART 기업 공시 질의응답"
+        welcomeTitle="어떤 공시 내용이 궁금하신가요?"
+        welcomeDescription="주요 상장사의 사업보고서·기업지배구조보고서·투자설명서를 바탕으로 사실과 수치를 근거 원문과 함께 안내합니다."
+        scopeSummary="사업보고서 · 기업지배구조보고서 · 투자설명서 · 주주총회 공시"
+        inputPlaceholder="예: 삼성전자의 최근 공시된 배당 정책을 알려주세요"
+        examples={FINDART_EXAMPLES}
+        docs={[]}
+        indexMeta={indexMeta}
+        theme={RAG_THEME_PRESETS.navy}
+        turns={activeThread?.turns ?? []}
+        threads={threads}
+        activeThreadId={activeThreadId}
+        isRunning={isRunning}
+        enableDocumentManager={false}
+        headerExtra={headerExtra}
+        onSendQuestion={handleSendQuestion}
+        onCancelRun={handleCancelRun}
+        onRetryTurn={handleRetryTurn}
+        onResetChat={handleResetChat}
+        onSelectThread={handleSelectThread}
+        onDeleteThread={handleDeleteThread}
+        onSendFeedback={handleSendFeedback}
+        renderSourcePanel={({ citation, theme, onClose }) => (
+          <FindartSourcePanel citation={citation} theme={theme} onClose={onClose} />
+        )}
+        renderTurnFooter={
+          debugMode
+            ? (turn) =>
+                !turn.running ? (
+                  <DiagnosticsDrawer
+                    diagnostics={(turn.diagnostics as ChatDiagnostics | null) ?? null}
+                    thinkingText={turn.thinking}
+                    traceId={turn.traceId}
+                    langfuseTraceUrl={turn.langfuseTraceUrl}
+                    profile={turn.profile}
+                    modelVersion={turn.modelVersion}
+                    latencyMs={turn.latencyMs}
+                  />
+                ) : null
+            : undefined
+        }
+      />
+
+      {showPinDialog ? (
+        <DebugPinDialog
+          onVerified={(verifiedPin) => {
+            setDebugPin(verifiedPin);
+            setDebugMode(true);
+            setShowPinDialog(false);
+          }}
+          onClose={() => setShowPinDialog(false)}
+        />
+      ) : null}
+    </>
   );
 }

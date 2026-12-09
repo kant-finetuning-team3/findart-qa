@@ -68,6 +68,8 @@ export interface RagChatTurn {
   escalation: RagEscalation | null;
   errorMessage?: string;
   feedbackGiven?: "helpful" | "needs_improvement";
+  feedbackPending?: boolean;
+  feedbackError?: string;
   traceId?: string;
   profile?: string;
   thinking?: string;

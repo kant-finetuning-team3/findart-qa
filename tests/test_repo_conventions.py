@@ -4,17 +4,30 @@ from __future__ import annotations
 
 import ast
 import io
+import os
 from pathlib import Path
 import re
+import sys
 import tokenize
+import unicodedata
 import unittest
 from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[1]
-_MARKDOWN_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)#]+)")
+_MARKDOWN_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
+_HEADING_LINE_RE = re.compile(r"^#{1,6}\s+(.+?)\s*#*$")
+_FENCE_LINE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
 _HANGUL_RE = re.compile(r"[가-힣]")
 _ASCII_WORD_RE = re.compile(r"\b[A-Za-z]{3,}\b")
 _DIRECTIVE_PREFIXES = ("noqa", "type:", "fmt:", "pylint:", "pragma:")
+_AGENTS_EXCLUDED_DIRS: frozenset[str] = frozenset(
+    {".git", ".venv", "node_modules", "data", "runtime"}
+)
+_STDLIB_ONLY_RAG_FILES: tuple[Path, ...] = (
+    ROOT / "src" / "rag" / "__init__.py",
+    ROOT / "src" / "rag" / "parsing.py",
+    ROOT / "src" / "rag" / "bm25.py",
+)
 
 _KOREAN_ENFORCED_DIRS = (
     ROOT / "src",
@@ -131,6 +144,87 @@ def _imported_roots(py_file: Path) -> set[str]:
     return roots
 
 
+def _absolute_imported_roots(py_file: Path) -> list[tuple[int, str]]:
+    """파일의 절대 import 최상위 모듈명을 (줄번호, 모듈명) 목록으로 추출한다."""
+    tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+    results: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                results.append((node.lineno, alias.name.split(".", 1)[0]))
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            results.append((node.lineno, node.module.split(".", 1)[0]))
+    return results
+
+
+def _strip_fenced_code_blocks(text: str) -> str:
+    """마크다운 텍스트에서 펜스 코드 블록(```/~~~) 내부 줄을 제거한다."""
+    out: list[str] = []
+    in_fence = False
+    fence_char = ""
+    fence_len = 0
+    for line in text.splitlines():
+        match = _FENCE_LINE_RE.match(line)
+        if match:
+            token = match.group(1)
+            stripped = line.strip()
+            if not in_fence:
+                in_fence = True
+                fence_char = token[0]
+                fence_len = len(token)
+            elif (
+                token[0] == fence_char
+                and len(token) >= fence_len
+                and stripped == fence_char * len(stripped)
+            ):
+                in_fence = False
+            continue
+        if not in_fence:
+            out.append(line)
+    return "\n".join(out)
+
+
+def _extract_markdown_heading_slugs(text: str) -> set[str]:
+    """마크다운 문서의 제목을 GitHub 스타일 #anchor 슬러그 집합으로 변환한다."""
+    clean = _strip_fenced_code_blocks(text)
+    counts: dict[str, int] = {}
+    slugs: set[str] = set()
+    for line in clean.splitlines():
+        match = _HEADING_LINE_RE.match(line)
+        if not match:
+            continue
+        raw = match.group(1).strip()
+        raw = re.sub(r"`([^`]*)`", r"\1", raw)
+        raw = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", raw)
+        slug_chars: list[str] = []
+        for ch in raw.lower():
+            if ch in ("-", " "):
+                slug_chars.append("-")
+            elif ch.isalnum() or ch == "_":
+                slug_chars.append(ch)
+            elif unicodedata.category(ch).startswith(("L", "N")):
+                slug_chars.append(ch)
+        base_slug = "".join(slug_chars)
+        if base_slug in counts:
+            counts[base_slug] += 1
+            slug = f"{base_slug}-{counts[base_slug]}"
+        else:
+            counts[base_slug] = 0
+            slug = base_slug
+        slugs.add(slug)
+    return slugs
+
+
+def _iter_agents_md_files() -> list[Path]:
+    """제외 디렉터리(.git/.venv/node_modules/data/runtime)를 건너뛰고 AGENTS.md를 수집한다."""
+    found: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(ROOT):
+        dirnames[:] = sorted(d for d in dirnames if d not in _AGENTS_EXCLUDED_DIRS)
+        if "AGENTS.md" in filenames:
+            found.append(Path(dirpath) / "AGENTS.md")
+    return sorted(found)
+
+
 def _is_english_only_prose(text: str) -> bool:
     if _HANGUL_RE.search(text):
         return False
@@ -171,7 +265,9 @@ def _find_english_comments(py_file: Path) -> list[str]:
 class RepositoryConventionsTest(unittest.TestCase):
     def test_shared_packages_do_not_import_experimentals(self):
         offenders: list[str] = []
-        for folder in (ROOT / "src", ROOT / "scripts"):
+        for folder in (ROOT / "src", ROOT / "scripts", ROOT / "tests_service"):
+            if not folder.exists():
+                continue
             for py_file in sorted(folder.rglob("*.py")):
                 if "experimentals" in _imported_roots(py_file):
                     offenders.append(str(py_file.relative_to(ROOT)))
@@ -195,11 +291,7 @@ class RepositoryConventionsTest(unittest.TestCase):
         self.assertTrue(claude_path.exists(), "루트 CLAUDE.md 브리지가 필요합니다")
         self.assertIn("@AGENTS.md", claude_path.read_text(encoding="utf-8"))
 
-        all_agents = sorted(
-            p
-            for p in ROOT.rglob("AGENTS.md")
-            if "data" not in p.relative_to(ROOT).parts
-        )
+        all_agents = _iter_agents_md_files()
         total_lines = sum(
             len(p.read_text(encoding="utf-8").splitlines()) for p in all_agents
         )
@@ -210,22 +302,36 @@ class RepositoryConventionsTest(unittest.TestCase):
         )
 
     def test_tracked_markdown_relative_links_resolve(self):
-        md_files = [ROOT / "README.md", ROOT / "AGENTS.md"]
-        md_files.extend(sorted((ROOT / "src").rglob("*.md")))
-        md_files.extend(sorted((ROOT / "docs").rglob("*.md")))
-        md_files.extend(sorted((ROOT / "experimentals").rglob("*.md")))
+        md_files = [ROOT / "README.md", ROOT / "AGENTS.md", ROOT / "DESIGN.md"]
+        for folder_name in ("src", "docs", "reports", "deployment", "experimentals"):
+            folder = ROOT / folder_name
+            if folder.exists():
+                md_files.extend(sorted(folder.rglob("*.md")))
 
+        slug_cache: dict[Path, set[str]] = {}
         broken: list[tuple[str, str]] = []
+        broken_anchors: list[tuple[str, str]] = []
+
         for md_file in md_files:
             if not md_file.exists():
                 continue
-            text = md_file.read_text(encoding="utf-8")
-            for match in _MARKDOWN_LINK_RE.finditer(text):
-                link = match.group(1)
+            rel_md = md_file.relative_to(ROOT)
+            is_archived_exp = (
+                len(rel_md.parts) >= 2
+                and rel_md.parts[0] == "experimentals"
+                and "archive" in rel_md.parts
+            )
+            clean_text = _strip_fenced_code_blocks(md_file.read_text(encoding="utf-8"))
+            for match in _MARKDOWN_LINK_RE.finditer(clean_text):
+                raw_target = match.group(1).strip()
+                if not raw_target:
+                    continue
+                link = raw_target.split()[0].strip("<>")
                 if link.startswith(("http://", "https://", "mailto:", "file://")):
                     continue
-                decoded = unquote(link)
-                target = (md_file.parent / decoded).resolve()
+
+                path_part, _, anchor = link.partition("#")
+                target = md_file if not path_part else (md_file.parent / unquote(path_part)).resolve()
                 try:
                     rel_target = target.relative_to(ROOT)
                 except ValueError:
@@ -239,9 +345,37 @@ class RepositoryConventionsTest(unittest.TestCase):
                     # Git 추적 제외 아티팩트 폴더(data/experiments, data/evaluation) 링크만 클린 워크트리에서 생략한다.
                     continue
                 if not target.exists():
-                    broken.append((str(md_file.relative_to(ROOT)), link))
+                    broken.append((str(rel_md), link))
+                    continue
+
+                if anchor and not is_archived_exp and target.is_file() and target.suffix.lower() == ".md":
+                    if target not in slug_cache:
+                        slug_cache[target] = _extract_markdown_heading_slugs(
+                            target.read_text(encoding="utf-8")
+                        )
+                    decoded_anchor = unquote(anchor).lower()
+                    if decoded_anchor not in slug_cache[target]:
+                        broken_anchors.append((str(rel_md), link))
 
         self.assertEqual(broken, [], f"깨진 상대경로 마크다운 링크 발견: {broken}")
+        self.assertEqual(
+            broken_anchors, [], f"존재하지 않는 마크다운 #anchor 링크 발견: {broken_anchors}"
+        )
+
+    def test_service_configs_do_not_reference_personal_experiment_paths(self):
+        """configs/service/*.yaml 공용 서비스 설정에 개인 실험 경로(data/experiments/)가 없어야 한다."""
+        config_dir = ROOT / "configs" / "service"
+        self.assertTrue(config_dir.is_dir(), "configs/service 디렉터리가 필요합니다")
+        offenders: list[str] = []
+        for yaml_file in sorted(config_dir.glob("*.yaml")):
+            text = yaml_file.read_text(encoding="utf-8")
+            if "data/experiments/" in text or "data/experiments" in text:
+                offenders.append(str(yaml_file.relative_to(ROOT)))
+        self.assertEqual(
+            offenders,
+            [],
+            f"공용 서비스 설정에 개인 실험 경로(data/experiments/)가 포함되었습니다: {offenders}",
+        )
 
     def test_active_python_comments_and_docstrings_are_korean(self):
         offenders: list[str] = []
@@ -410,6 +544,23 @@ class RepositoryConventionsTest(unittest.TestCase):
             violations,
             [],
             "src/rag/ 내부 계층 경계 위반이 발견되었습니다:\n" + "\n".join(violations),
+        )
+
+        # stdlib-only RAG 코어(__init__, parsing, bm25)는 표준 라이브러리와 내부 src 모듈만 임포트해야 한다.
+        allowed_roots = set(sys.stdlib_module_names) | {"src"}
+        stdlib_violations: list[str] = []
+        for core_file in _STDLIB_ONLY_RAG_FILES:
+            self.assertTrue(core_file.is_file(), f"필수 RAG 코어 파일이 누락되었습니다: {core_file}")
+            rel = core_file.relative_to(ROOT)
+            for lineno, root_mod in _absolute_imported_roots(core_file):
+                if root_mod not in allowed_roots:
+                    stdlib_violations.append(f"{rel}:{lineno} ({root_mod})")
+
+        self.assertEqual(
+            stdlib_violations,
+            [],
+            "src/rag/ stdlib-only 코어에 외부 서드파티 import가 포함되었습니다:\n"
+            + "\n".join(stdlib_violations),
         )
 
     def test_src_modules_do_not_import_private_symbols_across_modules(self):

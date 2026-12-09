@@ -1,4 +1,4 @@
-"""공용 RAG 문맥 조립기(src/rag.py)의 검색·발췌·프리셋·패킷 통합 계약을 검증한다."""
+"""공용 RAG 문맥 조립기(src/rag/)의 검색·발췌·프리셋·패킷 통합 계약을 검증한다."""
 
 from __future__ import annotations
 

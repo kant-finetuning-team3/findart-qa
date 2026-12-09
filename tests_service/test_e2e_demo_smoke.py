@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import socket
 import threading
@@ -14,6 +15,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import TracebackType
 from typing import Any, Self
+from unittest.mock import patch
 
 import httpx
 import uvicorn
@@ -218,6 +220,24 @@ def _playwright_available() -> bool:
     if importlib.util.find_spec("playwright") is None:
         return False
     return importlib.util.find_spec("playwright.sync_api") is not None
+
+
+def _is_e2e_required() -> bool:
+    """FINDART_REQUIRE_E2E 환경변수가 명시적 강제 모드로 설정되었는지 확인한다."""
+    raw = os.environ.get("FINDART_REQUIRE_E2E", "").strip().lower()
+    return raw in {"1", "true", "yes", "on"}
+
+
+def _ensure_playwright_or_skip(test_case: unittest.TestCase, reason: str) -> None:
+    """Playwright 미설치 시 FINDART_REQUIRE_E2E 설정에 따라 명시적 실패 또는 건너뛰기를 수행한다."""
+    if _playwright_available():
+        return
+    if _is_e2e_required():
+        test_case.fail(
+            f"FINDART_REQUIRE_E2E=1 모드에서 Playwright가 필요합니다({reason}). "
+            "설치 방법: `uv sync --extra e2e && uv run playwright install chromium`"
+        )
+    test_case.skipTest(reason)
 
 
 def _pick_free_port() -> int:
@@ -543,9 +563,12 @@ class E2EDemoSmokeTests(unittest.TestCase):
                 self.assertEqual(recovered["turns"][0]["trace_id"], done_trace_id)
                 self.assertIn("10,147,727", recovered["turns"][0]["answer"])
 
-    @unittest.skipUnless(_playwright_available(), "Playwright 파이썬 패키지가 설치되지 않아 새로고침 재개 브라우저 스모크를 건너뜁니다.")
     def test_playwright_reload_during_stream_recovery_smoke(self) -> None:
         """Playwright Chromium으로 스트리밍 도중 브라우저 새로고침 시 답변 자동 재개 복구를 검증한다."""
+        _ensure_playwright_or_skip(
+            self,
+            "Playwright 파이썬 패키지가 설치되지 않아 새로고침 재개 브라우저 스모크를 건너뜁니다.",
+        )
         from playwright.sync_api import sync_playwright  # type: ignore[import-not-found]
 
         with TemporaryDirectory() as tmp_raw, _LocalMockTutorServer(chunk_delay_sec=0.15) as mock_tutor:
@@ -604,9 +627,12 @@ class E2EDemoSmokeTests(unittest.TestCase):
                 server.should_exit = True
                 server_thread.join(timeout=5.0)
 
-    @unittest.skipUnless(_playwright_available(), "Playwright 파이썬 패키지가 설치되지 않아 헤드리스 브라우저 스모크를 건너뜁니다.")
     def test_playwright_desktop_and_mobile_viewport_smoke(self) -> None:
         """Playwright Chromium이 사용 가능할 때 데스크톱/모바일 뷰포트 오버플로우와 콘솔 오류 0건을 검증한다."""
+        _ensure_playwright_or_skip(
+            self,
+            "Playwright 파이썬 패키지가 설치되지 않아 헤드리스 브라우저 스모크를 건너뜁니다.",
+        )
         from playwright.sync_api import sync_playwright  # type: ignore[import-not-found]
 
         with TemporaryDirectory() as tmp_raw, _LocalMockTutorServer() as mock_tutor:
@@ -701,11 +727,14 @@ class E2EDemoSmokeTests(unittest.TestCase):
                 self.assertGreater(len(diag["candidates"]), 0)
                 self.assertTrue(bool(diag.get("thinking_text")))
 
-    @unittest.skipUnless(_playwright_available(), "Playwright 파이썬 패키지가 설치되지 않아 점검 모드 온디맨드 Hydration 브라우저 스모크를 건너뜁니다.")
     def test_playwright_normal_mode_then_debug_mode_hydrates_diagnostics_smoke(
         self,
     ) -> None:
         """Playwright로 일반 모드 질문 완료 후 점검 모드 PIN 인증 시 과거 턴 진단이 자동 채워지는지 검증한다."""
+        _ensure_playwright_or_skip(
+            self,
+            "Playwright 파이썬 패키지가 설치되지 않아 점검 모드 온디맨드 Hydration 브라우저 스모크를 건너뜁니다.",
+        )
         from playwright.sync_api import sync_playwright  # type: ignore[import-not-found]
 
         with TemporaryDirectory() as tmp_raw, _LocalMockTutorServer() as mock_tutor:
@@ -767,6 +796,37 @@ class E2EDemoSmokeTests(unittest.TestCase):
             finally:
                 server.should_exit = True
                 server_thread.join(timeout=5.0)
+
+    def test_findart_require_e2e_fails_explicitly_when_playwright_absent(self) -> None:
+        """FINDART_REQUIRE_E2E=1이고 Playwright가 미설치이면 설치 안내와 함께 명시적으로 실패해야 한다."""
+        with (
+            patch.dict(os.environ, {"FINDART_REQUIRE_E2E": "1"}, clear=False),
+            patch.object(
+                __import__(__name__, fromlist=["_playwright_available"]),
+                "_playwright_available",
+                return_value=False,
+            ),
+        ):
+            with self.assertRaises(AssertionError) as ctx:
+                _ensure_playwright_or_skip(self, "Playwright 미설치 테스트")
+        msg = str(ctx.exception)
+        self.assertIn("FINDART_REQUIRE_E2E=1", msg)
+        self.assertIn("playwright install chromium", msg)
+
+    def test_findart_require_e2e_skips_gracefully_when_unset(self) -> None:
+        """FINDART_REQUIRE_E2E가 미설정이고 Playwright가 미설치이면 기존처럼 안전하게 건너뛰어야 한다."""
+        env_without = {k: v for k, v in os.environ.items() if k != "FINDART_REQUIRE_E2E"}
+        with (
+            patch.dict(os.environ, env_without, clear=True),
+            patch.object(
+                __import__(__name__, fromlist=["_playwright_available"]),
+                "_playwright_available",
+                return_value=False,
+            ),
+        ):
+            with self.assertRaises(unittest.SkipTest) as ctx:
+                _ensure_playwright_or_skip(self, "Playwright 미설치 건너뛰기 테스트")
+        self.assertIn("건너뛰기", str(ctx.exception))
 
 
 if __name__ == "__main__":

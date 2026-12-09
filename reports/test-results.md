@@ -8,7 +8,7 @@
 | 2026-12-03 | `init` | 지정 지문 (Oracle) | 수업 Test 후보 전체 1,299문항 | 774 | 147 | 224 | 154 | 59.6% |
 | 2026-12-03 | `baseline-test200` (Riddlerio) | BM25 검색 상위 10개 (RAG) | 팀 공통 200문항 | 83 | 31 | 68 | 18 | 41.5% |
 | 2026-12-03 | `qwen3-14b-best-test200` (Riddlerio) | BM25 검색 상위 10개 (RAG) | 팀 공통 200문항 | 85 | 9 | 79 | 27 | 42.5% |
-| 2026-12-09 | `test200_h0_top3_p0lock` (u_10o0o) | `src/rag.py` BM25 top3 + `v14` `p0lock` (RAG, 클램핑) | 팀 공통 200문항 | 79 | 32 | 83 *(실패 6)* | 0 | 39.5% |
+| 2026-12-09 | `test200_h0_top3_p0lock` (u_10o0o) | `src/rag/` BM25 top3 + `v14` `p0lock` (RAG, 클램핑) | 팀 공통 200문항 | 79 | 32 | 83 *(실패 6)* | 0 | 39.5% |
 | 2026-12-09 | `test200_h5_v6_p0lock` (u_10o0o) | `H5_Balanced_v6` 정밀발췌 + `v14` `p0lock` (RAG) | 팀 공통 200문항 | 100 | 38 | 61 | 1 | 50.0% |
 | 2026-12-09 | **`test200_h5_v6_b512g` (u_10o0o)** | **`H5_Balanced_v6` + `v14` 2-Stage `b512g` (RAG, 실서비스 추천)** | **팀 공통 200문항** | **117** | 27 | 55 | 1 | **58.5%** |
 | 2026-12-09 | `test200_h5_v6_b896_chk` (u_10o0o) | `H5_Balanced_v6` + `v14` 2-Stage `b896`+체크리스트 (RAG) | 팀 공통 200문항 | **119** | 25 | 54 | 2 | **59.5%** |
@@ -115,7 +115,7 @@ f9f2c28d9168fee5f139b07680b2f26f1469f6f716689123a6b6c20bbcbab042  qwen3-14b-best
 
 ## 배포 SFT (`v14_a1_postthink_dual`) + `H5 Precision-Span` RAG (`v6`) `test-200` 평가 결과
 
-튜터 배포 Hugging Face Dedicated vLLM 0.11.0 서버(`qwen3-14b-base` + [`aicampusLLM/team03`](https://huggingface.co/aicampusLLM/team03) `v14_a1_postthink_dual`, `--max-model-len 8192`)를 고정한 상태에서, 공용 RAG 기준선(`H0_top3`, [`src/rag.py`](../src/rag.py))과 Dev 120에서 동결한 `H5_Balanced_v6` 상위 후보 3종을 공식 [`test-200.json`](../configs/evaluation/v1/sets/test-200.json) (`N=200`)에서 각 1회 평가했습니다. 4종 모두 동일 `scripts/evaluate.py` + `pure_llm` 6-앵커 블라인드 Judge (`gpt-6-luna`, `effort=low`, `scoring_version=2`, 현재 채점표 `findart-answer-key-v1`)로 채점했습니다 (`init`·`Riddlerio`와는 Judge가 달라 같은 Judge를 쓴 4종끼리 직접 비교합니다).
+튜터 배포 Hugging Face Dedicated vLLM 0.11.0 서버(`qwen3-14b-base` + [`aicampusLLM/team03`](https://huggingface.co/aicampusLLM/team03) `v14_a1_postthink_dual`, `--max-model-len 8192`)를 고정한 상태에서, 공용 RAG 기준선(`H0_top3`, [`src/rag/`](../src/rag/))과 Dev 120에서 동결한 `H5_Balanced_v6` 상위 후보 3종을 공식 [`test-200.json`](../configs/evaluation/v1/sets/test-200.json) (`N=200`)에서 각 1회 평가했습니다. 4종 모두 동일 `scripts/evaluate.py` + `pure_llm` 6-앵커 블라인드 Judge (`gpt-6-luna`, `effort=low`, `scoring_version=2`, 현재 채점표 `findart-answer-key-v1`)로 채점했습니다 (`init`·`Riddlerio`와는 Judge가 달라 같은 Judge를 쓴 4종끼리 직접 비교합니다).
 
 | 평가일 | 실행 (`test-200`, `N=200`) | 완전 충족 | 부분 / 미흡 / 실패 / 보류 | `Clean-199` | Judge 충분 근거율 | 근거 충분 시 독해율 | 지문 밖 주장(환각) | 평균 입력 토큰 | 추론 지연 `Mean / P50 / P95` *(6병렬)* |
 | --- | --- | ---: | :---: | ---: | ---: | ---: | ---: | ---: | ---: |

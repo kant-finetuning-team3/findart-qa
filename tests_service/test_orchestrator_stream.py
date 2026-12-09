@@ -394,7 +394,7 @@ class OrchestratorProfilesAndMultiturnTest(unittest.TestCase):
                 self.assertEqual(done_hybrid.profile, "hybrid_no_luna")
                 self.assertEqual(done_hybrid.sources[0].document_id, "doc_kia_4")
 
-                # 3) bm25_top3 프로필: src/rag.py assemble_top3_multidoc 호출 검증
+                # 3) bm25_top3 프로필: src/rag/ assemble_top3_multidoc 호출 검증
                 with patch.object(
                     BM25RetrieverAssembler,
                     "assemble_top3_multidoc",

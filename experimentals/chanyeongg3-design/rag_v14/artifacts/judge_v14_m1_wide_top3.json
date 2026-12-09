@@ -1,0 +1,1859 @@
+{
+  "judge": {
+    "model": "claude-opus-5-5",
+    "revision": "medium",
+    "judge_mode": "pure_llm"
+  },
+  "protocol": {
+    "key": "3fddec75a8459427be55ba55a7a6e88b26783f59d702e5829afd02e9365cc759",
+    "policy": "5a31dcb8dff059c894897f5172aff8272815c4c0231fde2c3a0f22766853ce53",
+    "judge_prompt": "34cfb81f7f4511d42178fb069a1cfc3131128bba0738f63a8aaa0d7f74f3199c",
+    "scoring_version": 2,
+    "mode": "rag",
+    "split": "dev",
+    "key_checked": false
+  },
+  "rows": [
+    {
+      "question_id": 126,
+      "request_id": "18481e766e6b727a895dbc0d70061a285a29f4530f53b59a39d6f0fec8ca927f",
+      "result": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_minor",
+        "errors": [
+          "지문 밖 주장"
+        ],
+        "reason": "투입 29척·처분 0척·기말 컨테이너선 59척·벌크선 31척·총 90척은 맞으나, 투입 내역을 컨테이너선 29척·벌크선 0척으로 나눈 부분은 지문의 변동내역(벌크선 투입 포함)과 맞지 않는다."
+      }
+    },
+    {
+      "question_id": 129,
+      "request_id": "90fcc2322bc1011898656277666b1f8ecf5002472a978b4b3fd4a7337f5aef6a",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "생산능력은 MT, 실적은 CBM으로 단위가 달라 가동률을 산정할 수 없다는 이유를 지문대로 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 132,
+      "request_id": "d73b2b9c4f2c6793f42e19845eb8a3e3509f3da668628fb1c7f3eab93d2466cc",
+      "result": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass",
+          "f3": "wrong",
+          "f4": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "계산·방향 오류"
+        ],
+        "reason": "기수별 수치·실적 감소율 3.01%·가동률 1.82%p는 맞으나, 생산능력 감소율을 4.99%(2,233,300÷44,770,373) 대신 5.00%로 잘못 계산했다."
+      }
+    },
+    {
+      "question_id": 133,
+      "request_id": "362a7116c3c8ff44868ba5e9b601ea47c2e2ceeb46a5ed36f11e38d9fbbc9cce",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "44,770,373→42,537,073으로 2,233,300 감소, 증감률 -4.99%를 정확히 답했다. 단위 MT는 질문에 드러나 있다."
+      }
+    },
+    {
+      "question_id": 151,
+      "request_id": "58ec266a99d04b1f57d9ecb3612a73c82959ecc19c7f37477c062f173c785611",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "가동률이 68.67%에서 71.37%로 2.70%p 상승했다고 정확히 답했고, 부가 계산도 지문과 일치한다."
+      }
+    },
+    {
+      "question_id": 310,
+      "request_id": "65570f19dc8de2594835b81464ab99dd6cc0095ef3976c30ed2bd46267dd6598",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "연구활동 지출의 비용 처리와 개발비 무형자산 인식 조건을 지문대로 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 340,
+      "request_id": "161def1c799641d79d2032d718118d1a802906277bfb573f28d79aaa61ff99ee",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "연구·개발 지출 구분, 자본화 조건, 내부창출 무형자산 취득원가와 상각·손상 차감 표시를 모두 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 342,
+      "request_id": "00e11023707d89aa58460cc5fb35f2a73e02f9a689b1cc06b3dc9adbce1d1b77",
+      "result": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "missing",
+          "f2": "pass",
+          "f3": "pass",
+          "f4": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "reason": "건조·운항·관리 담당 부서는 모두 정확하나, 실무를 겸하는 연구개발 성격의 팀을 부문 특성에 맞게 운영한다는 운영 방식 설명이 빠졌다."
+      }
+    },
+    {
+      "question_id": 383,
+      "request_id": "cbca046670a5d2d8f9d14c04f71c856dffce0f8cf5c55d52404f0476949279f5",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "BDI 4분기 평균의 전년 동기 대비 약 28%, 전분기 대비 약 22% 하락과 2025년 수요 1%대·공급 4%대로 인한 시황 하락 전망을 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 405,
+      "request_id": "added07162f84999fa7d3427dbbb9f0dd45f82abbeed0c6e9946c20c2e27f9fa",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "11월 성수기 물동량 증가와 12월 경쟁선사 신규항로로 인한 약보합 전환, 2,400TEU급 선박 3척 매입·항로 합리화·프리미어 얼라이언스 네트워크 활용을 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 708,
+      "request_id": "dfeed0af812e48b70bc273b9d580acf2fe3b28c2ad0a1ddf61189eebd5e92749",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "이사회사무국의 사전설명회와 안건 정보 제공을 정확히 답했고, 임원 1인·실무진 3인 구성, 오리엔테이션, 사업장 시찰, 사외이사 사전회의도 전달된 LG전자 지문에 근거한다."
+      }
+    },
+    {
+      "question_id": 1005,
+      "request_id": "74d124d5d07614aefb31caf5534255d912a8b8191851a582381e8d21937d183f",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "명문화된 내부 정책이 공시 제출일 현재 없다는 점과 상법상 주총 승인·주식매수청구권 공시를 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 1016,
+      "request_id": "92fff067f14b4aef07cfc24224047013a9524194b3710f7866661609527cc391",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "2024년 중대한 거래가 없었고 자회사 신설·상장 등 구체적 계획도 없다고 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 1407,
+      "request_id": "12122f438270b662da16352ac5f256be44ce44b607fb84c263890ca804fb4873",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "이사회·위원회·사전설명회 모두 100% 출석과 충실한 직무수행 평가를 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 2367,
+      "request_id": "116d49d0cf998df0968b9529cdbb948ec52a6f8e6972f795fa85f32a7011194f",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "인증일자 2024.06.20, 유효기간 2027.06.19를 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 2403,
+      "request_id": "13277dd5f02ee081f1c3e82d29ff902265414370d61371e9da5c4599e96a0a3c",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "Home Appliance의 높은 경쟁 강도와 다각화, Air Solution의 BECON Cloud·칠러·ESCO 기반 통합 에너지 솔루션을 지문대로 비교했다."
+      }
+    },
+    {
+      "question_id": 2404,
+      "request_id": "7037899bca1f9452050e1fa41cba49297bf5c5ba68ecde6078e7842000039783",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass",
+          "f3": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "Home Appliance의 필수재 성향, Air Solution 상업용·공조의 건설 경기 민감도, 가정용 에어컨의 계절성을 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 2919,
+      "request_id": "466c7b15a9820d9b25ae741df28ef696b93032d0e68d393312abef5404ed876a",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "가정용 에어컨 수요 정체와 데이터센터·반도체·배터리 공장 냉각 수요에 따른 상업용 에어컨 성장을 정확히 답했다. 'AI 및 전기차' 표현도 전달된 사업보고서 지문에 있다."
+      }
+    },
+    {
+      "question_id": 3190,
+      "request_id": "0c36ede6af58606ccbfb89e2bf9ce8809cb1024978c9994dcbf51fcfbc957469",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "대체용도 없음과 집행 가능한 지급청구권이라는 요건, 투입법에 따른 진행률 측정을 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 3442,
+      "request_id": "2e4ec076279e94da9ef36e727bb3b71c0dbdf257dd1ada5b7861a18b20e6cff1",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "대체용도 없음·지급청구권 요건과 투입법 진행률 측정을 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 3458,
+      "request_id": "d2d39ea668f4d973c0ec62a77caf854562f26da6d0195717095263efdc88b091",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "로열티는 라이선스 이전 시점(한 시점), 상표권 라이선스는 기간에 걸쳐 수익을 인식한다고 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 3459,
+      "request_id": "c631dff864dd066b2b6abcbb7a909cfdcb55568ab611d81789e770ecb766d9af",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "가득된 부분의 비지배지분 포함과 미가득분의 기간 비율 배분 및 잔액의 사업결합 후 보상원가 인식을 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 3588,
+      "request_id": "5c646ed6d98ee26d4e1c9e3d56520ade01edd02d73140aa44c4cf073240060b4",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "매입채무의 1년 기준 분류와 차입금의 12개월 이연 권리 기준 분류를 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 3623,
+      "request_id": "eb99e8170f325e1b564e689a9ff1dd715003a7cd264cd2202f19065e40776509",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "기댓값 방법, 유의적 환입이 없을 가능성이 매우 높은 금액까지의 한도, 환불부채 계상을 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 3665,
+      "request_id": "653be68c9d1cf7f98e6c80ef0898c494b98409569a4949590018d99519b7fcda",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "분리선출 감사위원을 1명에서 2명으로 상향한다는 변경 내용을 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 3672,
+      "request_id": "9be216accd55a2db28af9e4a84ded6fbf2fd52e955e474115d658ee8319229d1",
+      "result": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_minor",
+        "errors": [
+          "기타"
+        ],
+        "reason": "전자증권제도 시행으로 주주명부폐쇄기간을 적용하지 않는다는 핵심은 맞으나, '이유'로 제24기 주총 기준일 설명 문장을 엉뚱하게 제시했다."
+      }
+    },
+    {
+      "question_id": 4078,
+      "request_id": "f48c929ed3e5511983cf019d1bbd923f4f2e9f0979698d70ba48b40fe455c597",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass",
+          "f3": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "투자 목적·대상·기 투자액 8,502억원·기대효과와 별도 기준 주석을 모두 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 4080,
+      "request_id": "2f8769b0595c1a77da656ac7f43faa9b09d1fda8d53d6a0a9ef9932fa611894d",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass",
+          "f3": "pass",
+          "f4": "pass",
+          "f5": "pass",
+          "f6": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "무선 1,544십억원 증설·신설과 5G 등 서비스 확대, 유선 8,502억원 커버리지·미디어 플랫폼 투자와 기대효과를 모두 정확히 비교했다."
+      }
+    },
+    {
+      "question_id": 4255,
+      "request_id": "48bc758a85eb2698b8a8893f91578ea30a9aaea0b2d00d9a627b9a541b977c50",
+      "result": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "wrong"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "계산·방향 오류"
+        ],
+        "reason": "표의 신규 연결대상은 29개사인데 28개사로 잘못 집계했고, 인수 그룹 설명에서도 OSO 그룹 국가별 수를 중복·혼란스럽게 나열했다."
+      }
+    },
+    {
+      "question_id": 4516,
+      "request_id": "c5766644a1cd2f488b35b3a7c0ba1ff0deeabeba89aae11efe93176316c772ba",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "손실충당금과 최초 인식금액에서 이익누계액을 뺀 금액 중 큰 금액으로 측정해 기타금융부채로 인식한다고 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 4560,
+      "request_id": "c5e983cc4e997ec6b82cb113b115ef2620096868e95775536e3627cf62117381",
+      "result": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "wrong"
+        },
+        "coverage": "absent",
+        "grounding": "unsupported_core",
+        "errors": [
+          "대상·계정 혼동"
+        ],
+        "reason": "전달된 지문은 모두 현대자동차 문서인데, 현대자동차 정관 변경 세부 의안(사업목적 추가·분기배당 등)을 LG전자 제2호 의안 내용처럼 단정했다."
+      }
+    },
+    {
+      "question_id": 4579,
+      "request_id": "1c948355d637029cabc0305af3ee9e905b64e012d884ff39dca231d4b7e62028",
+      "result": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "wrong",
+          "f2": "wrong"
+        },
+        "coverage": "absent",
+        "grounding": "unsupported_core",
+        "errors": [
+          "대상·계정 혼동",
+          "사건·기간 혼동"
+        ],
+        "reason": "질문 대상 증권발행실적보고서가 검색되지 않았는데, 다른 시점 투자설명서의 76-3회·62-3회 회사채를 상환 예정 채무로 단정해 전자단기사채 2.610%·제79-1회 1.401%와 다르다."
+      }
+    },
+    {
+      "question_id": 4586,
+      "request_id": "3a778a379d86c05fed841634a5a2d864405d0a58325be13db8be7c81ce33af42",
+      "result": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "wrong"
+        },
+        "coverage": "absent",
+        "grounding": "unsupported_core",
+        "errors": [
+          "대상·계정 혼동"
+        ],
+        "reason": "전달된 지문은 삼성전자 문서뿐인데, 삼성전자 정관 제24조 조항과 부칙을 LG전자 제28조 제3항 삭제 의안처럼 단정했다."
+      }
+    },
+    {
+      "question_id": 4901,
+      "request_id": "8ce2a82964f439517021cc1c507335e2b877d3990dba14cdb2b98eda7474ef11",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "10.7Gbps(약 10% 향상), 전력 최대 15% 절감, SOCAMM·LPCAMM 형태의 AI 서버·PC 시장 대응을 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 5068,
+      "request_id": "8de99b19511ac575d7f8fe70f9eb5695c970be121490c948417f41d77b539587",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "AI PC 40%·1억대와 16GB 이상 채용, Windows 10 종료 교체 수요, 게이밍 PC와 24/48GB DDR5 공급 확대를 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 5736,
+      "request_id": "577ccbccd93013a8f1f6281e5d961ea17c8c42eff733b906a820411d9c335ed5",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "폰뱅킹 개요와 처리 가능한 은행업무를 정확히 답했고, 주요 메뉴 목록도 지문에 근거한다."
+      }
+    },
+    {
+      "question_id": 6247,
+      "request_id": "5dc0342aeed2a8e447212bfbcd962286e21307ad9388999941092e1b7fa5221b",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "생산능력 330,000대, 실적 351,270대, 가동률 106.4%를 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 6254,
+      "request_id": "b2aa927edc43ada8ed1e4786f1c8bce40942756c67de51adbb793befadbd6e9a",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "전체 가동률 94.4%를 정확히 답했고, 사업소별 능력 대비 실적의 가중 평균이라는 산출 설명은 합계 실적÷합계 능력과 같다."
+      }
+    },
+    {
+      "question_id": 6494,
+      "request_id": "04101bd0bad597ecea00b93cb194fd8a78fa2eef0e5535267145f4535fb731a8",
+      "result": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "missing",
+          "f2": "missing"
+        },
+        "coverage": "absent",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "질문 대상 사업보고서의 부문별 자산·매출·영업손익 표가 검색되지 않았고, 답변은 근거가 없다고 정확히 고지했으나 필수 사실은 모두 충족하지 못했다."
+      }
+    },
+    {
+      "question_id": 6521,
+      "request_id": "324167d875448026c1ef7eaad30f0cf4c4e14707f7dca7f5d1d7511219cd0f26",
+      "result": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_core",
+        "errors": [
+          "근거 한계 처리 오류"
+        ],
+        "reason": "전달된 기아 지문에 SRS 3.0과 LFA 2 개선 내용이 있는데도 근거가 없다고 잘못 거절했다."
+      }
+    },
+    {
+      "question_id": 6684,
+      "request_id": "713cb928fe6fbad36c8db3257110cbb5c4b77a1e25e91df1d1f5a450db8ed595",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "2014년 2월 출시된 증권플러스가 가장 먼저 출시된 서비스라고 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 6769,
+      "request_id": "c7e82767969a9f2eb2014d447b9acbcd35c3842bc299fbc67b3c6ed00cefd73b",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "계약 상대방 캡스톤일반부동산사모투자회사4호전문과 부동산 매매계약 유형을 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 6781,
+      "request_id": "fd46f73807267472f7c06a3da2431c486dedeac674b424cc32a60b1c118645d8",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "엠피에이지 지분 취득 계약 체결 시기 2024년 11월을 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 7061,
+      "request_id": "b53f876c17cd22520c680b0333c41b36d7667822af23fb81275152c93d7a93f8",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "실적 공시 2025.04.30, 가이던스 공시 2025.04.08을 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 7131,
+      "request_id": "baa3ec30a4c0852af9182f7041d7ef7a56b5878be34f4fa2412dae2f56f6f16c",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "경영지원실 산하 BRM의 리스크 취합·보고·대응 역할과 이사회 및 각 위원회의 리스크 업무 분장을 지문대로 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 7134,
+      "request_id": "36424c78d5cd4feb147939c999c097d6a0d67527871ea7d258d58ed73b0c8eec",
+      "result": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "missing",
+          "f3": "pass",
+          "f4": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "reason": "운영 주체, Ready Now/Later 후보군, SLP 교육과 2024년 13명 교육, 유고 시 대행은 맞으나, 회사 추천 후 이사회가 최종 심의·선정하고 비이사 후보는 주총 선임을 거친다는 선정 절차가 빠졌다."
+      }
+    },
+    {
+      "question_id": 7141,
+      "request_id": "f0ede96b1583d335807a789c222c915eb9d807dfa091476c170df5cb712d7559",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "ESG 전략·정책, 지속가능경영보고서 발간 계획, 주주환원 정책 사전심의, 주주권익 사안 보고를 지문에 근거해 답했다."
+      }
+    },
+    {
+      "question_id": 7583,
+      "request_id": "d00dd2ae971126253e7a5cab11e9b9ba67acd51051c8bc16436bd9fd7810d5c1",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "종속기업 재무제표를 지배력 획득일부터 상실일까지 포함하고, 상실 시 자산·부채 제거, 관련 손익 인식, 잔존 투자의 공정가치 측정을 지문대로 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 7716,
+      "request_id": "2fbfbe51bc33758adf6cb7c6dcf0837bafb1f462b18200f707a3be24b7e01cc9",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "2020년 컴플라이언스팀 CEO 직속 변경과 준법지원인의 이사회·경영위원회 참석 및 의사결정 지원을 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 7811,
+      "request_id": "8b2a3c1186179cb5acc9ea62446049748dcb2a7638bc6ad6b35f1b186b242cf0",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "사용권자산을 조정하고 장부금액이 0이 되면 나머지 재측정 금액을 당기손익으로 인식한다고 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 7950,
+      "request_id": "e4c70e6dcc8f62cef2b499d4669f40b3f413969787d227df2cb72efe314b14ef",
+      "result": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "wrong"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_core",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "reason": "1/4분기 상품 매출 행에는 경쟁입찰과 수의계약이 모두 있는데 수의계약만 있다고 단정했다."
+      }
+    },
+    {
+      "question_id": 7951,
+      "request_id": "efe30dd248696be2685125b9a063529ee41cac5594050473e776533b48689d2e",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "1분기와 2분기 모두 최대 거래금액이 30,278로 변동이 없다고 정확히 답했다. 표에 화폐 단위가 없어 숫자 그대로 인정한다."
+      }
+    },
+    {
+      "question_id": 8002,
+      "request_id": "428bd9467184af56419b78fd38bd37c49a11e085d822e0a83296e974442dd8e0",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "이사회 최종 승인 2025년 6월과 제출(확인)일 2025-06-27을 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 8005,
+      "request_id": "387ac51a1e044efce87b354a9d68e4e6eb58359ba57d0ea104f9927ec94ded6f",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "DO THE GOOD AI 아래 DO AI·THE AI·GOOD AI·APPENDIX와 세부 섹션을 지문대로 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 8333,
+      "request_id": "0dc84de0f20f49e0f530605bf64bc3c5437036a05b02f78091131bfacc52d9b4",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "예금자보호법 비적용과 금융기관 보증 없음, 정부 보증 없음, 원리금 상환 책임은 발행사에 있고 손실은 투자자에게 귀속된다는 점을 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 8733,
+      "request_id": "232de8bd556ff5f37ce5d943f8acf6dcf1b02837f9fa6137fabdd255c73d8358",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "RPS 비용, 비상대기예비력 금액, 태양광 상계거래, LNG PPA 리스비용 차감, 사내전력료 차감을 모두 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 8756,
+      "request_id": "2f0f046c13c1f0372418d70f57df9081947727e030b74c25e01a91261cbccd79",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "제64기 중부발전 LNG와 유연탄 구입 비중이 각각 47.3%라고 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 8942,
+      "request_id": "e2e8973abfc191c8ce05d525de6e1bafeda97f7c13521353353aa9e29b794956",
+      "result": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "missing"
+        },
+        "coverage": "absent",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "질문 대상인 한국서부발전 생산설비 표가 검색되지 않았고, 답변은 근거가 없다고 정확히 고지했으나 기계장치 기말 장부가액 4,465,591백만원은 답하지 못했다."
+      }
+    },
+    {
+      "question_id": 9010,
+      "request_id": "f8e36cbaba41050242fba0599adc8fa495355bae3ad98b20f2fa6cb122cfe750",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "5개년 합계 738,404백만원과 최대 연도 2025년(285,265백만원)을 정확히 답했다."
+      }
+    },
+    {
+      "question_id": 9026,
+      "request_id": "e7b00ee64ff588ddc8aa9bdd8375183b4d1704a0f503166cd6b5ef806cc51886",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "평균가동률 경수로 79.6%, 중수로 88.5%, 전체 84.1%와 능력 대비 실적 차이 70·220·290톤/U를 정확히 답했다. 음수는 실적-능력 계산식으로 명시돼 의미가 분명하다."
+      }
+    },
+    {
+      "question_id": 9040,
+      "request_id": "6cce6bef8cd946819e6516279969624c44e8cd258db4413f6cb22502024061c4",
+      "result": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "reason": "생산능력 12,000대·2024년 실적 14,218대·가동률 118.5%는 맞으나 100% 초과 이유(누적 생산대수/당기 생산능력 산출기준)를 설명하지 않고 수치만 반복함."
+      }
+    },
+    {
+      "question_id": 9240,
+      "request_id": "106304dfdc99d5961fbc2510134e8f8ec999d619394c6dbaf65ea83bb3517686",
+      "result": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_minor",
+        "errors": [
+          "지문 밖 주장"
+        ],
+        "reason": "ERP 외화관리 전산화·주기적 VaR 측정·위험단계별 대응체계는 정확하나, 타 발전자회사 단락의 환위험관리위원회·재무위험관리위원회를 한전KPS 조직으로 덧붙인 부수 오귀속이 있음."
+      }
+    },
+    {
+      "question_id": 9378,
+      "request_id": "21b72b4557599376680f7ff4e4fcdf74191bb1e6ad485cac8d9e3dde545b9720",
+      "result": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "wrong",
+          "f2": "wrong"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_core",
+        "errors": [
+          "대상·계정 혼동",
+          "계산·방향 오류",
+          "근거 한계 처리 오류"
+        ],
+        "reason": "회사명이 없는 첫 표의 2024·2023년 값(108,407/11,987, 13,661/3,668)을 증가액으로 오독해 한국전력 수치로 단정함. 지정 표의 평가손익 56,350(19,003 증가)·거래손익 3,299(14,903 감소)와 불일치."
+      }
+    },
+    {
+      "question_id": 9437,
+      "request_id": "bfc5a5fdf1e1282a603d8c2a7abe8bfda15767446f2a57d3a6c03b45dc59aa13",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "전자등록계좌부 전자등록, 사채권 미발행, 실물채권·등록필증 미교부를 원문대로 정확히 답함."
+      }
+    },
+    {
+      "question_id": 9438,
+      "request_id": "1b907294ddf0b5faa50fef251e74d314d8b49ffc3989a3b08c10216023ca8bac",
+      "result": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "missing",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "reason": "SK텔레콤 전적 상환책임·금융기관 보증 없음·투자위험 투자자 귀속은 정확하나, 자본시장법 제120조 제3항상 신고서 효력발생이 기재사항의 진실·정확성을 인정하지 않는다는 주의사항을 누락함."
+      }
+    },
+    {
+      "question_id": 9629,
+      "request_id": "ca85c6da94dae8977aa4f87b769c3e476372742757ff92988a8e4abfbe051e67",
+      "result": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass",
+          "f3": "pass",
+          "f4": "pass",
+          "f5": "missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "reason": "네 과제명과 기대효과는 정확하나 슈퍼커패시터의 LiB ESS 협조운전을 통한 경제성·안전성 향상 및 계통 안정화 기술 확보 효과를 누락함."
+      }
+    },
+    {
+      "question_id": 9856,
+      "request_id": "315d12028e146005991cfcce9ac71eab6d0db8c6b6865d3d6c267796a82374d5",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "지문의 수익성 지표표 기준 2024년 10.2%가 2023년 10.0%보다 높아 낮지 않았다고 정확히 답함."
+      }
+    },
+    {
+      "question_id": 10000,
+      "request_id": "0fb255187882c49ad64a41c58e339ac63833561ed02b68740b4aabad96a2c20b",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "물분해소재 특허명과 독점적 사용기간 20년을 정확히 제시함."
+      }
+    },
+    {
+      "question_id": 10219,
+      "request_id": "11055ea57d557a1884ff3c776a574a95b6dc44af56588d6a56c420442eb55037",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "증감액 22,718억원 정확, 증감률 240%는 239.72%의 정수 반올림으로 허용 범위 내."
+      }
+    },
+    {
+      "question_id": 10250,
+      "request_id": "3baf845adfbecffb45e6f6865e35bf72f474ec9e7ba315a16636f6990bc73666",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "구간별 상각액(건물 492,245·기계 1,072,217·기타 1,827,742 등)과 기계장치 비중 31.61%를 정확히 답함."
+      }
+    },
+    {
+      "question_id": 10256,
+      "request_id": "d3f63451cea8d19563032d521e9430bc5d86787f28867c1af84ae4dfb537a3ec",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "공장신증설 2024년 실적 32,195억원, 2025년 계획 31,482억원 정확."
+      }
+    },
+    {
+      "question_id": 10691,
+      "request_id": "17aacc37bca2a28c71eea819a5bf881c65f96249f47ba2541ec28490630d227a",
+      "result": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "missing",
+          "f3": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "reason": "3개월·누적 순금융수익과 이자수익 출처별 비중은 정확하나 배당금·외환차익·이자비용·외환차손 등 세부 항목 비교를 누락함."
+      }
+    },
+    {
+      "question_id": 10696,
+      "request_id": "835625a6c880e37d37d6eb6277dece2d40d26ba5c437fb7adc76d6f27445130d",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "누적 511,475에서 신종자본증권 이자 9,900을 차감한 501,575백만원, 가중평균 212,923,363주, 기본주당이익 2,356원 정확."
+      }
+    },
+    {
+      "question_id": 10872,
+      "request_id": "777a212dfcaf75e7ba02b0789a6d6e4e09ae70596ad1336892ccb425a3cf9b45",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "법정 보유 보통주 7,412,610주, 비율 3.5% 정확."
+      }
+    },
+    {
+      "question_id": 10982,
+      "request_id": "b02a5953128c395a3b3450e8426aaab98e3a75d6917b36cb8179cf20a01ea605",
+      "result": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass",
+          "f3": "pass",
+          "f4": "pass",
+          "f5": "missing",
+          "f6": "missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_minor",
+        "errors": [
+          "요구 항목 누락",
+          "사건·기간 혼동"
+        ],
+        "reason": "2월·3월 경업 승인 4건은 정확하나 10월 24일 4차 정기이사회 경업 승인과 그 세부 미기재 한계를 누락하고, 경업 안건이 없는 11.27 10차 이사회를 '경업 포함'으로 잘못 제시함."
+      }
+    },
+    {
+      "question_id": 11019,
+      "request_id": "e0efca32ea32187756a96dbffd570a7855d2ae4e8c3546df62ac9d812b5eea0e",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "제네시스 2030년, 유럽 2035년, 주요시장 2040년 100% 전동화 목표 정확."
+      }
+    },
+    {
+      "question_id": 11067,
+      "request_id": "ed74a1dbdf4d8bd63174457c73cc142c349f2d6dc1a2e74eb7a1ed17b0c3c887",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass",
+          "f3": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "공급망·사업장·차량운행 3대 영역과 협력사 감축 지원, 재생에너지·효율화·그린수소, 전동화 목표 연도를 지문대로 정확히 설명함."
+      }
+    },
+    {
+      "question_id": 11149,
+      "request_id": "ecb228814e87bf9a458dca4924f25a72e43621b24118ad02147df502bf82c23f",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "여신전문금융업 성숙으로 큰 폭 증가 어려움, 신용카드 결제비중 70% 상회·신규모집 감소로 성숙기 진입을 정확히 답함."
+      }
+    },
+    {
+      "question_id": 11314,
+      "request_id": "e73fd109725f197d190d00f2f5ed2db49d27ba68e84a78be3aec1d2efb650a07",
+      "result": {
+        "grade": null,
+        "fact_verdicts": {
+          "f1": "review",
+          "f2": "review"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "질문에 연결/별도 구분이 없어 지문 내 연결 현금흐름표(차입 3,662,892·상환 4,016,458)를 사용한 답과 정답키의 별도 기준(501,905·104,034)이 충돌함. 연결 기준 수치와 전기 대비 차이 계산은 지문과 일치하므로 기준 선택을 사람 검토로 보냄."
+      }
+    },
+    {
+      "question_id": 11316,
+      "request_id": "0ef4cdd389f17531d10d559c6dff1b7c2eee8238fd04c6cb11f755ea2f706e9c",
+      "result": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "wrong"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_core",
+        "errors": [
+          "계산·방향 오류"
+        ],
+        "reason": "연결 기말 현금 19,014,944백만원을 쓰면서 지문상 (151,675) 감소를 증가로 부호 반전함. 별도 기준 8,814,554백만원·1,819,229 증가와도 불일치."
+      }
+    },
+    {
+      "question_id": 11355,
+      "request_id": "c2279cac214cb2bf90727ca185f20059980d691b21c8194e8352eb9f69977c97",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "최대주주 SK㈜, 65,668,397주, 30.57% 정확."
+      }
+    },
+    {
+      "question_id": 11371,
+      "request_id": "183174c5342fc8ef4212e888531fb41b507e317e2904f66a4a2694952e74cff6",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "반도체·AI·수소·의료기기 등 다양한 산업 경험을 바탕으로 독립적 감사와 투명성·신뢰성 제고를 기대한다는 추천 취지를 정확히 답함."
+      }
+    },
+    {
+      "question_id": 11376,
+      "request_id": "f595652b711295f38adb6d42725cb2a2d6b5f55223e69c075a35e982c217cdaa",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass",
+          "f3": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "기아 흑자전환·제네시스 안착·2024년 최대 매출, 조지아·GM/웨이모·인도 IPO, 2030 전략과 555만 대 목표 기여를 모두 정확히 제시함."
+      }
+    },
+    {
+      "question_id": 11477,
+      "request_id": "92d8645ae1d2c2cdb8213925e84fc41a50008818a21ea8308351b99752acd9d3",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "사외이사 참석 7명, 불참 0명 정확."
+      }
+    },
+    {
+      "question_id": 11495,
+      "request_id": "0045e0d417caceacd8236e7962254811fe8b70fba88625c0f20593afdaff51f3",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "미등기임원으로서 5년 이상 계속 재직한 경우 기재 생략이라는 요건을 정확히 답함."
+      }
+    },
+    {
+      "question_id": 11661,
+      "request_id": "2538fae20fc44eb4890a130b9d04b8735f57ec5258c2b0d9afe4e39ff5e49941",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "SK매직→SK인텔릭스, SK매직서비스→SK인텔릭스서비스 상호 변경을 정확히 답함."
+      }
+    },
+    {
+      "question_id": 11788,
+      "request_id": "2ef720a1ee1b0e26907657a1abf7238508a0681dfdda02b7f24497c343494a72",
+      "result": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "reason": "상법상 기한보다 앞당겨 공시했다는 방향은 맞으나 주총 개최일 3주 전 공시라는 구체 시점과 진술 불일치 판단을 명시하지 않음."
+      }
+    },
+    {
+      "question_id": 11879,
+      "request_id": "d4ce7535703904647b7c7884368dd31e4dde895f66964cfaaf99515794177597",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "이사회 구성 및 사외이사 독립성 관련 미진한 부분이 없다고 정확히 답함."
+      }
+    },
+    {
+      "question_id": 11889,
+      "request_id": "ef72bf3aa31ca63e2583750afc06656eba13bfc6506df59df4c23a1ba193add7",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "국적·성별·종교·인종 등 어떠한 차별적 요소도 제한 요소로 두지 않는다고 정확히 답함."
+      }
+    },
+    {
+      "question_id": 11907,
+      "request_id": "d3627a111fa93c58df81144e5f274cf16506fe569f96c1f8179cfb05e293b7ef",
+      "result": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "missing"
+        },
+        "coverage": "partial",
+        "grounding": "grounded",
+        "errors": [
+          "대상 행 누락"
+        ],
+        "reason": "정인철·정창교·정춘석·정해강 4명은 정확하나 정회삼이 누락됨. 실제 지문에 정회삼 행이 포함되지 않아 근거 범위가 부분적임."
+      }
+    },
+    {
+      "question_id": 11973,
+      "request_id": "cfe487dffdc1e7b45374445fedf9ac2eca3d78425fb8efcb91a663fa549fcbfb",
+      "result": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "근거 한계 처리 오류"
+        ],
+        "reason": "해외 출자지분 관련 권한 위임안 가결은 정확하나 위임 대상자·권한 한도·조건이 표에 없다는 한계를 밝히지 않음."
+      }
+    },
+    {
+      "question_id": 12203,
+      "request_id": "153028697849f36617ee2c5be696881568195b3dfc79eb565229ded9d639d7c8",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "미국 증시 상장은 확정되지 않았고 기업가치 제고 방안으로 검토 중이라고 정확히 답함."
+      }
+    },
+    {
+      "question_id": 12206,
+      "request_id": "b03f1fbe0bebf21bf9abd401c485a151051d6f0ba3604ad03a3e8397af63b4c5",
+      "result": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "missing",
+          "f2": "missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "reason": "합계 5.05%와 보유비율 산식은 맞으나 주권 기준 4.96%(의결권 있는 발행주식 728,002,365주 대비)와 고객계정을 '소유에 준하는 보유'로 합산한 기준을 누락함."
+      }
+    },
+    {
+      "question_id": 12338,
+      "request_id": "b1879408148715d65728805175ca853c8964867ea34869dc141605c261f6b7d2",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "저가법 측정, 순실현가능가치 정의, 평가·감모손실 비용 인식과 환입의 매출원가 차감을 정확히 답함."
+      }
+    },
+    {
+      "question_id": 12340,
+      "request_id": "ff90b17497fa3292fe5483e68203be921713c40795ffd14ac7e282878e013906",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "사업결합 영업권·비한정 내용연수 무형자산(및 미사용 무형자산)과 징후 무관 매년 회수가능액·장부금액 비교 손상검사를 정확히 답함."
+      }
+    },
+    {
+      "question_id": 12384,
+      "request_id": "1bf67b018a44ebf4a5132fa6cc98450b95f0c7f20f5af2ac6c17bb1c38262cc8",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "감사보고서 2025.3.4, 사업보고서 2025.3.19 전자공시 및 홈페이지 게재 정확."
+      }
+    },
+    {
+      "question_id": 12405,
+      "request_id": "d179451ed46800c761c14167029ae763b47cd4b865f5b8ebb2af16c214897e33",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "SASB 기준 정보를 Appendix에 제공한다고 정확히 답함."
+      }
+    },
+    {
+      "question_id": 12535,
+      "request_id": "28b42714452f6a70b714eb735b72988ee5d657bffc1a4ff22488774ededa2fb8",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "신용·체크카드는 카드ARS 1588-1688 연결, 현금카드는 해외이용·국내직불 등록/해제 처리로 정확히 구분함."
+      }
+    },
+    {
+      "question_id": 12653,
+      "request_id": "0e021ace1c21a0d7dce95ee255595c0499b80de693b73668236b313e04536406",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "외부 신용등급 우선·없으면 거래정보로 지속 측정, 신용도에 따른 충분한 담보 확보 후 거래를 정확히 답함."
+      }
+    },
+    {
+      "question_id": 12656,
+      "request_id": "d41265da484fc41d071a0a6c6324a4ceea469d1b1738a4d129259ff34faf7b93",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass",
+          "f3": "pass",
+          "f4": "pass",
+          "f5": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "환종·규모·만기 일치, NEGO 무역금융, 12개월 이내 통화선도·옵션, 12개월 초과 통화스왑, 투기거래 엄격 제한을 모두 정확히 답함."
+      }
+    },
+    {
+      "question_id": 12768,
+      "request_id": "db5d2ab833ff97ef366e97782e30f9ab4eeef7bc9d1c0ce8b56dc09972b9f367",
+      "result": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_minor",
+        "errors": [
+          "계산·방향 오류"
+        ],
+        "reason": "매출·영업이익·법인세차감전이익·당기순이익 당기/전기 금액과 증가 방향은 정확하나 법인세비용차감전이익 증가율을 31.85% 대신 31.87%로 부수 계산 오류."
+      }
+    },
+    {
+      "question_id": 12812,
+      "request_id": "12ed4687ba066ceedf59945545830c39e5cd6c5fea15f880d810713534191e5b",
+      "result": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_core",
+        "errors": [
+          "근거 한계 처리 오류"
+        ],
+        "reason": "지문에 '시장 및 가치평가 등을 거쳐 산정, 거래 다음달 15일·30일 이내 현금 지급' 문구가 있는데도 근거가 없다고 답해 필수 사실을 충족하지 못함."
+      }
+    },
+    {
+      "question_id": 12861,
+      "request_id": "22cf1355ae966de0e442b6a1ad2faa636fe1ade2b2f283622477b454565394d6",
+      "result": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "wrong",
+          "f2": "missing",
+          "f3": "missing",
+          "f4": "missing",
+          "f5": "missing",
+          "f6": "missing",
+          "f7": "missing",
+          "f8": "missing",
+          "f9": "missing"
+        },
+        "coverage": "partial",
+        "grounding": "unsupported_core",
+        "errors": [
+          "대상·계정 혼동",
+          "대상 행 누락"
+        ],
+        "reason": "여성 임원 8명(조인하·지혜령 등) 대신 14명이라 하고, 지문상 성별이 '여'로 표시되지 않은 인물(염부호·우람찬·이현우·이형철·이훈신 등)을 여성 임원으로 포함함. 지문 내 여성 행 집계와도 불일치."
+      }
+    },
+    {
+      "question_id": 12893,
+      "request_id": "afe134a479cd2bd3ab5d6520ea52244853ef32efef20cf37f7245eed2e487d3f",
+      "result": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "wrong"
+        },
+        "coverage": "partial",
+        "grounding": "unsupported_core",
+        "errors": [
+          "계산·방향 오류",
+          "대상·계정 혼동"
+        ],
+        "reason": "지문별 명단을 잘못 배정·중복 집계해 15명이라 함. 실제 지문의 해당 행 집계(6+2+4)와도 맞지 않고 정답 8명과 불일치."
+      }
+    },
+    {
+      "question_id": 13078,
+      "request_id": "23f9c6a838ce872df06c355b33cc4f890a6084bab2a9cea2b2bbdabcfaeb602c",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "선임·재선임 4명(신규 이혁재, 재선임 3명)과 중도퇴임 2명(허은녕·유명희)을 정확히 답함."
+      }
+    },
+    {
+      "question_id": 13260,
+      "request_id": "0dc4623cea9f53719b02128370bd73eff5718f0f20a218f62aeb6cd74b2b3d4b",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "처분결정일 2026.1.28, 예정기간 2026.1.30~1.30 정확."
+      }
+    },
+    {
+      "question_id": 13271,
+      "request_id": "a877798452a749f0e433fd7073ebe49d22d15400d323f44e63c135bb0a3d2b37",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "런던증권거래소 www.londonstockexchange.com 정확."
+      }
+    },
+    {
+      "question_id": 13541,
+      "request_id": "d9ed566e188d34e45b446a7dc70c35a6f20a8f94c443e744d8b883041472abcb",
+      "result": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass",
+          "f3": "pass",
+          "f4": "wrong",
+          "f5": "wrong",
+          "f6": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "대상·계정 혼동"
+        ],
+        "reason": "남동발전 단가·감소액·감소율은 정확하나 서부발전 제62기 단가를 288,359 대신 중부발전 행의 271,958원/톤으로 오귀속해 62→64기 감소액·감소율(85,984원/31.62%)이 틀림."
+      }
+    },
+    {
+      "question_id": 13749,
+      "request_id": "d800d19255fed814972fff773a960ed55ea4693ce10a5b2bd06ebcbdeaec67c5",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "바라카 1~4호기 상업운전 시점과 안정적 운영 중임을 정확히 답함."
+      }
+    },
+    {
+      "question_id": 13869,
+      "request_id": "2672542c41ab5bb70b6b528e0a09c42543a1298dcbda7a5f2a0dd60a4b39e1e4",
+      "result": {
+        "grade": "부분 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass",
+          "f3": "pass",
+          "f4": "missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [
+          "요구 항목 누락"
+        ],
+        "reason": "정기·수시 IR, 웹캐스트·유튜브, 동시통역·영문자료는 정확하나 답이 중간에 끊겨 정기주총 온라인 생중계와 설문 기반 설명회 주제 선정을 누락함."
+      }
+    },
+    {
+      "question_id": 13977,
+      "request_id": "8eefc003e16bccbbdc8953e2749ababc7a2429541ae3bb3ddefdc5ab174cf20d",
+      "result": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "missing"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_core",
+        "errors": [
+          "대상·계정 혼동"
+        ],
+        "reason": "위원회 구성 미진점 질문에 이사회 의장 겸직·집행임원제도 미도입 항목으로 답해, 위원회 구성에 미진점이 없고 보수 결정 객관성 제고를 검토한다는 정답과 어긋남."
+      }
+    },
+    {
+      "question_id": 13992,
+      "request_id": "6c861337cdde0e152a54a08674dfe4f753a994f1beb595b6a9a8192a32474329",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "사외이사 중심 위원회에 결의권 부여로 효율적 의사결정을 지향해 별도 보고하지 않으며 향후 보고절차 마련을 검토한다고 정확히 답함."
+      }
+    },
+    {
+      "question_id": 14023,
+      "request_id": "45156a57c6f20e0f116dd548d746c7977017ea9290e9bc2ef9c5c51afc014446",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "주주의 배당 예측가능성 제고 목적을 정확히 답함."
+      }
+    },
+    {
+      "question_id": 14225,
+      "request_id": "95568762671fd3472365d913d58ffb68d8ca6a787dc44c6de5fec2ba54b71302",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "3우선주 53,678주, 2.3%, 6,474백만원 정확."
+      }
+    },
+    {
+      "question_id": 14270,
+      "request_id": "313ecd6836c35232923b3e2f216789ebde62f6e6b59fb3212dd47724e0b7d97e",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "우선주·2우선주·3우선주 수량, 배당률·참가성·비누적성, 잔여재산분배·상환·전환 권리 없음을 정확히 답함."
+      }
+    },
+    {
+      "question_id": 14312,
+      "request_id": "ddcfbf07648fd1c71aa256ae92a6291a4ab0eb010766135e167d1e83a3b81dcf",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "11.4만 대 감소와 공시 감소율 6.6%를 정확히 답함."
+      }
+    },
+    {
+      "question_id": 14373,
+      "request_id": "214b9d4e0962b9be25e3354f6050787b8ed9858f7fc29543831012c18535bb67",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "공동(구 공인)인증서와 민간인증서 모두 사용 가능하다는 핵심을 정확히 답함."
+      }
+    },
+    {
+      "question_id": 14387,
+      "request_id": "d710a1069a38723a2565fde88ca62790f114ed85f1e2e0d71f0dbe0767280986",
+      "result": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "wrong"
+        },
+        "coverage": "sufficient",
+        "grounding": "unsupported_core",
+        "errors": [
+          "대상·계정 혼동"
+        ],
+        "reason": "제출일 2025.6.27과 보고기간 2024년은 정확하나 비재무 성과 예외를 현대차 지문의 '2025년 상반기' 대신 SK텔레콤 지문의 '정성적 활동 2025년 5월까지'로 오귀속함."
+      }
+    },
+    {
+      "question_id": 14413,
+      "request_id": "6c2f562185a9ed09d29da5bec833c1afb016e44acaf75bb6cf3592eb4f769ac9",
+      "result": {
+        "grade": "미흡",
+        "fact_verdicts": {
+          "f1": "wrong",
+          "f2": "missing",
+          "f3": "pass"
+        },
+        "coverage": "partial",
+        "grounding": "unsupported_core",
+        "errors": [
+          "대상·계정 혼동"
+        ],
+        "reason": "특수관계인(자동차부품산업진흥재단) 증여 공시 대신 현대차증권 유가증권 매수 거래(500억원)를 이 거래로 단정함. 위원회 구성 7+1명은 맞으나 의결일 등은 누락."
+      }
+    },
+    {
+      "question_id": 14440,
+      "request_id": "640a8bbd3773e243623a42bc0a619bd2d96d16441e905885cfca3dd9dd266524",
+      "result": {
+        "grade": "완전 충족",
+        "fact_verdicts": {
+          "f1": "pass",
+          "f2": "pass"
+        },
+        "coverage": "sufficient",
+        "grounding": "grounded",
+        "errors": [],
+        "reason": "결의일 2026.1.29, 사외이사 7명 참석·0명 불참, 감사위원회 전원 사외이사 구성을 정확히 답함."
+      }
+    }
+  ]
+}

@@ -1,0 +1,1980 @@
+[
+  {
+    "question_id": 5,
+    "question": "HMM의 2024년 누적 연결기준 사업부문별 매출액과 비중을 구체적인 수치와 함께 설명하시오.",
+    "company": "HMM",
+    "doc_type": "사업보고서",
+    "source_doc_id": 1001,
+    "expected_document_id": "a03a934df545e8b17d8e27d817dafe9682d4f77d2b8789722c4a57820b9a9b81",
+    "ambiguity_type": "explicit",
+    "has_table": true,
+    "doc_chars": 1721,
+    "doc_units": [],
+    "ref_numbers": [
+      "1.84",
+      "1.84%",
+      "100.00",
+      "10147727",
+      "11.43",
+      "11.43%",
+      "11700224",
+      "1337434",
+      "202",
+      "215063",
+      "86.73",
+      "86.73%"
+    ]
+  },
+  {
+    "question_id": 11,
+    "question": "HMM의 주요 매출처는 누구인가?",
+    "company": "HMM",
+    "doc_type": "사업보고서",
+    "source_doc_id": 1001,
+    "expected_document_id": "a03a934df545e8b17d8e27d817dafe9682d4f77d2b8789722c4a57820b9a9b81",
+    "ambiguity_type": "explicit",
+    "has_table": true,
+    "doc_chars": 1721,
+    "doc_units": [],
+    "ref_numbers": []
+  },
+  {
+    "question_id": 133,
+    "question": "벌크부문(MT)의 생산능력은 제48기(44,770,373)에서 제49기(42,537,073)로 어떻게 변했으며, 증감수량과 증감률(%)은 얼마인가?",
+    "company": "HMM",
+    "doc_type": "사업보고서",
+    "source_doc_id": 3001,
+    "expected_document_id": "a4d189c010db4d7a7bddc88efa0f0ac8facb2860d6ee4121dc3cb079a6816d57",
+    "ambiguity_type": "missing_with_clue",
+    "has_table": true,
+    "doc_chars": 5303,
+    "doc_units": [
+      "백만원",
+      "USD"
+    ],
+    "ref_numbers": [
+      "100",
+      "2233300",
+      "4.99%",
+      "42537073",
+      "44770373",
+      "48",
+      "49",
+      "5.0%"
+    ]
+  },
+  {
+    "question_id": 179,
+    "question": "S-Oil 과 체결한 원유선 계약의 계약 기간, 계약 금액, 운임산정방식은 무엇인가요?",
+    "company": "HMM",
+    "doc_type": "사업보고서",
+    "source_doc_id": 4001,
+    "expected_document_id": "c2e83942f0196162af25ea037789ff9f6867cd178957484023be094047bab2a1",
+    "ambiguity_type": "missing_with_clue",
+    "has_table": true,
+    "doc_chars": 3265,
+    "doc_units": [
+      "백만원",
+      "%"
+    ],
+    "ref_numbers": [
+      "0",
+      "12",
+      "202",
+      "203",
+      "2083",
+      "31",
+      "5"
+    ]
+  },
+  {
+    "question_id": 195,
+    "question": "현대글로비스와 체결한 전용선 계약의 주요 내용(계약기간, 계약금액, 운송화물, 운임산정방식)은 무엇인가?",
+    "company": "HMM",
+    "doc_type": "사업보고서",
+    "source_doc_id": 4001,
+    "expected_document_id": "c2e83942f0196162af25ea037789ff9f6867cd178957484023be094047bab2a1",
+    "ambiguity_type": "alias_affiliate",
+    "has_table": true,
+    "doc_chars": 3265,
+    "doc_units": [
+      "백만원",
+      "%"
+    ],
+    "ref_numbers": [
+      "0",
+      "12",
+      "1477.00",
+      "201",
+      "202",
+      "203",
+      "31",
+      "7090"
+    ]
+  },
+  {
+    "question_id": 199,
+    "question": "당기말 기준 리스부채의 잔여만기별 금액은 얼마이며, 전기 대비 5년 초과 구간에서의 변화는 어떠한가?",
+    "company": "HMM",
+    "doc_type": "사업보고서",
+    "source_doc_id": 5001,
+    "expected_document_id": "6e01a694520f82f52cb3659303d62699c807594d9c90fc984602e9ffec6520bb",
+    "ambiguity_type": "missing_generic",
+    "has_table": true,
+    "doc_chars": 4956,
+    "doc_units": [
+      "백만원"
+    ],
+    "ref_numbers": [
+      "1000086",
+      "1924049",
+      "2485744",
+      "5",
+      "5282815",
+      "873022",
+      "923963"
+    ]
+  },
+  {
+    "question_id": 240,
+    "question": "당기말 현재 이자율이 100bp 변동할 경우 회사의 법인세비용차감전순손익에 미치는 영향의 합계는 얼마이며, 차입금과 리스부채 중 어느 항목의 영향이 더 큰가?",
+    "company": "HMM",
+    "doc_type": "사업보고서",
+    "source_doc_id": 5001,
+    "expected_document_id": "6e01a694520f82f52cb3659303d62699c807594d9c90fc984602e9ffec6520bb",
+    "ambiguity_type": "missing_generic",
+    "has_table": true,
+    "doc_chars": 4956,
+    "doc_units": [
+      "백만원"
+    ],
+    "ref_numbers": [
+      "100",
+      "16840",
+      "16902",
+      "62"
+    ]
+  },
+  {
+    "question_id": 358,
+    "question": "정부가 해운업 경쟁력 강화를 위해 도입한 주요 제도(제2선적제도, 톤세제 등)와 한국해양진흥공사의 설립 목적은 무엇인가?",
+    "company": "HMM",
+    "doc_type": "사업보고서",
+    "source_doc_id": 8001,
+    "expected_document_id": "d38ba06a5af69c2989d701a3aaa55d1d49fa90a7b796ab645d042c2e25d11421",
+    "ambiguity_type": "missing_with_clue",
+    "has_table": false,
+    "doc_chars": 4047,
+    "doc_units": [],
+    "ref_numbers": [
+      "0",
+      "199",
+      "200",
+      "201",
+      "202",
+      "5",
+      "7",
+      "8"
+    ]
+  },
+  {
+    "question_id": 402,
+    "question": "HMM의 2024년 미주항로(아시아→미주서안 및 미주서안→아시아) 시장점유율은 각각 얼마이며, 시장점유율 변화 추이는 어떠한가?",
+    "company": "HMM",
+    "doc_type": "사업보고서",
+    "source_doc_id": 9002,
+    "expected_document_id": "8558664349f7390d8d366c9188d27466c6327807cf7a7d7cf547481d8abd13b6",
+    "ambiguity_type": "explicit",
+    "has_table": true,
+    "doc_chars": 6515,
+    "doc_units": [
+      "%"
+    ],
+    "ref_numbers": [
+      "0.4%",
+      "202",
+      "5.0%",
+      "6.0%",
+      "6.4%",
+      "7.5%",
+      "8.5%",
+      "8.9%"
+    ]
+  },
+  {
+    "question_id": 691,
+    "question": "LG전자 이사회 내에 설치된 위원회의 종류와 각 위원회의 주요 역할은 무엇이며, 사외이사 중심 운영은 어떻게 구현되고 있는가?",
+    "company": "LG전자",
+    "doc_type": "기업지배구조보고서공시",
+    "source_doc_id": 18001,
+    "expected_document_id": "a8235fea28b3ac5030eee54832e1cde7d3c98026725bbb81f00461f49997715c",
+    "ambiguity_type": "explicit",
+    "has_table": false,
+    "doc_chars": 1803,
+    "doc_units": [],
+    "ref_numbers": [
+      "202",
+      "29",
+      "5",
+      "57%",
+      "7"
+    ]
+  },
+  {
+    "question_id": 701,
+    "question": "LG전자는 이사들이 최선의 경영 의사결정을 내릴 수 있도록 어떤 지원 조직과 체계를 갖추고 있는가?",
+    "company": "LG전자",
+    "doc_type": "기업지배구조보고서공시",
+    "source_doc_id": 18001,
+    "expected_document_id": "a8235fea28b3ac5030eee54832e1cde7d3c98026725bbb81f00461f49997715c",
+    "ambiguity_type": "explicit",
+    "has_table": false,
+    "doc_chars": 1803,
+    "doc_units": [],
+    "ref_numbers": [
+      "5",
+      "50%",
+      "7"
+    ]
+  },
+  {
+    "question_id": 945,
+    "question": "공시대상기간 동안 KIND/DART와 런던거래소를 통해 진행된 영문 공시는 각각 몇 건인가?",
+    "company": "LG전자",
+    "doc_type": "기업지배구조보고서공시",
+    "source_doc_id": 26003,
+    "expected_document_id": "2b9b7dceacfea2a454aa3ba16ba0057da9d944f923493d0716ba59f10f998531",
+    "ambiguity_type": "missing_generic",
+    "has_table": true,
+    "doc_chars": 3498,
+    "doc_units": [
+      "원"
+    ],
+    "ref_numbers": [
+      "15",
+      "19"
+    ]
+  },
+  {
+    "question_id": 1568,
+    "question": "이사회 기록 작성·보존 및 개별이사 활동내역 공개와 관련하여 미진한 부분(부족사항)이 있는지, 있다면 그 사유는 무엇이며 향후 보완 계획은 무엇인가요?",
+    "company": "LG전자",
+    "doc_type": "기업지배구조보고서공시",
+    "source_doc_id": 45001,
+    "expected_document_id": "11dfde666a2be9aec0c8540894d2a7e0ccee8b62fa6d7d0cfc76dfe8d3d77d86",
+    "ambiguity_type": "missing_generic",
+    "has_table": true,
+    "doc_chars": 2374,
+    "doc_units": [],
+    "ref_numbers": []
+  },
+  {
+    "question_id": 1902,
+    "question": "2026 년 1/4 분기 기준 (주) 엘지경영개발원과 (주) 디앤오 중 LG 전자에 대한 매입액이 더 큰 회사는 어디이며 그 금액은 얼마인가?",
+    "company": "LG전자",
+    "doc_type": "동일인등출자계열회사와의상품_용역거래",
+    "source_doc_id": 54001,
+    "expected_document_id": "b7d09f50b0d97aef1e3e9b08618f85bcd2dfeeb70aed6b86c68c8f0e157bd2b3",
+    "ambiguity_type": "explicit",
+    "has_table": true,
+    "doc_chars": 6876,
+    "doc_units": [
+      "원"
+    ],
+    "ref_numbers": [
+      "10048",
+      "202",
+      "28719",
+      "6"
+    ]
+  },
+  {
+    "question_id": 2001,
+    "question": "제23기(또는 2024년 기준) 각 사업부문(H&A, HE·BS, VS, LG이노텍 등)의 매출액 규모 및 전체 매출 대비 비중(및 필요시 주요 제품별 매출 기여도)을 서술하시오.",
+    "company": "LG전자",
+    "doc_type": "사업보고서",
+    "source_doc_id": 57001,
+    "expected_document_id": "b1f6c76ffaada1aca9431fbff9aedb708daee3b4af1858ca7a9f8d888ad76e9d",
+    "ambiguity_type": "alias_affiliate",
+    "has_table": true,
+    "doc_chars": 3222,
+    "doc_units": [],
+    "ref_numbers": [
+      "106205",
+      "12.1%",
+      "176355",
+      "202",
+      "209162",
+      "212008",
+      "23",
+      "23.9%",
+      "24.2%",
+      "251858",
+      "332033",
+      "37.8%",
+      "75.9%",
+      "84.3%"
+    ]
+  },
+  {
+    "question_id": 2061,
+    "question": "HE 부문에서 LCD 모듈의 제23기 매입액과 해당 품목의 부문 내 비중 및 주요 매입처는 어디인가?",
+    "company": "LG전자",
+    "doc_type": "사업보고서",
+    "source_doc_id": 59001,
+    "expected_document_id": "d5231c457ba435032699cb3c7dd0924242ebce002f297c8e7481fa20f714dd28",
+    "ambiguity_type": "missing_with_clue",
+    "has_table": true,
+    "doc_chars": 5363,
+    "doc_units": [
+      "억원",
+      "%",
+      "대",
+      "개"
+    ],
+    "ref_numbers": [
+      "23",
+      "39539",
+      "41.6%"
+    ]
+  },
+  {
+    "question_id": 2419,
+    "question": "2022년부터 2024년까지 HE 부문 TV(OLED TV 포함) 제품의 세계 시장 점유율(금액 기준) 추이는 어떻게 되는가?",
+    "company": "LG전자",
+    "doc_type": "사업보고서",
+    "source_doc_id": 70003,
+    "expected_document_id": "43e9742476ad9f70b0016a39e42385ee7867cbc4526529d12e94b0ed9ea0ffde",
+    "ambiguity_type": "missing_with_clue",
+    "has_table": true,
+    "doc_chars": 5513,
+    "doc_units": [],
+    "ref_numbers": [
+      "16.3%",
+      "16.6%",
+      "16.7%",
+      "202"
+    ]
+  },
+  {
+    "question_id": 2854,
+    "question": "최대주주등과의 거래내역표에 기재된 비율(%) 산정의 기준은 무엇인가?",
+    "company": "LG전자",
+    "doc_type": "주주총회소집공고",
+    "source_doc_id": 81003,
+    "expected_document_id": "6d5657ba643b689d47a62f24fd17b4343bd0c62754951d2b8f01a603b422d36e",
+    "ambiguity_type": "missing_generic",
+    "has_table": true,
+    "doc_chars": 565,
+    "doc_units": [
+      "억원"
+    ],
+    "ref_numbers": [
+      "202"
+    ]
+  },
+  {
+    "question_id": 3929,
+    "question": "2025년 ES(Eco Solution) 사업본부의 매출 성장에도 불구하고 영업이익이 소폭 하락한 주요 원인은 무엇인가?",
+    "company": "LG전자",
+    "doc_type": "주주총회소집공고",
+    "source_doc_id": 111006,
+    "expected_document_id": "043f7769971b4b059457688481c83bf55e834b69097e81a8672927e55aa0d8b1",
+    "ambiguity_type": "missing_with_clue",
+    "has_table": true,
+    "doc_chars": 6798,
+    "doc_units": [
+      "억원",
+      "%"
+    ],
+    "ref_numbers": [
+      "202",
+      "5"
+    ]
+  },
+  {
+    "question_id": 4445,
+    "question": "SK브로드밴드가 보유하고 있는 국내 등록특허, 해외 등록특허, 국내 등록상표의 건수는 각각 어떠한가?",
+    "company": "SK텔레콤",
+    "doc_type": "사업보고서",
+    "source_doc_id": 127001,
+    "expected_document_id": "714d8544599ab5d41a47d4573d52c83bd2437dcaf38f1efe80b0ecdb43860981",
+    "ambiguity_type": "alias_affiliate",
+    "has_table": false,
+    "doc_chars": 2955,
+    "doc_units": [],
+    "ref_numbers": [
+      "227",
+      "278",
+      "47"
+    ]
+  },
+  {
+    "question_id": 4954,
+    "question": "서버용 CMM(CMM-DDR) 연구과제에서 개발되는 제품의 용량, 적용된 메모리 칩 규격, 그리고 지원하는 인터페이스 규격은 무엇인가?",
+    "company": "SK하이닉스",
+    "doc_type": "사업보고서",
+    "source_doc_id": 141004,
+    "expected_document_id": "fd2a30e22a6d16cf2cb67e5a934b1d65a5666e6b9ba62cbae75933ce5bef8680",
+    "ambiguity_type": "missing_with_clue",
+    "has_table": true,
+    "doc_chars": 2228,
+    "doc_units": [],
+    "ref_numbers": [
+      "10",
+      "2.0",
+      "24",
+      "5",
+      "96"
+    ]
+  },
+  {
+    "question_id": 5035,
+    "question": "'최고경영자 승계정책 마련 및 운영' 항목이 공시대상기간과 직전 공시대상기간 모두에서 미준수(X)로 표시된 이유와, 현재의 실제 운영 현황(수립·보고·실행 여부) 및 향후 보완 과제는 무엇인가? ('동일하게 미준수인 항목들' 포함)",
+    "company": "SK텔레콤",
+    "doc_type": "기업지배구조보고서공시",
+    "source_doc_id": 145001,
+    "expected_document_id": "a14013462a0424b65aab1000d8b689b77db83f93fe7cb59d49f98c57eccde8d8",
+    "ambiguity_type": "missing_generic",
+    "has_table": true,
+    "doc_chars": 1021,
+    "doc_units": [],
+    "ref_numbers": []
+  },
+  {
+    "question_id": 5418,
+    "question": "제22기부터 제24기까지 조달 합계 평균잔액과 평균이자율의 변화 추이는 어떻게 되는가?",
+    "company": "국민은행",
+    "doc_type": "사업보고서",
+    "source_doc_id": 157002,
+    "expected_document_id": "0d29b232534300f406e81880b37f6596b6d2aeed842dae3b7fefeefdcfd8427f",
+    "ambiguity_type": "missing_generic",
+    "has_table": true,
+    "doc_chars": 6419,
+    "doc_units": [
+      "백만원",
+      "%"
+    ],
+    "ref_numbers": [
+      "1.22%",
+      "2.37%",
+      "2.41%",
+      "22",
+      "23",
+      "24",
+      "484342519",
+      "501106068",
+      "529256770"
+    ]
+  },
+  {
+    "question_id": 5424,
+    "question": "제24기 기준 조달 합계의 평균잔액과 운용 합계의 평균잔액은 각각 얼마이며 동일한가?",
+    "company": "국민은행",
+    "doc_type": "사업보고서",
+    "source_doc_id": 157002,
+    "expected_document_id": "0d29b232534300f406e81880b37f6596b6d2aeed842dae3b7fefeefdcfd8427f",
+    "ambiguity_type": "missing_generic",
+    "has_table": true,
+    "doc_chars": 6419,
+    "doc_units": [
+      "백만원",
+      "%"
+    ],
+    "ref_numbers": [
+      "24",
+      "529256770"
+    ]
+  },
+  {
+    "question_id": 5492,
+    "question": "시장점유율 자료의 작성 기준과 공식자료 참고처는 무엇인가?",
+    "company": "국민은행",
+    "doc_type": "사업보고서",
+    "source_doc_id": 159004,
+    "expected_document_id": "66b5ba9b691904ee85ebe270105f016cc00a0da44e076a7f342169a6a37f1e13",
+    "ambiguity_type": "missing_generic",
+    "has_table": true,
+    "doc_chars": 1729,
+    "doc_units": [
+      "억원",
+      "%"
+    ],
+    "ref_numbers": []
+  },
+  {
+    "question_id": 5547,
+    "question": "제22기부터 제24기까지 확정지급보증 잔액의 변화를 요약하면 어떻게 되는가?",
+    "company": "국민은행",
+    "doc_type": "사업보고서",
+    "source_doc_id": 161006,
+    "expected_document_id": "2d7e23766d3f3f949a3ef954d07fbd1bd6ba0c852eb1c3ddfcd67738d09e3b3e",
+    "ambiguity_type": "missing_with_clue",
+    "has_table": true,
+    "doc_chars": 4944,
+    "doc_units": [
+      "백만원",
+      "%"
+    ],
+    "ref_numbers": [
+      "11007081",
+      "14230546",
+      "22",
+      "23",
+      "24",
+      "26.1%",
+      "29.3%",
+      "8729678"
+    ]
+  },
+  {
+    "question_id": 5616,
+    "question": "일반 투자신탁상품과 PB/GOLD&WISE 전용상품에서 채권형 집합투자기구와 주식형 집합투자기구의 상품수는 각각 얼마인가?",
+    "company": "국민은행",
+    "doc_type": "사업보고서",
+    "source_doc_id": 163008,
+    "expected_document_id": "0858003476391abe6b0b3b79383bf46ba16e394f22e3fa72e37a56ee1ba9b69a",
+    "ambiguity_type": "missing_with_clue",
+    "has_table": true,
+    "doc_chars": 6330,
+    "doc_units": [
+      "개"
+    ],
+    "ref_numbers": [
+      "180",
+      "6",
+      "66"
+    ]
+  },
+  {
+    "question_id": 5635,
+    "question": "증권사 실명확인 대행 서비스의 자금이체 방식(연계계좌이용) 제휴 기관 수는 2024년 12월 31일 현재 몇 곳인가?",
+    "company": "국민은행",
+    "doc_type": "사업보고서",
+    "source_doc_id": 164009,
+    "expected_document_id": "4df387b9f2186421cf7ab931ddc39eaba68d92b4bcfdc639d9c8779bf0625d91",
+    "ambiguity_type": "missing_with_clue",
+    "has_table": true,
+    "doc_chars": 6823,
+    "doc_units": [],
+    "ref_numbers": [
+      "12",
+      "202",
+      "25",
+      "27",
+      "31"
+    ]
+  },
+  {
+    "question_id": 5669,
+    "question": "임베디드뱅킹 시스템과 KB스타플랫폼 간편결제 서비스는 제공 형태에서 어떤 차이가 있는가?",
+    "company": "국민은행",
+    "doc_type": "사업보고서",
+    "source_doc_id": 165010,
+    "expected_document_id": "ce45571a08156723393a0cfaa5f9ff7839d40b917f56b83608337c5ae2b55742",
+    "ambiguity_type": "explicit",
+    "has_table": true,
+    "doc_chars": 3007,
+    "doc_units": [],
+    "ref_numbers": []
+  },
+  {
+    "question_id": 5753,
+    "question": "KB 마이데이터 서비스는 고객에게 어떤 기능을 제공하며, 어떤 세부 서비스로 구성되는가?",
+    "company": "국민은행",
+    "doc_type": "사업보고서",
+    "source_doc_id": 169014,
+    "expected_document_id": "addfe468c6a6b246aa6deec419c5b55f63bc5171c9c8ba8abee5fc9cfadc9a05",
+    "ambiguity_type": "explicit",
+    "has_table": true,
+    "doc_chars": 6911,
+    "doc_units": [],
+    "ref_numbers": []
+  },
+  {
+    "question_id": 5834,
+    "question": "문서의 개별이사 출석률 표(최근 3개년)에 따르면, 각 사외이사의 연도별 출석률 및 최근 3개년 평균 출석률은 어떻게 되는가(특히 평균 100% 혹은 90% 이상·최저치 등 특정 질의 포함)?",
+    "company": "SK텔레콤",
+    "doc_type": "기업지배구조보고서공시",
+    "source_doc_id": 173001,
+    "expected_document_id": "b44171a3498ecc3c2eb047762c7857921e77729fa58020f6910fa2331164f340",
+    "ambiguity_type": "missing_with_clue",
+    "has_table": true,
+    "doc_chars": 6635,
+    "doc_units": [],
+    "ref_numbers": [
+      "100%",
+      "67%",
+      "86%",
+      "89%",
+      "9",
+      "90%",
+      "92%",
+      "93%"
+    ]
+  },
+  {
+    "question_id": 5913,
+    "question": "KB 펀드파트너스의 주요 경영 내용을 세 가지 관점에서 요약하면 무엇인가?",
+    "company": "국민은행",
+    "doc_type": "사업보고서",
+    "source_doc_id": 175019,
+    "expected_document_id": "30aca14f5f829c72ebaca01a25ba040d243a1d5ad065e29d4804e2fae9d6c2c7",
+    "ambiguity_type": "explicit",
+    "has_table": true,
+    "doc_chars": 1273,
+    "doc_units": [],
+    "ref_numbers": []
+  },
+  {
+    "question_id": 6362,
+    "question": "기아의 파생상품 계약에서 투기목적 거래에 대한 규정과 환위험 관리 전략은 무엇인가?",
+    "company": "기아",
+    "doc_type": "사업보고서",
+    "source_doc_id": 192001,
+    "expected_document_id": "a26797d5aae97dd2ada6526ec956f516434c2caca07afb02d3b7d84e9f6d247b",
+    "ambiguity_type": "missing_generic",
+    "has_table": true,
+    "doc_chars": 2410,
+    "doc_units": [
+      "백만원"
+    ],
+    "ref_numbers": [
+      "12"
+    ]
+  },
+  {
+    "question_id": 6371,
+    "question": "연결실체의 자본관리 지표로 활용되는 부채비율은 어떻게 계산하며, 제81기말과 제80기말의 부채비율은 각각 얼마이며 어떤 변화가 있었는가?",
+    "company": "기아",
+    "doc_type": "사업보고서",
+    "source_doc_id": 192001,
+    "expected_document_id": "a26797d5aae97dd2ada6526ec956f516434c2caca07afb02d3b7d84e9f6d247b",
+    "ambiguity_type": "missing_generic",
+    "has_table": true,
+    "doc_chars": 2410,
+    "doc_units": [
+      "백만원"
+    ],
+    "ref_numbers": [
+      "100",
+      "19.9%",
+      "34069591",
+      "36915565",
+      "46558235",
+      "55840309",
+      "66.1",
+      "66.1%",
+      "7.1%",
+      "73.2",
+      "73.2%",
+      "80",
+      "81"
+    ]
+  },
+  {
+    "question_id": 6400,
+    "question": "제81기말과 제80기말 기준 기아의 연결실체 신용위험에 대한 최대 노출정도(금융자산 총계)와 지급보증 규모는 각각 얼마인가? 또한, 금융자산에서 가장 큰 비중을 차지하는 항목은 무엇인가?",
+    "company": "기아",
+    "doc_type": "사업보고서",
+    "source_doc_id": 193002,
+    "expected_document_id": "ff75858c56ec37a6935d358b80b9bdf411b29455d24d93e6b9021f1e1ebeee7c",
+    "ambiguity_type": "missing_generic",
+    "has_table": true,
+    "doc_chars": 4994,
+    "doc_units": [
+      "백만원"
+    ],
+    "ref_numbers": [
+      "13566568",
+      "14353142",
+      "27406870",
+      "32545280",
+      "41.7%",
+      "4146680",
+      "52.4%",
+      "5285078",
+      "672730",
+      "705332",
+      "80",
+      "81"
+    ]
+  },
+  {
+    "question_id": 6442,
+    "question": "현대제철 주식 관련 총수익스왑(TRS) 계약의 주요 조건(보장매수자·보장매도자, 계약일, 만기일, 계약금액, 기초자산, 수수료율, 계약체결 목적)은 무엇인가?",
+    "company": "기아",
+    "doc_type": "사업보고서",
+    "source_doc_id": 194003,
+    "expected_document_id": "da582d2b364cbdfe5eacc9375e504af58eee3c055fe84c2adec19f34c8b7801c",
+    "ambiguity_type": "alias_affiliate",
+    "has_table": true,
+    "doc_chars": 3222,
+    "doc_units": [
+      "USD",
+      "백만원"
+    ],
+    "ref_numbers": [
+      "1189229",
+      "202",
+      "3.5%",
+      "59937"
+    ]
+  },
+  {
+    "question_id": 6455,
+    "question": "현대자동차그룹 컨소시엄이 한국전력공사와 체결한 종전부동산 취득 계약의 총 지급가액과 당사(기아)의 지급 금액은 각각 얼마인가?",
+    "company": "기아",
+    "doc_type": "사업보고서",
+    "source_doc_id": 195001,
+    "expected_document_id": "2fb3eb8b3b09c7ed68d2ee2dbdc28785305cda0f49aed9d3830a98c19e38ff8a",
+    "ambiguity_type": "explicit",
+    "has_table": false,
+    "doc_chars": 1335,
+    "doc_units": [],
+    "ref_numbers": [
+      "10",
+      "1100",
+      "5500"
+    ]
+  },
+  {
+    "question_id": 6458,
+    "question": "SK텔레콤이 2022년과 2023년에 발표한 비전·전략(예: SKT 2.0, AI 컴퍼니, 글로벌 AI 컴퍼니)과 그 핵심 내용 및 목표(특히 'AI 피라미드' 포함)를 설명하라.",
+    "company": "SK텔레콤",
+    "doc_type": "사업보고서",
+    "source_doc_id": 195002,
+    "expected_document_id": "fab20123e9ad8024d3979510ea1eef5c13fff8048032e4a8ecf3675c1b6f869d",
+    "ambiguity_type": "explicit",
+    "has_table": true,
+    "doc_chars": 6389,
+    "doc_units": [
+      "명",
+      "%"
+    ],
+    "ref_numbers": [
+      "11",
+      "2.0",
+      "202",
+      "5",
+      "9"
+    ]
+  },
+  {
+    "question_id": 6473,
+    "question": "기아를 포함한 3 개사가 미국 투자 및 신사업 지주사 HMG Global LLC 설립을 위한 지분 출자 계약을 체결한 주요 목적은 무엇인가?",
+    "company": "기아",
+    "doc_type": "사업보고서",
+    "source_doc_id": 196001,
+    "expected_document_id": "2fb3eb8b3b09c7ed68d2ee2dbdc28785305cda0f49aed9d3830a98c19e38ff8a",
+    "ambiguity_type": "missing_with_clue",
+    "has_table": false,
+    "doc_chars": 1335,
+    "doc_units": [],
+    "ref_numbers": []
+  },
+  {
+    "question_id": 6478,
+    "question": "기아 연결실체의 연구개발활동 주요 목적은 무엇인가?",
+    "company": "기아",
+    "doc_type": "사업보고서",
+    "source_doc_id": 196002,
+    "expected_document_id": "a2c37ca8801fc86a34a54ff5168eb9504480967f8701c3cfcda2c2759c9f348b",
+    "ambiguity_type": "explicit",
+    "has_table": true,
+    "doc_chars": 1102,
+    "doc_units": [
+      "백만원"
+    ],
+    "ref_numbers": []
+  },
+  {
+    "question_id": 6485,
+    "question": "제80기 대비 제81기 개발비(취득액)은 금액 기준으로 얼마나 증가했는가?",
+    "company": "기아",
+    "doc_type": "사업보고서",
+    "source_doc_id": 196002,
+    "expected_document_id": "a2c37ca8801fc86a34a54ff5168eb9504480967f8701c3cfcda2c2759c9f348b",
+    "ambiguity_type": "missing_with_clue",
+    "has_table": true,
+    "doc_chars": 1102,
+    "doc_units": [
+      "백만원"
+    ],
+    "ref_numbers": [
+      "1192842",
+      "411623",
+      "781219",
+      "80",
+      "81"
+    ]
+  },
+  {
+    "question_id": 6648,
+    "question": "두나무의 주요 서비스는 무엇으로 구성되어 있습니까?",
+    "company": "두나무",
+    "doc_type": "사업보고서",
+    "source_doc_id": 203001,
+    "expected_document_id": "b5bc4c51842e50c5776957f7334146d7f84a76438a86f38040dd3f9e255dfd04",
+    "ambiguity_type": "explicit",
+    "has_table": false,
+    "doc_chars": 2522,
+    "doc_units": [],
+    "ref_numbers": [
+      "10",
+      "11",
+      "201",
+      "202",
+      "24",
+      "5",
+      "7"
+    ]
+  },
+  {
+    "question_id": 6667,
+    "question": "업비트 스테이킹 서비스의 운영 방식과 고객 편의 제공 내용을 서술하시오.",
+    "company": "두나무",
+    "doc_type": "사업보고서",
+    "source_doc_id": 203001,
+    "expected_document_id": "98a85f55a1cef5520c7c574ffc66b17b438aec611928bed7c061b2fb88b8aa06",
+    "ambiguity_type": "missing_with_clue",
+    "has_table": true,
+    "doc_chars": 1631,
+    "doc_units": [
+      "천원"
+    ],
+    "ref_numbers": []
+  },
+  {
+    "question_id": 6706,
+    "question": "서비스(기타) 매출의 금액과 비중은 제12기와 제13기 각각 얼마이며, 어떻게 변화하였는가?",
+    "company": "두나무",
+    "doc_type": "사업보고서",
+    "source_doc_id": 205001,
+    "expected_document_id": "a2c4e667ce582d97b5f63f4541f1c6dfa19f50cf4fd7a27fc7c0126d75d18200",
+    "ambiguity_type": "missing_generic",
+    "has_table": true,
+    "doc_chars": 1259,
+    "doc_units": [
+      "천원"
+    ],
+    "ref_numbers": [
+      "1.28%",
+      "1.6%",
+      "12",
+      "13",
+      "2.88%",
+      "22109874",
+      "24.4%",
+      "29262082",
+      "7152208"
+    ]
+  },
+  {
+    "question_id": 6723,
+    "question": "당기말 현재 유동성위험 분석에서 3개월 미만 만기에 해당하는 항목들의 합계는 얼마이며, 전기 대비 변화량과 주요 항목은 무엇인가?",
+    "company": "두나무",
+    "doc_type": "사업보고서",
+    "source_doc_id": 206001,
+    "expected_document_id": "f2220af5ff055e3065853d1450afeeb03a96bdea994b6eb4cb90db96e168b887",
+    "ambiguity_type": "missing_generic",
+    "has_table": true,
+    "doc_chars": 5149,
+    "doc_units": [
+      "천원"
+    ],
+    "ref_numbers": [
+      "108.4%",
+      "3936318781",
+      "41063128",
+      "4225126345",
+      "4266112013",
+      "51542567",
+      "8053176703",
+      "8202430794",
+      "855608",
+      "89866229",
+      "99%"
+    ]
+  },
+  {
+    "question_id": 6726,
+    "question": "당기말과 전기말의 부채비율은 각각 얼마이며, 산출 기준이나 특이사항은 무엇인가?",
+    "company": "두나무",
+    "doc_type": "사업보고서",
+    "source_doc_id": 206001,
+    "expected_document_id": "f2220af5ff055e3065853d1450afeeb03a96bdea994b6eb4cb90db96e168b887",
+    "ambiguity_type": "missing_generic",
+    "has_table": true,
+    "doc_chars": 5149,
+    "doc_units": [
+      "천원"
+    ],
+    "ref_numbers": [
+      "100",
+      "115.5%",
+      "160.3%",
+      "5885178718",
+      "9435345265"
+    ]
+  },
+  {
+    "question_id": 6742,
+    "question": "두나무의 제13기 연결 매출은 제12기 대비 얼마나 증가하였으며, 증가율은 얼마인가?",
+    "company": "두나무",
+    "doc_type": "사업보고서",
+    "source_doc_id": 206001,
+    "expected_document_id": "a2c4e667ce582d97b5f63f4541f1c6dfa19f50cf4fd7a27fc7c0126d75d18200",
+    "ambiguity_type": "explicit",
+    "has_table": true,
+    "doc_chars": 1259,
+    "doc_units": [
+      "천원"
+    ],
+    "ref_numbers": [
+      "1015399742",
+      "12",
+      "13",
+      "1731557448",
+      "70.53%",
+      "716157706"
+    ]
+  },
+  {
+    "question_id": 6759,
+    "question": "경영상의 주요 계약에 포함된 계약 유형은 무엇인가?",
+    "company": "두나무",
+    "doc_type": "사업보고서",
+    "source_doc_id": 207001,
+    "expected_document_id": "097bc741033f81ec79e0a9eb7295f1fdf5be1c3fb4e070f863ace4f2af3a1bbc",
+    "ambiguity_type": "missing_generic",
+    "has_table": true,
+    "doc_chars": 747,
+    "doc_units": [],
+    "ref_numbers": []
+  },
+  {
+    "question_id": 6803,
+    "question": "리스부채를 어떤 기준으로 측정하며(산정방법 포함), 리스부채를 재측정해야 하는 사유는 무엇이고 재측정 시 관련 사용권자산은 어떻게 회계처리하는가? 특히 재측정으로 사용권자산의 장부금액이 0이 되는 경우 처리는 무엇인가?",
+    "company": "SK텔레콤",
+    "doc_type": "의결권대리행사권유참고서류",
+    "source_doc_id": 208008,
+    "expected_document_id": "f7743792cb058652158797c6a912505f41fc033a28db7d1f2c40490223427035",
+    "ambiguity_type": "missing_with_clue",
+    "has_table": false,
+    "doc_chars": 6967,
+    "doc_units": [],
+    "ref_numbers": [
+      "0",
+      "16"
+    ]
+  },
+  {
+    "question_id": 6858,
+    "question": "제41기의 당기총포괄이익 및 기타포괄손익(특히 후속기간에 당기손익으로 재분류되지 않는 항목 포함)의 금액과 구성은 어떻게 되는가?",
+    "company": "SK텔레콤",
+    "doc_type": "의결권대리행사권유참고서류",
+    "source_doc_id": 210010,
+    "expected_document_id": "5c8345a58b860774c277098c1c13146821f508b9bfb077af97faaba867539540",
+    "ambiguity_type": "missing_with_clue",
+    "has_table": true,
+    "doc_chars": 4630,
+    "doc_units": [
+      "백만원"
+    ],
+    "ref_numbers": [
+      "12",
+      "1332184",
+      "1335351",
+      "13659",
+      "202",
+      "31",
+      "3167",
+      "41",
+      "4721",
+      "5771",
+      "7888"
+    ]
+  },
+  {
+    "question_id": 6872,
+    "question": "'피쳐 단위 개발 가능하도록 프로젝트 변경'과 '업비트 디자인 시스템 개발' 과제의 공통적인 연구 목적은 무엇인가?",
+    "company": "두나무",
+    "doc_type": "사업보고서",
+    "source_doc_id": 211005,
+    "expected_document_id": "d0d328c5934ef41daaa0cf2c9a9414e868ec4578dd2e995aacd757e224c61f4b",
+    "ambiguity_type": "missing_with_clue",
+    "has_table": true,
+    "doc_chars": 2386,
+    "doc_units": [],
+    "ref_numbers": []
+  },
+  {
+    "question_id": 6990,
+    "question": "2024년 삼성전자의 보통주 및 종류주(우선주)별 배당가능이익, 총 배당금, 주당 배당금, 시가 배당률은 각각 어떻게 되나요?",
+    "company": "삼성전자",
+    "doc_type": "기업지배구조보고서공시",
+    "source_doc_id": 215003,
+    "expected_document_id": "1046c8ff2b8eac9efcbb1f287bcd38f78855bcdb0fd8aca270dae274d379243f",
+    "ambiguity_type": "explicit",
+    "has_table": true,
+    "doc_chars": 6974,
+    "doc_units": [
+      "원"
+    ],
+    "ref_numbers": [
+      "1189242854900",
+      "1446",
+      "1447",
+      "2.7%",
+      "202",
+      "226239017000000",
+      "3.3%",
+      "5",
+      "8621524467300"
+    ]
+  },
+  {
+    "question_id": 7139,
+    "question": "이사회 및 산하 위원회의 리스크 관리 업무 분장과 대응 체계는 어떻게 되어 있는가?",
+    "company": "삼성전자",
+    "doc_type": "기업지배구조보고서공시",
+    "source_doc_id": 220008,
+    "expected_document_id": "63dfaed1249f33e6166923dfafd3aa8eb8bbef3b6bb9665000816658b973cbd0",
+    "ambiguity_type": "missing_generic",
+    "has_table": false,
+    "doc_chars": 6972,
+    "doc_units": [],
+    "ref_numbers": []
+  },
+  {
+    "question_id": 7153,
+    "question": "보고서 제출일 현재 삼성전자 이사회의 이사 총 수, 사외이사 비율, 임기 및 사내이사와 사외이사의 인원수는 어떻게 되어 있는가?",
+    "company": "삼성전자",
+    "doc_type": "기업지배구조보고서공시",
+    "source_doc_id": 221009,
+    "expected_document_id": "60c3691a92dfe4059ca31d2470b7913505f1fb3f11c3f4736af6f4d23a55fa4d",
+    "ambiguity_type": "explicit",
+    "has_table": true,
+    "doc_chars": 6855,
+    "doc_units": [],
+    "ref_numbers": [
+      "6",
+      "67%",
+      "9"
+    ]
+  },
+  {
+    "question_id": 7302,
+    "question": "문서에 기재된 부사장급 임원은 총 몇 명이며, 남녀 각각 몇 명인가?",
+    "company": "삼성전자",
+    "doc_type": "기업지배구조보고서공시",
+    "source_doc_id": 226014,
+    "expected_document_id": "d8b42ca4a749e6cd0e6c87cf150c715fb505a18ac5a10f4bff28fd91e711f488",
+    "ambiguity_type": "missing_generic",
+    "has_table": true,
+    "doc_chars": 6954,
+    "doc_units": [],
+    "ref_numbers": [
+      "293",
+      "350",
+      "5",
+      "53",
+      "58"
+    ]
+  },
+  {
+    "question_id": 7327,
+    "question": "글로벌 제조&인프라총괄 내 메모리제조기술센터를 담당하는 상무 상근 임원들은 누구인가?",
+    "company": "삼성전자",
+    "doc_type": "기업지배구조보고서공시",
+    "source_doc_id": 227015,
+    "expected_document_id": "5dac0614f31c0418dd9302b7e40b3cd508de9315595eab82f3eda672dffe1ba1",
+    "ambiguity_type": "missing_with_clue",
+    "has_table": true,
+    "doc_chars": 6987,
+    "doc_units": [],
+    "ref_numbers": [
+      "7"
+    ]
+  },
+  {
+    "question_id": 7395,
+    "question": "상생협력센터 담당 임원은 누구인가?",
+    "company": "삼성전자",
+    "doc_type": "기업지배구조보고서공시",
+    "source_doc_id": 229017,
+    "expected_document_id": "4e7986b40f1cf5ccd3c9fdbbd6d51d3fe1c455c6518d5347531936e45ed75216",
+    "ambiguity_type": "missing_with_clue",
+    "has_table": true,
+    "doc_chars": 6961,
+    "doc_units": [],
+    "ref_numbers": [
+      "714",
+      "749",
+      "793",
+      "814",
+      "817",
+      "851"
+    ]
+  },
+  {
+    "question_id": 8012,
+    "question": "문서상 업무용역 위탁 거래는 총 몇 건이 확인되는가?",
+    "company": "삼성전자",
+    "doc_type": "동일인등출자계열회사와의상품_용역거래",
+    "source_doc_id": 253009,
+    "expected_document_id": "d9dc074c726f12575e6c6ca75ee5184418f5b9194103fec100e3056d20cbd1f7",
+    "ambiguity_type": "missing_with_clue",
+    "has_table": true,
+    "doc_chars": 1553,
+    "doc_units": [],
+    "ref_numbers": [
+      "10",
+      "100",
+      "13",
+      "15",
+      "160",
+      "1700",
+      "20",
+      "25",
+      "591",
+      "70",
+      "80"
+    ]
+  },
+  {
+    "question_id": 8704,
+    "question": "2024년 도매전력시장을 통해 구입한 전력 단가와 구조개편 이전 체결한 LNG복합화력 전력구입계약의 단가 차이는 얼마이며, 어느 쪽이 더 높은가요?",
+    "company": "한국전력",
+    "doc_type": "사업보고서",
+    "source_doc_id": 277002,
+    "expected_document_id": "8cbfa6192e4d19e2edfdf195e1dbf0e4405dce4dac896ebdba7a4b132db7991a",
+    "ambiguity_type": "missing_with_clue",
+    "has_table": true,
+    "doc_chars": 5362,
+    "doc_units": [
+      "원",
+      "kWh"
+    ],
+    "ref_numbers": [
+      "113.27",
+      "128.64",
+      "202",
+      "241.91",
+      "88%"
+    ]
+  },
+  {
+    "question_id": 8766,
+    "question": "2024년 한국전력공사의 전력구입 내역에서 수요반응자원(DR)과의 거래량(수요감축량)은 구입량에 포함되는가?",
+    "company": "한국전력",
+    "doc_type": "사업보고서",
+    "source_doc_id": 279003,
+    "expected_document_id": "42327f6c7d93813cca63a42f1dc39bc60adcabbe6a44ee6341d70a13c7f5b002",
+    "ambiguity_type": "explicit",
+    "has_table": true,
+    "doc_chars": 815,
+    "doc_units": [],
+    "ref_numbers": [
+      "202"
+    ]
+  },
+  {
+    "question_id": 8805,
+    "question": "화력발전 부문에서 한국남동발전(주)의 LNG 단가는 제62기(2022년)에서 제64기(2024년)까지 어떻게 변화했으며, 전체적인 추세는 어떠한가?",
+    "company": "한국전력",
+    "doc_type": "사업보고서",
+    "source_doc_id": 280004,
+    "expected_document_id": "3ab74c5df60c9b2d4a92f804080469a4359bbb9fc1776337199cdc4ffe7172ea",
+    "ambiguity_type": "alias_affiliate",
+    "has_table": true,
+    "doc_chars": 6037,
+    "doc_units": [
+      "원",
+      "kWh",
+      "톤"
+    ],
+    "ref_numbers": [
+      "1166004",
+      "1536621",
+      "1580849",
+      "2.8%",
+      "202",
+      "24.1%",
+      "370617",
+      "44228",
+      "62",
+      "63",
+      "64"
+    ]
+  },
+  {
+    "question_id": 8830,
+    "question": "원자력발전부문의 발전 생산실적 합계는 2022년 대비 2024년까지 얼마나 증가했는가?",
+    "company": "한국전력",
+    "doc_type": "사업보고서",
+    "source_doc_id": 281005,
+    "expected_document_id": "94d7b298777ed5f3d1bddc86034b58ec84405e58f6a2640c7ce87fd7d39c248c",
+    "ambiguity_type": "missing_with_clue",
+    "has_table": true,
+    "doc_chars": 6602,
+    "doc_units": [
+      "백만원",
+      "GWh",
+      "MW",
+      "%"
+    ],
+    "ref_numbers": [
+      "12666",
+      "176054",
+      "188720",
+      "202"
+    ]
+  },
+  {
+    "question_id": 8848,
+    "question": "전력설비 신,증설 및 보강 사업 중 총투자액이 가장 큰 사업명은 무엇이며 그 금액은 얼마인가?",
+    "company": "한국전력",
+    "doc_type": "사업보고서",
+    "source_doc_id": 282005,
+    "expected_document_id": "94d7b298777ed5f3d1bddc86034b58ec84405e58f6a2640c7ce87fd7d39c248c",
+    "ambiguity_type": "missing_with_clue",
+    "has_table": true,
+    "doc_chars": 6602,
+    "doc_units": [
+      "백만원",
+      "GWh",
+      "MW",
+      "%"
+    ],
+    "ref_numbers": [
+      "1766276"
+    ]
+  },
+  {
+    "question_id": 9001,
+    "question": "문서에 따르면 SK텔레콤이 2022년부터 증권신고서 제출일 전일까지 방송통신위원회와 공정거래위원회로부터 받은 과징금 부과 등 제재는 총 몇 건인가?",
+    "company": "SK텔레콤",
+    "doc_type": "투자설명서",
+    "source_doc_id": 286022,
+    "expected_document_id": "45ff4b73e10060bc8b9cae0c2327e79cf19c7bed5e730d9a785a4871eb284112",
+    "ambiguity_type": "explicit",
+    "has_table": true,
+    "doc_chars": 5789,
+    "doc_units": [],
+    "ref_numbers": [
+      "202"
+    ]
+  },
+  {
+    "question_id": 9359,
+    "question": "한국전력의 2023년말과 2024년말 파생상품부채 중 통화스왑의 유동 및 비유동 금액을 비교하고, 주요 차이점은 무엇인가?",
+    "company": "한국전력",
+    "doc_type": "사업보고서",
+    "source_doc_id": 298006,
+    "expected_document_id": "0bfb57f33a975e71b6ffbeda67b6520ea8f0cfa1e26734bc4951eb3c5fa88044",
+    "ambiguity_type": "explicit",
+    "has_table": true,
+    "doc_chars": 6419,
+    "doc_units": [
+      "백만원",
+      "USD",
+      "원"
+    ],
+    "ref_numbers": [
+      "0",
+      "202",
+      "46",
+      "4680",
+      "53384",
+      "54180",
+      "8"
+    ]
+  },
+  {
+    "question_id": 9542,
+    "question": "SK텔레콤이 2021년 11월 인적분할(예: SK스퀘어 분할)을 실시한 대상 회사와 그 주요 목적(분할 목적)은 무엇인가요?",
+    "company": "SK텔레콤",
+    "doc_type": "투자설명서",
+    "source_doc_id": 304004,
+    "expected_document_id": "2e6ff26177c8f51ab626ec6d02341c141a5f47ba57e9843129a149414ccdca46",
+    "ambiguity_type": "explicit",
+    "has_table": true,
+    "doc_chars": 6350,
+    "doc_units": [
+      "주",
+      "%"
+    ],
+    "ref_numbers": [
+      "11",
+      "202"
+    ]
+  },
+  {
+    "question_id": 9557,
+    "question": "2022년부터 2024년까지 정부보조금 규모의 변화를 분석하시오.",
+    "company": "한국전력",
+    "doc_type": "사업보고서",
+    "source_doc_id": 304005,
+    "expected_document_id": "815480d1ad6491b1f7714d7d5003280add0e2a68eb7c2f6aa5870db91f1e5e2d",
+    "ambiguity_type": "missing_generic",
+    "has_table": true,
+    "doc_chars": 1281,
+    "doc_units": [
+      "백만원"
+    ],
+    "ref_numbers": [
+      "10.9%",
+      "10031",
+      "103.1%",
+      "2.25",
+      "202",
+      "20372",
+      "299772",
+      "342247",
+      "345840",
+      "9048"
+    ]
+  },
+  {
+    "question_id": 9924,
+    "question": "제42기 반기 누적 총포괄손익에서 지배기업 소유주지분(555,869백만원)보다 비지배지분이 더 큰 금액을 기록하였는가?",
+    "company": "SK텔레콤",
+    "doc_type": "투자설명서",
+    "source_doc_id": 317017,
+    "expected_document_id": "1117988325c35197604a9c6557247b053dc471fabf213619e3d257e31f70b8a3",
+    "ambiguity_type": "missing_generic",
+    "has_table": true,
+    "doc_chars": 5861,
+    "doc_units": [
+      "백만원",
+      "주"
+    ],
+    "ref_numbers": [
+      "42",
+      "555869",
+      "6579"
+    ]
+  },
+  {
+    "question_id": 9986,
+    "question": "한국전력공사의 2024년 12월 31일 기준 지식재산권(특허권, 실용신안권, 디자인, 상표) 보유 현황을 종류별로 요약하시오.",
+    "company": "한국전력",
+    "doc_type": "사업보고서",
+    "source_doc_id": 318019,
+    "expected_document_id": "8305f8a86089010a6a65878cbffbdf13a888963e5beb306d8c7516358cd1aef8",
+    "ambiguity_type": "explicit",
+    "has_table": true,
+    "doc_chars": 5222,
+    "doc_units": [
+      "건"
+    ],
+    "ref_numbers": [
+      "12",
+      "132",
+      "19",
+      "202",
+      "31",
+      "4261",
+      "71"
+    ]
+  },
+  {
+    "question_id": 10078,
+    "question": "2025년 4분기와 2026년에 각각 계획(or 실시)된 'CP의 구축' 활동 내용은 무엇인가?",
+    "company": "현대자동차",
+    "doc_type": "공정거래자율준수프로그램운영현황(안내공시)",
+    "source_doc_id": 322001,
+    "expected_document_id": "bacd45d4863f4a97a0066e9853b56378cb02a26c552ba92915ce9070cd6c1bc1",
+    "ambiguity_type": "missing_generic",
+    "has_table": false,
+    "doc_chars": 1381,
+    "doc_units": [],
+    "ref_numbers": [
+      "11",
+      "12",
+      "202",
+      "5",
+      "6"
+    ]
+  },
+  {
+    "question_id": 10157,
+    "question": "현대로템의 수주잔고 규모는 얼마인지 쓰시오.",
+    "company": "현대자동차",
+    "doc_type": "사업보고서",
+    "source_doc_id": 324001,
+    "expected_document_id": "971db9b0e0b84e266292a40aac363595dacc69d466bfc4031e7fb5e5645810d6",
+    "ambiguity_type": "alias_affiliate",
+    "has_table": false,
+    "doc_chars": 793,
+    "doc_units": [],
+    "ref_numbers": [
+      "18",
+      "7578"
+    ]
+  },
+  {
+    "question_id": 10255,
+    "question": "차량부문 투자액과 기타부문 투자액의 기준 차이는 무엇인가?",
+    "company": "현대자동차",
+    "doc_type": "사업보고서",
+    "source_doc_id": 327002,
+    "expected_document_id": "0077f7cf42e0371214a816ca6ed0a02c776b1d6a997f46bea2ee80cb5b43e9e5",
+    "ambiguity_type": "missing_with_clue",
+    "has_table": true,
+    "doc_chars": 1674,
+    "doc_units": [
+      "백만원",
+      "억원"
+    ],
+    "ref_numbers": []
+  },
+  {
+    "question_id": 10268,
+    "question": "현대자동차(별도기준)의 2024년(제57기) 내수와 수출 매출액은 각각 얼마이며, 2023년(제56기) 대비 어떻게 변화하였는가?",
+    "company": "현대자동차",
+    "doc_type": "사업보고서",
+    "source_doc_id": 328001,
+    "expected_document_id": "18b446b913e93a176346ca8d4268162c0ff7291b847c2abe50d41741bddea2c4",
+    "ambiguity_type": "explicit",
+    "has_table": true,
+    "doc_chars": 4581,
+    "doc_units": [
+      "백만원",
+      "%",
+      "억원"
+    ],
+    "ref_numbers": [
+      "1672068",
+      "202",
+      "30748605",
+      "31393655",
+      "46640104",
+      "48312172",
+      "56",
+      "57",
+      "645050"
+    ]
+  },
+  {
+    "question_id": 11072,
+    "question": "플랜트 산업의 주요 사업 분야와 프로젝트 성공의 핵심 요인은 무엇인가?",
+    "company": "현대자동차",
+    "doc_type": "주주총회소집공고",
+    "source_doc_id": 355007,
+    "expected_document_id": "5d46e20c1d1b53abc6820f1cc37eb4f18aeccdf2f419dd4311aff62324f912ff",
+    "ambiguity_type": "missing_generic",
+    "has_table": false,
+    "doc_chars": 661,
+    "doc_units": [],
+    "ref_numbers": [
+      "8"
+    ]
+  },
+  {
+    "question_id": 11187,
+    "question": "현대자동차 기타부문 중 철도시장의 2023년 기준 규모와 2026년까지 성장률 전망, 그리고 주요 성장 동력은 무엇인가요?",
+    "company": "현대자동차",
+    "doc_type": "주주총회소집공고",
+    "source_doc_id": 359059,
+    "expected_document_id": "a93a7db693aa8a23608cc0220b18cf7412a81da55cdde0f39da129ff9adb87da",
+    "ambiguity_type": "explicit",
+    "has_table": false,
+    "doc_chars": 2407,
+    "doc_units": [],
+    "ref_numbers": [
+      "202",
+      "2071",
+      "280",
+      "4.3%",
+      "6"
+    ]
+  },
+  {
+    "question_id": 11307,
+    "question": "2024 년 12 월 31 일 기준 현대자동차의 연결 자본 총계는 얼마이며, 전년도 말 대비 어떻게 변동되었는가?",
+    "company": "현대자동차",
+    "doc_type": "주주총회소집공고",
+    "source_doc_id": 363063,
+    "expected_document_id": "ce9db51da368e2e1314864b4a48a3f9d64c707e60be3cab5e7a990cc105c8e28",
+    "ambiguity_type": "explicit",
+    "has_table": true,
+    "doc_chars": 6231,
+    "doc_units": [
+      "백만원"
+    ],
+    "ref_numbers": [
+      "12",
+      "120275933",
+      "12526691",
+      "18.1%",
+      "18254753",
+      "18466493",
+      "202",
+      "211740",
+      "31",
+      "3428661",
+      "3913330",
+      "703217"
+    ]
+  },
+  {
+    "question_id": 11680,
+    "question": "최근사업연도 재무현황의 우측 열(당기순이익 등) 합계는 얼마인가?",
+    "company": "SK텔레콤",
+    "doc_type": "투자설명서",
+    "source_doc_id": 400100,
+    "expected_document_id": "09261039bc974f02ceb67824e2b52ad9c547c61e23eca1818c2995718e2d45fd",
+    "ambiguity_type": "missing_generic",
+    "has_table": true,
+    "doc_chars": 4178,
+    "doc_units": [],
+    "ref_numbers": [
+      "58040038",
+      "6693638"
+    ]
+  },
+  {
+    "question_id": 11848,
+    "question": "당사가 소액주주를 포함한 주주들과 원활한 의견수렴을 위해 운영하고 있는 구체적인 소통 방법(분기 실적발표 방식, IR 채널, 외국인 주주 대상 노력 등)은 무엇인가?",
+    "company": "SK하이닉스",
+    "doc_type": "기업지배구조보고서공시",
+    "source_doc_id": 429001,
+    "expected_document_id": "4511c0e589cacfd19e52976a9688dae960178828c6c76113fe2c380aa6ff6d2f",
+    "ambiguity_type": "missing_with_clue",
+    "has_table": false,
+    "doc_chars": 2422,
+    "doc_units": [],
+    "ref_numbers": []
+  },
+  {
+    "question_id": 11872,
+    "question": "현재 선임된 준법지원인의 성명, 주요 학력·자격 및 경력(특히 2024년 12월 이후 경력)은 무엇인가?",
+    "company": "SK하이닉스",
+    "doc_type": "기업지배구조보고서공시",
+    "source_doc_id": 432001,
+    "expected_document_id": "0a91640fa96ac336da084eb509690a363b210741d31ce46bcf95bf43a5af4e7c",
+    "ambiguity_type": "missing_generic",
+    "has_table": true,
+    "doc_chars": 2318,
+    "doc_units": [],
+    "ref_numbers": [
+      "0",
+      "12",
+      "200",
+      "201",
+      "202",
+      "5",
+      "6",
+      "9"
+    ]
+  },
+  {
+    "question_id": 11887,
+    "question": "한애라 이사는 어떤 배경(경력·전문성)을 바탕으로 이사회에 기여하고 있는가? 그리고 김정원 이사는 어떠한 배경을 바탕으로 전문성을 기여하는가?",
+    "company": "SK하이닉스",
+    "doc_type": "기업지배구조보고서공시",
+    "source_doc_id": 435001,
+    "expected_document_id": "ede16a0a6ecb7e385f6911b36c558b1c651220fa6032531562de36a45e714298",
+    "ambiguity_type": "missing_with_clue",
+    "has_table": true,
+    "doc_chars": 4062,
+    "doc_units": [],
+    "ref_numbers": []
+  },
+  {
+    "question_id": 12106,
+    "question": "DRAM과 낸드(NAND) 플래시의 본질적 차이점(휘발성 여부·용도 등)과 각각의 주요 사용처·주요 응용 분야는 무엇인가?",
+    "company": "SK하이닉스",
+    "doc_type": "사업보고서",
+    "source_doc_id": 473001,
+    "expected_document_id": "e382c47733d6e4acb9ee189e463368547ef5d606c11c5a658f6bb6e45edd1adc",
+    "ambiguity_type": "missing_generic",
+    "has_table": true,
+    "doc_chars": 6823,
+    "doc_units": [
+      "USD"
+    ],
+    "ref_numbers": []
+  },
+  {
+    "question_id": 12178,
+    "question": "SK증권과 하나증권 중 어느 증권회사가 더 많은 주식을 처분했는가? 각각의 총처분수량은 얼마인가?",
+    "company": "SK하이닉스",
+    "doc_type": "자기주식처분결과보고서",
+    "source_doc_id": 487001,
+    "expected_document_id": "6a49d964b2ce92b5a2501744bc81ff09f748a29b7c2111dfea948b98f649a125",
+    "ambiguity_type": "alias_affiliate",
+    "has_table": true,
+    "doc_chars": 2159,
+    "doc_units": [
+      "원",
+      "주",
+      "백만원",
+      "%"
+    ],
+    "ref_numbers": [
+      "15500",
+      "202",
+      "29",
+      "410807",
+      "6",
+      "6092",
+      "9408"
+    ]
+  },
+  {
+    "question_id": 12184,
+    "question": "처분예정주식수와 실제 처분주식 총수가 일치하는가? 불일치하면 그 차이와 사유는 무엇인가?",
+    "company": "SK하이닉스",
+    "doc_type": "자기주식처분결과보고서",
+    "source_doc_id": 487001,
+    "expected_document_id": "6a49d964b2ce92b5a2501744bc81ff09f748a29b7c2111dfea948b98f649a125",
+    "ambiguity_type": "missing_generic",
+    "has_table": true,
+    "doc_chars": 2159,
+    "doc_units": [
+      "원",
+      "주",
+      "백만원",
+      "%"
+    ],
+    "ref_numbers": [
+      "24708",
+      "426307",
+      "451015"
+    ]
+  },
+  {
+    "question_id": 12262,
+    "question": "SK하이닉스 제78기 정기주주총회 개최를 위한 주주확정 기준일(기준일)은 언제로 설정되었으며, 명의개서정지기간이 함께 설정되어 있다면 그 기간은 언제인가?",
+    "company": "SK하이닉스",
+    "doc_type": "주주명부폐쇄기간또는기준일설정",
+    "source_doc_id": 506001,
+    "expected_document_id": "a8443479d9e438c20ba3393931861585860c8fe364d993fedd53cd11427df149",
+    "ambiguity_type": "explicit",
+    "has_table": false,
+    "doc_chars": 313,
+    "doc_units": [],
+    "ref_numbers": [
+      "12",
+      "202",
+      "31",
+      "5",
+      "78"
+    ]
+  },
+  {
+    "question_id": 12306,
+    "question": "CIS(CMOS Image Sensor) 분야에서 SK하이닉스의 기술 발전 추이와 고화소·고화질 카메라 수요 대응을 위한 제품(예: Pixel 크기 변화 등)의 변화를 설명하라.",
+    "company": "SK하이닉스",
+    "doc_type": "주주총회소집공고",
+    "source_doc_id": 514007,
+    "expected_document_id": "e5595b522d1ab5c3bced8c2938befc89ed95031a4c92bafad4817bf25e4fb42d",
+    "ambiguity_type": "explicit",
+    "has_table": false,
+    "doc_chars": 6558,
+    "doc_units": [],
+    "ref_numbers": [
+      "0.56",
+      "0.64",
+      "0.7",
+      "0.8",
+      "1.0",
+      "201",
+      "7"
+    ]
+  },
+  {
+    "question_id": 12426,
+    "question": "이 증여의 주된 목적(증여목적물: 금전)을 고려할 때 SK하이닉스가 740억원을 증여하는 의도나 주된 목적은 무엇으로 추론할 수 있는가?",
+    "company": "SK하이닉스",
+    "doc_type": "특수관계인에대한증여",
+    "source_doc_id": 535001,
+    "expected_document_id": "403126791cd0cd4834bbf86b2af0268c8c351a09e6f485fce0471365776ef9e8",
+    "ambiguity_type": "explicit",
+    "has_table": false,
+    "doc_chars": 512,
+    "doc_units": [
+      "원"
+    ],
+    "ref_numbers": [
+      "0.07%",
+      "6",
+      "740"
+    ]
+  },
+  {
+    "question_id": 12539,
+    "question": "KB Liiv M(리브모바일)의 통신망 요금제와 부가서비스(예: 2nd Device 요금제, 금융-통신 융합서비스 등)는 어떤 특징을 가지고 있으며 망별(LGU+, KT, SKT) 차이는 무엇인가?",
+    "company": "국민은행",
+    "doc_type": "사업보고서",
+    "source_doc_id": 554014,
+    "expected_document_id": "addfe468c6a6b246aa6deec419c5b55f63bc5171c9c8ba8abee5fc9cfadc9a05",
+    "ambiguity_type": "alias_affiliate",
+    "has_table": true,
+    "doc_chars": 6911,
+    "doc_units": [],
+    "ref_numbers": [
+      "060",
+      "10",
+      "100",
+      "15",
+      "30",
+      "5"
+    ]
+  },
+  {
+    "question_id": 12666,
+    "question": "현대카드 주주간 계약서에 따라 지배주주(기아 등)와 투자자 간의 풋옵션·콜옵션의 행사조건과 행사가격(결정 방법 포함)은 어떻게 규정되어 있는가?",
+    "company": "기아",
+    "doc_type": "사업보고서",
+    "source_doc_id": 579003,
+    "expected_document_id": "da582d2b364cbdfe5eacc9375e504af58eee3c055fe84c2adec19f34c8b7801c",
+    "ambiguity_type": "explicit",
+    "has_table": true,
+    "doc_chars": 3222,
+    "doc_units": [
+      "USD",
+      "백만원"
+    ],
+    "ref_numbers": []
+  },
+  {
+    "question_id": 12704,
+    "question": "기아가 대응하고 있는 주요 EU 관련 환경규제(예: EU Green Deal, 순환경제 실천계획, REACH, POPs, 폐차법규 등)는 무엇인가요?",
+    "company": "기아",
+    "doc_type": "사업보고서",
+    "source_doc_id": 586003,
+    "expected_document_id": "ecf25cdbbed90d481883972228cda67bd17eb97159d52a52b7cab7631a2cab0d",
+    "ambiguity_type": "missing_with_clue",
+    "has_table": true,
+    "doc_chars": 5290,
+    "doc_units": [
+      "건"
+    ],
+    "ref_numbers": [
+      "5"
+    ]
+  },
+  {
+    "question_id": 12705,
+    "question": "기아가 보유한 특허와 디자인의 보유 건수는 총 몇 건이며, 국내·해외 보유 현황은 어떻게 되나요?",
+    "company": "기아",
+    "doc_type": "사업보고서",
+    "source_doc_id": 586003,
+    "expected_document_id": "ecf25cdbbed90d481883972228cda67bd17eb97159d52a52b7cab7631a2cab0d",
+    "ambiguity_type": "missing_generic",
+    "has_table": true,
+    "doc_chars": 5290,
+    "doc_units": [
+      "건"
+    ],
+    "ref_numbers": [
+      "15099",
+      "23407",
+      "2651",
+      "30819",
+      "4761",
+      "7412",
+      "8308"
+    ]
+  },
+  {
+    "question_id": 12740,
+    "question": "(주)엠피에이지와 체결한 계약의 상대방(확인용), 체결 시기 및 목적·내용(종속사 편입 관련 사항)을 서술하시오.",
+    "company": "두나무",
+    "doc_type": "사업보고서",
+    "source_doc_id": 592001,
+    "expected_document_id": "097bc741033f81ec79e0a9eb7295f1fdf5be1c3fb4e070f863ace4f2af3a1bbc",
+    "ambiguity_type": "missing_with_clue",
+    "has_table": true,
+    "doc_chars": 747,
+    "doc_units": [],
+    "ref_numbers": [
+      "11",
+      "202"
+    ]
+  },
+  {
+    "question_id": 12757,
+    "question": "두나무가 진행 중인 블록체인 관련 연구개발 과제들을 나열하고, 각 과제의 목적 및 주요 연구 내용을 설명하시오.",
+    "company": "두나무",
+    "doc_type": "사업보고서",
+    "source_doc_id": 596005,
+    "expected_document_id": "d0d328c5934ef41daaa0cf2c9a9414e868ec4578dd2e995aacd757e224c61f4b",
+    "ambiguity_type": "explicit",
+    "has_table": true,
+    "doc_chars": 2386,
+    "doc_units": [],
+    "ref_numbers": []
+  },
+  {
+    "question_id": 12882,
+    "question": "법인장(Representative) 직책을 맡고 있는 상무(해외법인장 포함)는 누구이며, 해당 법인은 어디인가?",
+    "company": "삼성전자",
+    "doc_type": "기업지배구조보고서공시",
+    "source_doc_id": 617016,
+    "expected_document_id": "5fac41601f35008a0a15e5cdc24a7880f9c1ca30c4ffa44c344b45f9210a7a91",
+    "ambiguity_type": "missing_generic",
+    "has_table": true,
+    "doc_chars": 6963,
+    "doc_units": [],
+    "ref_numbers": []
+  },
+  {
+    "question_id": 13049,
+    "question": "문서에 따르면 2024년 말 현재 삼성전자가 보유한 전체 특허 등록 건수는 총 몇 건이며, 국가별 등록 현황(국가별 건수와 가장 많은 국가 포함)은 어떻게 되나요?",
+    "company": "삼성전자",
+    "doc_type": "사업보고서",
+    "source_doc_id": 655001,
+    "expected_document_id": "57c541294fd0d16e15528a4bbde12d0bb415ef4aa6b8f93a8f27b4f32ad6ef60",
+    "ambiguity_type": "explicit",
+    "has_table": true,
+    "doc_chars": 3287,
+    "doc_units": [
+      "건"
+    ],
+    "ref_numbers": [
+      "19050",
+      "202",
+      "265410",
+      "28542",
+      "47597",
+      "62315",
+      "8836",
+      "99070"
+    ]
+  },
+  {
+    "question_id": 13458,
+    "question": "2026년 1월 동안 삼성생명(특별계정)의 보통주식(또는 보통·종류주식 각각)에 대해 장내매수와 장내매도의 발생횟수는 각각 몇 회인가? (보통주 기준 매도 횟수와 매수 횟수 비교 포함)",
+    "company": "삼성전자",
+    "doc_type": "최대주주등소유주식변동신고서",
+    "source_doc_id": 727001,
+    "expected_document_id": "db5b2e7e885636f53472738ecbaa267c9f5dbdc78efea5782519288fc5a52bd2",
+    "ambiguity_type": "alias_affiliate",
+    "has_table": true,
+    "doc_chars": 5127,
+    "doc_units": [],
+    "ref_numbers": [
+      "10",
+      "11",
+      "17",
+      "202",
+      "21",
+      "6"
+    ]
+  },
+  {
+    "question_id": 13459,
+    "question": "2026년 1월 한 달 동안 삼성생명(특별계정)의 보통주식 순감소(순변동) 수량은 얼마인가?",
+    "company": "삼성전자",
+    "doc_type": "최대주주등소유주식변동신고서",
+    "source_doc_id": 727001,
+    "expected_document_id": "db5b2e7e885636f53472738ecbaa267c9f5dbdc78efea5782519288fc5a52bd2",
+    "ambiguity_type": "alias_affiliate",
+    "has_table": true,
+    "doc_chars": 5127,
+    "doc_units": [],
+    "ref_numbers": [
+      "202",
+      "20558",
+      "30",
+      "3923081",
+      "4424328",
+      "501247",
+      "521805",
+      "6"
+    ]
+  },
+  {
+    "question_id": 13688,
+    "question": "정부보조금을 차감한 순연구개발비(2024년)는 얼마이며, 전년과 비교해 어떻게 변했는가?",
+    "company": "한국전력",
+    "doc_type": "사업보고서",
+    "source_doc_id": 765005,
+    "expected_document_id": "815480d1ad6491b1f7714d7d5003280add0e2a68eb7c2f6aa5870db91f1e5e2d",
+    "ambiguity_type": "missing_generic",
+    "has_table": true,
+    "doc_chars": 1281,
+    "doc_units": [
+      "백만원"
+    ],
+    "ref_numbers": [
+      "10031",
+      "15.9%",
+      "202",
+      "20372",
+      "279400",
+      "299772",
+      "332216",
+      "342247",
+      "52816"
+    ]
+  },
+  {
+    "question_id": 13844,
+    "question": "제56기와 제57기 정기주주총회에서 주주발언의 주요 내용은 무엇이었고, 발언한 주주의 유형(개인·기관 등)은 어떻게 다른가?",
+    "company": "현대자동차",
+    "doc_type": "기업지배구조보고서공시",
+    "source_doc_id": 791001,
+    "expected_document_id": "11aec8ae95c36834998483c9fe3379ae4cb9dcc12fcadfdec11ec9febe453e3d",
+    "ambiguity_type": "missing_generic",
+    "has_table": true,
+    "doc_chars": 1735,
+    "doc_units": [],
+    "ref_numbers": [
+      "202",
+      "5",
+      "56",
+      "57",
+      "8"
+    ]
+  },
+  {
+    "question_id": 14230,
+    "question": "보통주식의 취득예정금액(873,112,807,500원)과 실제취득가액총액(815,975,947,700원) 간 약 57억 원 차이가 있음에도 '취득예정금액미달여부'가 '-'로 표기된 이유는 무엇인가?",
+    "company": "현대자동차",
+    "doc_type": "자기주식취득결과보고서",
+    "source_doc_id": 865004,
+    "expected_document_id": "f99d8ec0c1e8b43b5c4a99133f91975d26d89fc2c1e3c41b3dd09916bf1238e8",
+    "ambiguity_type": "missing_with_clue",
+    "has_table": true,
+    "doc_chars": 5324,
+    "doc_units": [
+      "백만원",
+      "주",
+      "%"
+    ],
+    "ref_numbers": [
+      "3906545",
+      "57",
+      "815975947700",
+      "873112807500"
+    ]
+  },
+  {
+    "question_id": 14297,
+    "question": "당사의 2045년 탄소중립 목표와 각 영역(공급망·사업장·차량운행 등)에 대한 핵심 전략 및 각 영역별 목표연도(예: 차량운행 영역의 목표연도(2040 여부)는 무엇인가)?",
+    "company": "현대자동차",
+    "doc_type": "주주총회소집공고",
+    "source_doc_id": 878004,
+    "expected_document_id": "e34770a6e53f0c82cdfb9eecda70a6209ce309790718f0b4ca339b32653e4a30",
+    "ambiguity_type": "missing_with_clue",
+    "has_table": true,
+    "doc_chars": 6611,
+    "doc_units": [],
+    "ref_numbers": [
+      "0",
+      "100",
+      "100%",
+      "202",
+      "203",
+      "204",
+      "5"
+    ]
+  }
+]

@@ -1,0 +1,379 @@
+{
+  "protocol": {
+    "key": "3fddec75a8459427be55ba55a7a6e88b26783f59d702e5829afd02e9365cc759",
+    "policy": "5a31dcb8dff059c894897f5172aff8272815c4c0231fde2c3a0f22766853ce53",
+    "judge_prompt": "34cfb81f7f4511d42178fb069a1cfc3131128bba0738f63a8aaa0d7f74f3199c",
+    "scoring_version": 2,
+    "mode": "rag",
+    "split": "dev",
+    "key_checked": false
+  },
+  "judge": {
+    "model": "claude-opus-5-5",
+    "revision": "medium",
+    "judge_mode": "pure_llm"
+  },
+  "scope": "pipeline",
+  "pairs": {
+    "both": [
+      129,
+      310,
+      383,
+      405,
+      708,
+      1005,
+      1016,
+      1407,
+      2367,
+      2404,
+      2919,
+      3190,
+      3442,
+      3458,
+      3459,
+      3588,
+      3623,
+      3665,
+      3672,
+      4080,
+      4516,
+      4586,
+      4901,
+      5068,
+      5736,
+      6247,
+      6254,
+      6521,
+      6684,
+      6769,
+      6781,
+      7131,
+      7583,
+      7716,
+      7811,
+      7951,
+      8002,
+      8333,
+      8733,
+      9040,
+      9240,
+      9437,
+      9438,
+      9856,
+      10000,
+      10250,
+      10256,
+      11019,
+      11149,
+      11355,
+      11376,
+      11495,
+      11661,
+      11879,
+      11889,
+      12338,
+      12535,
+      12653,
+      13078,
+      13271,
+      13749,
+      14270,
+      14312,
+      14373
+    ],
+    "base_only": [
+      126,
+      342,
+      2403,
+      8756,
+      11067,
+      12203,
+      12405,
+      14387
+    ],
+    "candidate_only": [
+      133,
+      151,
+      340,
+      4078,
+      9026,
+      11314,
+      11907,
+      12656,
+      12812,
+      13260
+    ],
+    "neither": [
+      132,
+      4255,
+      4560,
+      4579,
+      6494,
+      7061,
+      7134,
+      7141,
+      7950,
+      8005,
+      8942,
+      9010,
+      9378,
+      9629,
+      10691,
+      10696,
+      10872,
+      10982,
+      11316,
+      11371,
+      11788,
+      11973,
+      12206,
+      12340,
+      12384,
+      12768,
+      12861,
+      12893,
+      13541,
+      13869,
+      13977,
+      13992,
+      14023,
+      14225,
+      14413,
+      14440
+    ],
+    "pending": [
+      10219,
+      11477
+    ]
+  },
+  "different_context_ids": [],
+  "coverage_disagreements": [
+    10696,
+    11477,
+    14023,
+    14440
+  ],
+  "automatic_complete": true,
+  "review_needed": {
+    "count": 5,
+    "question_ids": [
+      10219,
+      10696,
+      11477,
+      14023,
+      14440
+    ]
+  },
+  "human_pairs": 0,
+  "human_ids": [],
+  "base": {
+    "adjudicated": {
+      "total": 120,
+      "fully_met": 72,
+      "partly_met": 12,
+      "insufficient": 34,
+      "execution_failures": 0,
+      "pending": 2,
+      "full_rate": 0.6
+    },
+    "automatic": {
+      "total": 120,
+      "fully_met": 72,
+      "partly_met": 12,
+      "insufficient": 34,
+      "execution_failures": 0,
+      "pending": 2,
+      "full_rate": 0.6
+    },
+    "human_panel": {
+      "total": 0,
+      "fully_met": 0,
+      "partly_met": 0,
+      "insufficient": 0,
+      "execution_failures": 0,
+      "pending": 0,
+      "full_rate": null
+    },
+    "agreement": {
+      "paired": 0,
+      "exact": 0,
+      "auto_full_human_fail": 0,
+      "matrix_auto_to_human": {
+        "완전 충족": {
+          "완전 충족": 0,
+          "부분 충족": 0,
+          "미흡": 0
+        },
+        "부분 충족": {
+          "완전 충족": 0,
+          "부분 충족": 0,
+          "미흡": 0
+        },
+        "미흡": {
+          "완전 충족": 0,
+          "부분 충족": 0,
+          "미흡": 0
+        }
+      }
+    },
+    "diagnostics": {
+      "생성 답변 검토": 26,
+      "실제 지문 밖 주장": 28,
+      "검색·문맥 근거 부족": 21
+    },
+    "rag_breakdown": {
+      "retrieval": {
+        "total": 120,
+        "retrieved_count": 106,
+        "retrieved_rate": 0.8833333333333333,
+        "in_contexts_count": 93,
+        "in_contexts_rate": 0.775,
+        "sufficient_coverage_count": 99,
+        "sufficient_coverage_rate": 0.825
+      },
+      "reader_given_sufficient": {
+        "total": 99,
+        "fully_met": 72,
+        "partly_met": 10,
+        "insufficient": 16,
+        "execution_failures": 0,
+        "pending": 1,
+        "full_rate": 0.7272727272727273
+      },
+      "reader_given_in_contexts": {
+        "total": 93,
+        "fully_met": 66,
+        "partly_met": 10,
+        "insufficient": 16,
+        "execution_failures": 0,
+        "pending": 1,
+        "full_rate": 0.7096774193548387
+      },
+      "abstention_given_insufficient": {
+        "total": 21,
+        "grounded_count": 8,
+        "grounded_rate": 0.38095238095238093,
+        "unsupported_minor_count": 0,
+        "unsupported_core_count": 13,
+        "hallucination_rate": 0.6190476190476191
+      }
+    },
+    "clean_subset": {
+      "excluded_count": 0,
+      "excluded_question_ids": [],
+      "total": 120,
+      "fully_met": 72,
+      "partly_met": 12,
+      "insufficient": 34,
+      "execution_failures": 0,
+      "pending": 2,
+      "full_rate": 0.6
+    }
+  },
+  "candidate": {
+    "adjudicated": {
+      "total": 120,
+      "fully_met": 74,
+      "partly_met": 17,
+      "insufficient": 29,
+      "execution_failures": 0,
+      "pending": 0,
+      "full_rate": 0.6166666666666667
+    },
+    "automatic": {
+      "total": 120,
+      "fully_met": 74,
+      "partly_met": 17,
+      "insufficient": 29,
+      "execution_failures": 0,
+      "pending": 0,
+      "full_rate": 0.6166666666666667
+    },
+    "human_panel": {
+      "total": 0,
+      "fully_met": 0,
+      "partly_met": 0,
+      "insufficient": 0,
+      "execution_failures": 0,
+      "pending": 0,
+      "full_rate": null
+    },
+    "agreement": {
+      "paired": 0,
+      "exact": 0,
+      "auto_full_human_fail": 0,
+      "matrix_auto_to_human": {
+        "완전 충족": {
+          "완전 충족": 0,
+          "부분 충족": 0,
+          "미흡": 0
+        },
+        "부분 충족": {
+          "완전 충족": 0,
+          "부분 충족": 0,
+          "미흡": 0
+        },
+        "미흡": {
+          "완전 충족": 0,
+          "부분 충족": 0,
+          "미흡": 0
+        }
+      }
+    },
+    "diagnostics": {
+      "실제 지문 밖 주장": 13,
+      "생성 답변 검토": 27,
+      "검색·문맥 근거 부족": 19,
+      "출력 한도 종료": 1
+    },
+    "rag_breakdown": {
+      "retrieval": {
+        "total": 120,
+        "retrieved_count": 106,
+        "retrieved_rate": 0.8833333333333333,
+        "in_contexts_count": 93,
+        "in_contexts_rate": 0.775,
+        "sufficient_coverage_count": 101,
+        "sufficient_coverage_rate": 0.8416666666666667
+      },
+      "reader_given_sufficient": {
+        "total": 101,
+        "fully_met": 74,
+        "partly_met": 14,
+        "insufficient": 13,
+        "execution_failures": 0,
+        "pending": 0,
+        "full_rate": 0.7326732673267327
+      },
+      "reader_given_in_contexts": {
+        "total": 93,
+        "fully_met": 68,
+        "partly_met": 14,
+        "insufficient": 11,
+        "execution_failures": 0,
+        "pending": 0,
+        "full_rate": 0.7311827956989247
+      },
+      "abstention_given_insufficient": {
+        "total": 19,
+        "grounded_count": 16,
+        "grounded_rate": 0.8421052631578947,
+        "unsupported_minor_count": 1,
+        "unsupported_core_count": 2,
+        "hallucination_rate": 0.15789473684210525
+      }
+    },
+    "clean_subset": {
+      "excluded_count": 0,
+      "excluded_question_ids": [],
+      "total": 120,
+      "fully_met": 74,
+      "partly_met": 17,
+      "insufficient": 29,
+      "execution_failures": 0,
+      "pending": 0,
+      "full_rate": 0.6166666666666667
+    }
+  },
+  "final_ready": false
+}

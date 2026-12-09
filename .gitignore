@@ -21,3 +21,4 @@ dist/
 # Frontend build & dependencies
 web/node_modules/
 web/dist/
+*.tsbuildinfo

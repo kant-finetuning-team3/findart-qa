@@ -11,7 +11,7 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 | [데이터와 평가 규약](docs/evaluation.md) | 문서 단위 분할, 평가 세트(`test-200` / `sft-test-200`), 비교·추적 원칙 | 데이터 분할과 실험 비교 조건을 맞출 때 |
 | [공통 채점 기준과 사후 검토](docs/judge.md) | 등급 판정 기준, 수치·단위·근거 규칙, `human-sheet` 사후 정정 | 채점 결과를 해석하거나 오답을 검토할 때 |
 | [공통 채점 CLI 안내](docs/train-dev-grading.md) | `scripts/evaluate.py` 단계별 실행 명령과 `predictions.jsonl` 형식 | 저장한 모델 답변을 채점·비교할 때 |
-| [SFT 공식 베이스라인](docs/sft-baseline.md) · [`v1.json`](configs/sft-baseline/v1.json) | 고정 기준선(`P0 + greedy`) 스펙, 설정 로더, 4대 약점 표적 | SFT 기준 설정과 공략 표적을 확인할 때 |
+| [SFT 공식 베이스라인](docs/sft-baseline.md) · [`v1.json`](configs/sft-baseline/v1.json) · [Post-Think `v14.json`](configs/sft-postthink/v14.json) | 고정 기준선(`P0 + greedy`) 스펙, 팀 합의 Post-Think(`v14`) 설정, 4대 약점 표적 | SFT 기준선과 팀 합의 Post-Think 설정을 확인할 때 |
 | [SFT 팀 확정 기준 및 실험 가이드](docs/sft-experiment-guide.md) | `Lock`/`Free` 경계, L4 스모크 실측, SFT Test 200 절차, 일정 | SFT 학습·개인 Dev 선정·최종 평가를 진행할 때 |
 | [공통 Test 결과표와 `init` 기준선](reports/test-results.md) | 팀 공통 200문항 비교 결과 및 Release 파일 링크 | 팀 기준선 점수와 산출물을 내려받을 때 |
 
@@ -38,23 +38,30 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 │   └── .gitkeep
 ├── configs/
 │   ├── evaluation/v1/
-│   └── sft-baseline/v1.json
+│   ├── sft-baseline/v1.json
+│   └── sft-postthink/v14.json
 ├── reports/test-results.md
 ├── scripts/
 │   ├── evaluate.py
-│   └── prepare_findart.py
+│   ├── prepare_findart.py
+│   └── prepare_rag_eval.py
 ├── src/
 │   ├── AGENTS.md
 │   ├── __init__.py
 │   ├── baseline.py
 │   ├── corpus.py
+│   ├── postthink.py
+│   ├── rag.py
 │   ├── evaluation/              # 계층형 평가 패키지 (io, constants, catalog, packet, numeric, grading, calibration, reporting)
 │   └── evaluation_reports.py    # 하위 호환 리포팅 파사드
 └── tests/
     ├── test_common_test.py
     ├── test_evaluation.py
     ├── test_evaluation_modules.py
+    ├── test_postthink.py
     ├── test_pure_judge_calibration.py
+    ├── test_rag_assembly.py
+    ├── test_rag_eval_cli.py
     ├── test_repo_conventions.py
     └── test_shared_utils.py
 ```

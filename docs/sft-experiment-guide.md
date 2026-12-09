@@ -55,7 +55,18 @@ python3 scripts/evaluate.py select-key --split test \
 
 ---
 
-## 4. L4 스모크 실측 결과 (`8,192` 무잘림 학습 확인)
+## 4. 팀 합의 Post-Think 추론 규약 (`v14_a1_postthink_dual`)
+
+기존 SFT 비교 기준선([`configs/sft-baseline/v1.json`](../configs/sft-baseline/v1.json), `P0 + greedy + thinking=false`)은 그대로 유지하되, 팀 합의로 채택한 **2-Stage Post-Think (`v14_a1_postthink_dual`)** 스펙과 추론 유틸리티를 공용 계층([`configs/sft-postthink/v14.json`](../configs/sft-postthink/v14.json), [`src/postthink.py`](../src/postthink.py))에 승격했다.
+
+- **`b512g` (기본 Post-Think 모드)**: Stage-1에서는 `model.disable_adapter()`로 LoRA 어댑터를 끄고 Base 모델로 `<think>` 사고(`think_budget=512`, `greedy`)를 추출한 뒤, 학습 시 `-100` 마스킹 경계와 동일한 `<think>\n...\n</think>\n\n`을 주입해 Stage-2에서 LoRA 어댑터로 최종 답변(`max_answer_tokens=768`, `greedy`)을 생성한다 (`sft-test-200`: **`118/200 (59.0%)`**, `Clean-196: 60.20%`, `Pass70 95.7%`).
+- **`p0lock` (Strict `P0` Lock 호환 모드)**: 동일 어댑터로 `thinking=false`, `max_new_tokens=1024`, `greedy` 단일 직답을 생성한다 (`sft-test-200`: **`105/200 (52.5%)`**, `Clean-196: 53.57%`, 평균 `3.25초`).
+- **비공개 Hugging Face Hub 어댑터**: [`aicampusLLM/team03`](https://huggingface.co/aicampusLLM/team03) (`main`, 40자리 커밋 SHA [`622d4cd86939d3f242722c28030d84564f2be809`](https://huggingface.co/aicampusLLM/team03/commit/622d4cd86939d3f242722c28030d84564f2be809), `r=16, lora_alpha=32`, `adapter_model.safetensors` SHA-256 `387b5d31ae0b4609ad0b0213eebdbb347bee812488353b811a98464b62d1b246`).
+- 상세 호출 인터페이스: [`src/postthink.py`](../src/postthink.py) (`load_postthink_config`, `generate_postthink_answer`, `build_postthink_run_manifest`).
+
+---
+
+## 5. L4 스모크 실측 결과 (`8,192` 무잘림 학습 확인)
 
 `qa_train_dev_candidates.jsonl`(`12,016`)에서 보정·기존 개발 지문 `186`개를 제외한 **가용 풀 `8,433`문항** 전수 측정(`>8,192` **`0`건**) 및 `NVIDIA L4` (`batch=1`, 로드 `10.61 GiB`) 5스텝 실측 결과 **OOM `0`건**을 확인했다.
 
@@ -69,7 +80,7 @@ python3 scripts/evaluate.py select-key --split test \
 
 ---
 
-## 5. 일정 및 발제 필수 체크리스트
+## 6. 일정 및 발제 필수 체크리스트
 
 ```text
 12/03(목) SFT 기준선(PR #14)·방향 확정 · L4 스모크 실측 완료

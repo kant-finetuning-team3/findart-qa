@@ -3,6 +3,7 @@
 팀 합의에 따라 **`unsloth/Qwen3-14B-unsloth-bnb-4bit` (`46105e24`) + `P0` 프롬프트 + `greedy` (`do_sample=False`)** 조합을 SFT 공식 기준선으로 고정한다. 기존 무작위 Test 200문항 Oracle 기준 자체 1차 채점 완전 충족률은 **69.5% (`139/200`)**다.
 
 - 기준 설정 JSON(단일 진실 공급원): [`configs/sft-baseline/v1.json`](../configs/sft-baseline/v1.json)
+- 팀 합의 Post-Think 추론 설정 & 공용 모듈: [`configs/sft-postthink/v14.json`](../configs/sft-postthink/v14.json) · [`src/postthink.py`](../src/postthink.py)
 - 팀 확정 기준 및 실험 가이드: [`docs/sft-experiment-guide.md`](sft-experiment-guide.md)
 - Test 200 실행 메타 및 상세 분석: [`experimentals/kokoball-eval/test200-oracle-baseline/`](../experimentals/kokoball-eval/test200-oracle-baseline/report.md)
 

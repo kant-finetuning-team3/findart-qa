@@ -14,7 +14,7 @@ python3 scripts/evaluate.py check-key
 | 위치 | 역할 |
 | --- | --- |
 | [`configs/evaluation/v1/answer-key.json`](../configs/evaluation/v1/answer-key.json) | `question_id`별 지정 지문, 필수 사실, 근거 행, 수치·단위 예외 |
-| [`sets/train-dev.json`](../configs/evaluation/v1/sets/train-dev.json) · [`test.json`](../configs/evaluation/v1/sets/test.json) · [`calibration.json`](../configs/evaluation/v1/sets/calibration.json) · [`rag-dev-120.json`](../configs/evaluation/v1/sets/rag-dev-120.json) | 각각 `12,016`개, `1,299`개, `57`개, `120`개 ID 배열 (`calibration`·`rag-dev-120`은 Train/Dev 내 포함, `rag-dev-120`은 Test·Calibration 및 저장소 추적 SFT/Dev 매니페스트 공시 전이 그룹 완전 격리) |
+| [`sets/train-dev.json`](../configs/evaluation/v1/sets/train-dev.json) · [`test.json`](../configs/evaluation/v1/sets/test.json) · [`calibration.json`](../configs/evaluation/v1/sets/calibration.json) | 각각 `12,016`개, `1,299`개, `57`개 ID 배열 (`calibration`은 Train/Dev 내 포함. 공식 고정 세트는 Test·Calibration만 유지하며, 개인 Dev는 `train-dev.json` 안에서 자유 분할) |
 | `data/prepared/rag_documents.jsonl` | 지정 문서와 1부터 시작하는 근거 행 번호로 공시 원문 복원 |
 | [`judge.md`](../configs/evaluation/v1/judge.md) · [`pure_judge.md`](../configs/evaluation/v1/pure_judge.md) · [`policy.json`](../configs/evaluation/v1/policy.json) | `hybrid` / `pure_llm` Judge 프롬프트와 공식 등급·오류 태그 정책 |
 | [`calibration-anchors.json`](../configs/evaluation/v1/calibration-anchors.json) · [`calibration-policy.json`](../configs/evaluation/v1/calibration-policy.json) | `pure_llm` 기본 6-앵커 예시와 Calibration 게이트 임계치 |
@@ -42,24 +42,21 @@ python3 scripts/evaluate.py check-key --key "$KEY"
 - ID 중복, 빈 목록, 다른 분할 ID 혼합은 오류로 중단된다. 키 해시는 정렬된 문항 기준이므로 ID 순서는 무관하다.
 - 새 문항의 키 초안을 만들 때는 `make-key --split test --ids … --version … --out …`를 쓰며, `--endpoint`/`--model`/`--revision`을 주면 초안을 자동 작성한다. 서명 감사는 `check-key --key … --require-reviewed`를 사용한다.
 - 다른 위치의 준비 데이터를 쓰면 `select-key`, `make-key`, `check-key`, `prepare`에 `--prepared`를 전달한다.
-- **고정 RAG 평가 입력 생성 (`scripts/prepare_rag_eval.py`)**: 공용 `src/rag.py`의 `top1_p0`(단일문서 P0 호환, 5,200자) 및 `top3_multidoc`(상위 3후보, 10,800자) 프리셋으로 모델 입력과 헤더 포함 `contexts`를 고정 JSONL로 생성한다(기본 출력 `data/evaluation/rag_eval_sets/`).
+- **고정 RAG 평가 입력 생성 (`scripts/prepare_rag_eval.py`)**: 공용 `src/rag.py`의 `top1_p0`(단일문서 P0 호환, 5,200자) 및 `top3_multidoc`(상위 3후보, 10,800자) 프리셋으로 모델 입력과 헤더 포함 `contexts`를 고정 JSONL로 생성한다(기본 출력 `data/evaluation/rag_eval_sets/`). `build-inputs`에서 `--split dev`는 개인 Dev ID 파일(`--ids`) 지정이 필수이며, `--ids` 생략 시 `--split test`는 `test-200.json`, `--split calibration`은 `calibration.json`을 기본 사용한다.
 
 ```bash
-# 공용 무누수 RAG Dev 120문항 세트 재현 추출(저장소 추적 SFT/Dev 제외 목록 전체 적용)
+# 개인 무누수 RAG Dev 세트 추출(Test·Calibration 및 본인 SFT 학습·Dev 매니페스트 공시 그룹 자동 격리)
 python3 scripts/prepare_rag_eval.py select-dev-ids \
-  --exclude-ids \
-    experimentals/chanyeongg3-design/sft/artifacts/run_manifest.json \
-    experimentals/kokoball-eval/sft-data-prep/p0_mining_manifest.json \
-    experimentals/kokoball-eval/sft-data-prep/sft_dev_100_ids.json \
-    experimentals/u_10o0o/sft/pipeline/configs/dev_ids.json \
-    experimentals/u_10o0o/sft/pipeline/configs/dev2_holdout60_ids.json \
-    experimentals/u_10o0o/rag/company_resolution/fixtures/rag-dev-ids.json \
+  --exclude-ids <본인_학습_train.jsonl_또는_매니페스트.json> \
   --count 120 --seed 20261208 --max-per-group 5 \
-  --out data/evaluation/custom-rag-dev-120.json
+  --out data/experiments/<github-id>/my-rag-dev-120.json
 
 # 고정 RAG 평가 입력(top1_p0 + top3_multidoc) 생성
 python3 scripts/prepare_rag_eval.py build-inputs \
-  --split dev --ids configs/evaluation/v1/sets/rag-dev-120.json --preset both
+  --split dev --ids data/experiments/<github-id>/my-rag-dev-120.json --preset both
+
+# 최종 RAG Test 200 입력 생성(--ids 생략 시 configs/evaluation/v1/sets/test-200.json 자동 사용)
+python3 scripts/prepare_rag_eval.py build-inputs --split test --preset both
 ```
 
 ## 3. 모델 답변 저장

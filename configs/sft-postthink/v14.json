@@ -1,0 +1,123 @@
+{
+  "version": "sft_postthink_v14",
+  "selected_at": "2026-12-08",
+  "run_id": "v14_a1_postthink_dual",
+  "base_config": "configs/sft-baseline/v1.json",
+  "model": "unsloth/Qwen3-14B-unsloth-bnb-4bit",
+  "revision": "46105e245750aad3be7fd1d81c21cb03a0e438ed",
+  "quantization": {
+    "weight_bits": 4,
+    "quant_type": "nf4",
+    "compute_dtype": "bfloat16"
+  },
+  "adapter": {
+    "hf_repo_id": "aicampusLLM/team03",
+    "hf_branch": "main",
+    "hf_revision": "622d4cd86939d3f242722c28030d84564f2be809",
+    "adapter_sha256": "387b5d31ae0b4609ad0b0213eebdbb347bee812488353b811a98464b62d1b246",
+    "local_path": "data/experiments/u_10o0o/u_10o0o_sft_v14_rag_postthink/live_sync/arms/v14_a1_postthink_dual/adapter",
+    "r": 16,
+    "lora_alpha": 32,
+    "lora_dropout": 0.0,
+    "target_modules": [
+      "q_proj",
+      "k_proj",
+      "v_proj",
+      "o_proj",
+      "gate_proj",
+      "up_proj",
+      "down_proj"
+    ]
+  },
+  "training": {
+    "method": "post_think_qlora",
+    "think_mask_label": -100,
+    "per_device_train_batch_size": 1,
+    "gradient_accumulation_steps": 8,
+    "learning_rate": 7e-05,
+    "epochs": 1.4,
+    "completed_steps": 134,
+    "loss_mode": "sample_mean",
+    "max_seq_length": 9216,
+    "seed": 42,
+    "dataset": {
+      "total_examples": 529,
+      "oracle_clean_uncompressed": 419,
+      "rag_multidoc_disambiguation": 110,
+      "leakage_checked": true,
+      "strictly_excluded": [
+        "data/prepared/qa_test_candidates.jsonl",
+        "configs/evaluation/v1/sets/test.json",
+        "configs/evaluation/v1/sets/test-200.json",
+        "configs/evaluation/v1/sets/sft-test-200.json",
+        "configs/evaluation/v1/sets/calibration.json"
+      ]
+    }
+  },
+  "inference": {
+    "default_mode": "b512g",
+    "prompt_id": "P0",
+    "modes": {
+      "b512g": {
+        "description": "2-Stage Post-Think: Base Stage-1 <think>(512 tok, greedy) + </think>\\n\\n 경계 정합 + v14 LoRA Stage-2 답변(768 tok, greedy)",
+        "thinking": true,
+        "stage1_disable_adapter": true,
+        "think_budget": 512,
+        "max_answer_tokens": 768,
+        "do_sample": false,
+        "temperature": 0,
+        "repetition_penalty": 1.0,
+        "seed_base": 42,
+        "think_open_tag": "<think>\n",
+        "think_close_tag": "\n</think>\n\n"
+      },
+      "p0lock": {
+        "description": "Strict P0 팀 Lock 호환 직답 모드(thinking=false, max_new_tokens=1024, greedy)",
+        "thinking": false,
+        "stage1_disable_adapter": false,
+        "max_new_tokens": 1024,
+        "do_sample": false,
+        "temperature": 0,
+        "repetition_penalty": 1.0,
+        "seed_base": 42
+      }
+    }
+  },
+  "benchmarks": {
+    "sft_test_200": {
+      "set": "configs/evaluation/v1/sets/sft-test-200.json",
+      "mode": "oracle",
+      "judge": "pure_llm (6-anchor isolated 4-shard blind)",
+      "b512g": {
+        "total": 200,
+        "fully_met": 118,
+        "partly_met": 42,
+        "insufficient": 40,
+        "pending": 0,
+        "full_rate": 0.59,
+        "clean_196_fully_met": 118,
+        "clean_196_rate": 0.602,
+        "err130_fully_met": 51,
+        "pass70_fully_met": 67,
+        "vs_p0_delta": 45,
+        "mean_generated_tokens": 563.0,
+        "stage2_mean_elapsed_sec": 3.375
+      },
+      "p0lock": {
+        "total": 200,
+        "fully_met": 105,
+        "partly_met": 37,
+        "insufficient": 58,
+        "pending": 0,
+        "full_rate": 0.525,
+        "clean_196_fully_met": 105,
+        "clean_196_rate": 0.5357,
+        "err130_fully_met": 43,
+        "pass70_fully_met": 62,
+        "vs_p0_delta": 32,
+        "mean_generated_tokens": 174.7,
+        "mean_elapsed_sec": 3.25
+      }
+    }
+  }
+}

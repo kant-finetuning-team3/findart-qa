@@ -16,7 +16,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.corpus import load_train_dev_corpus  # noqa: E402
-from src.evaluation.catalog import checked_ids, corpus, default_ids  # noqa: E402
+from src.evaluation.catalog import checked_ids, corpus  # noqa: E402
+from src.evaluation.constants import get_config_dir  # noqa: E402
 from src.evaluation.io import digest, load, require, rows, text_hash  # noqa: E402
 from src.evaluation.reporting import is_stripped_header_artifact  # noqa: E402
 from src.rag import (  # noqa: E402
@@ -222,6 +223,31 @@ def select_dev_ids(
     return selected_sorted, summary
 
 
+_DEFAULT_BUILD_SET_FILES: dict[str, str] = {
+    "test": "test-200.json",
+    "calibration": "calibration.json",
+}
+
+
+def resolve_build_ids(
+    split: str,
+    ids_path: str | Path | None = None,
+) -> tuple[list[int], str, Path]:
+    """분할과 --ids 인자에 따라 RAG 입력 생성 대상 문항 ID, 파일 접두사, 경로를 해석한다."""
+    if ids_path is not None:
+        resolved = Path(ids_path)
+        return checked_ids(load(resolved)), resolved.stem, resolved
+    if split == "dev":
+        raise ValueError(
+            "--split dev에서는 --ids 경로를 반드시 지정해야 합니다 "
+            "(개인 Dev ID 파일은 select-dev-ids 명령으로 생성할 수 있습니다)."
+        )
+    default_filename = _DEFAULT_BUILD_SET_FILES.get(split)
+    require(default_filename is not None, f"지원하지 않는 분할입니다: {split}")
+    resolved = get_config_dir() / "sets" / default_filename
+    return checked_ids(load(resolved)), resolved.stem, resolved
+
+
 def build_rag_inputs(
     *,
     split: str,
@@ -239,15 +265,8 @@ def build_rag_inputs(
         preset in {PRESET_TOP1_P0, PRESET_TOP3_MULTIDOC, "both"},
         f"지원하지 않는 --preset 값입니다: {preset}",
     )
+    qids, stem, resolved_ids_path = resolve_build_ids(split, ids_path)
     qa, docs = corpus(prepared, split)
-    if ids_path is not None:
-        resolved_ids_path = Path(ids_path)
-        qids = checked_ids(load(resolved_ids_path))
-        stem = resolved_ids_path.stem
-    else:
-        resolved_ids_path = None
-        qids = default_ids(split)
-        stem = split
 
     missing = [qid for qid in qids if qid not in qa]
     require(
@@ -416,7 +435,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--ids",
         type=Path,
         default=None,
-        help="문항 ID 배열 JSON 경로(생략 시 분할 기본 세트 사용)",
+        help="문항 ID 배열 JSON 경로(dev는 필수, 생략 시 test는 test-200.json, calibration은 calibration.json 사용)",
     )
     p_build.add_argument(
         "--preset",

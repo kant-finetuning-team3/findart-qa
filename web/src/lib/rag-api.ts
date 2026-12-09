@@ -691,6 +691,31 @@ export async function fetchThread(
   return ThreadResponseSchema.parse(data);
 }
 
+/** 만료된 스트림 복구 시 SQLite 스레드 턴에서 traceId 또는 동일 질문의 최신 완료 턴을 매칭한다. */
+export function findRecoveredThreadTurn(
+  thread: ThreadResponse | null,
+  target: { question: string; traceId?: string | null },
+): ThreadTurnRecord | null {
+  if (!thread || thread.turns.length === 0) return null;
+
+  const trimmedTrace = target.traceId?.trim();
+  if (trimmedTrace) {
+    const byTrace = thread.turns.find((rec) => rec.trace_id === trimmedTrace);
+    if (byTrace) return byTrace;
+  }
+
+  const normalizedQuestion = target.question.trim();
+  if (!normalizedQuestion) return null;
+
+  for (let i = thread.turns.length - 1; i >= 0; i -= 1) {
+    const rec = thread.turns[i];
+    if (rec && rec.question.trim() === normalizedQuestion) {
+      return rec;
+    }
+  }
+  return null;
+}
+
 /** GET /api/v1/docs/{document_id} 온디맨드 공시 원문을 조회한다. */
 export async function fetchDocument(
   documentId: string,

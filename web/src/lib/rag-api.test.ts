@@ -17,6 +17,7 @@ import {
   createInitialStreamState,
   decodeSseEvent,
   fetchThread,
+  findRecoveredThreadTurn,
   isLineRangeOverlapping,
   mapSourcesToCitations,
   normalizeLineSpan,
@@ -663,4 +664,56 @@ test("fetchThread returns ThreadResponse on 200 and null on 404", async () => {
     fetchImpl: async () => new Response(JSON.stringify({ detail: "not found" }), { status: 404 }),
   });
   assert.equal(missingThread, null);
+});
+
+test("findRecoveredThreadTurn matches traceId first, then latest matching question, or returns null", () => {
+  const thread = ThreadResponseSchema.parse({
+    thread_id: "thread_rec_1",
+    turns: [
+      {
+        turn_index: 1,
+        question: "HMM 매출액은?",
+        answer: "1차 답변",
+        status: "sufficient",
+        trace_id: "tr_1",
+        profile: "adaptive_crag",
+        sources: [],
+        created_at: "2026-12-09T06:00:00Z",
+      },
+      {
+        turn_index: 2,
+        question: "HMM 매출액은?",
+        answer: "최신 완료 답변",
+        status: "sufficient",
+        trace_id: "tr_2",
+        profile: "adaptive_crag",
+        sources: [],
+        created_at: "2026-12-09T06:01:00Z",
+      },
+    ],
+    created_at: "2026-12-09T06:00:00Z",
+    updated_at: "2026-12-09T06:01:00Z",
+    expires_at: "2026-12-10T06:00:00Z",
+  });
+
+  // 1. Exact traceId match wins over latest question
+  const byTrace = findRecoveredThreadTurn(thread, {
+    question: "HMM 매출액은?",
+    traceId: "tr_1",
+  });
+  assert.equal(byTrace?.answer, "1차 답변");
+
+  // 2. Without traceId (or unmatched traceId), latest matching question wins
+  const byQuestion = findRecoveredThreadTurn(thread, {
+    question: "  HMM 매출액은?  ",
+  });
+  assert.equal(byQuestion?.answer, "최신 완료 답변");
+  assert.equal(byQuestion?.trace_id, "tr_2");
+
+  // 3. Unmatched question or null thread returns null
+  assert.equal(
+    findRecoveredThreadTurn(thread, { question: "존재하지 않는 질문" }),
+    null,
+  );
+  assert.equal(findRecoveredThreadTurn(null, { question: "HMM 매출액은?" }), null);
 });

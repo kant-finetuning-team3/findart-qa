@@ -71,8 +71,8 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 │   ├── test_rag_eval_cli.py
 │   ├── test_repo_conventions.py
 │   └── test_shared_utils.py
-├── tests_service/               # 서비스·Adaptive-CRAG 승격·SSE·FastAPI·E2E 스모크 테스트
-└── web/                         # Vite + React 19 + TypeScript + Tailwind v4 공시 챗봇 SPA (근거 원문 트리·즉시 원문 하이라이트 스크롤)
+├── tests_service/               # 서비스·Adaptive-CRAG 승격·SSE·재개 가능 Runs API·FastAPI·E2E 스모크 테스트
+└── web/                         # Vite + React 19 + TypeScript + Tailwind v4 공시 챗봇 SPA (재개 가능 스트리밍·근거 원문 트리·즉시 원문 하이라이트 스크롤)
 ```
 
 공통 모듈(`src.*`)은 루트에서 `pip install -e .`로 편집 가능 설치를 하면 경로 조작(`sys.path`) 없이 어디서든 import할 수 있습니다. 데이터 준비 과정에서 각자 환경에 `data/`가 생성됩니다.
@@ -139,4 +139,6 @@ make verify-hf
 
 기본 실연동 모드는 [`configs/service/base.yaml`](configs/service/base.yaml)에 정의된 팀 합의 2-Stage Post-Think(`adaptive_postthink`, 명시 모델 `v14_a1_postthink_dual`, 베이스 `qwen3-14b-base`; `qwen3-14b-base` 미존재 시 단일 모델 `b512g_fallback` 자동 폴백)이며 vLLM `8192` 컨텍스트 가드·HTTP 400 자동 클램핑과 Cold-Start 재시도를 내장합니다. 프로덕션 단일 컨테이너 빌드(`web/dist` 통합 서빙) 및 `my-cloud` ARM64 원격 배포([`deployment/deploy_my_cloud.sh`](deployment/deploy_my_cloud.sh)) 절차는 [프로덕션 배포 가이드](deployment/README.md)를 참고합니다.
 
-답변 근거 UX는 백엔드(`src/service/orchestrator.py`)가 단일 공시 내 5행 초과로 떨어진 비연속 발췌 구간을 `excerpt_index`·`excerpt_label` 포함 개별 `SourceCitation`으로 분리하고, 프론트엔드(`web/`)가 동일 공시 발췌를 접이식 번호 트리(`1-1`, `1-2`)로 묶어 표시합니다. 발췌를 클릭하면 `FindartSourcePanel`이 기본 `공시 원문` 탭으로 열리며 활성 근거 위치로 즉시 스크롤되고, 같은 공시의 다른 발췌는 보조 하이라이트 및 상단 점프 칩으로 바로 이동할 수 있습니다. 상세 규약은 [레포 구조와 설계 원칙](docs/architecture.md#4-모델-제출--복원--서비스-응답-최소-규약)을 참고합니다.
+답변 근거 UX는 백엔드(`src/service/orchestrator.py`)가 단일 공시 내 5행 초과로 떨어진 비연속 발췌 구간을 `excerpt_index`·`excerpt_label` 포함 개별 `SourceCitation`으로 분리하고, 프론트엔드(`web/`)가 동일 공시 발췌를 접이식 번호 트리(`1-1`, `1-2`)로 묶어 표시합니다. 발췌를 클릭하면 `FindartSourcePanel`이 기본 `공시 원문` 탭으로 열리며 활성 근거 위치로 즉시 스크롤되고, 같은 공시의 다른 발췌는 보조 하이라이트 및 상단 점프 칩으로 바로 이동할 수 있습니다.
+
+스트리밍 실행은 2단계 재개 가능 프로토콜(`POST /api/v1/chat/runs` → `GET /api/v1/chat/runs/{run_id}/stream`, `POST /api/v1/chat/runs/{run_id}/cancel`)과 `X-Run-Token`·`Last-Event-ID`/`after` 시퀀스 재생을 사용해 브라우저 새로고침이나 스레드 전환 중에도 백그라운드 14B 생성과 SQLite 저장을 유지하며, 버퍼 만료 시 `GET /api/v1/threads/{thread_id}` SQLite 폴백으로 완료 답변을 자동 복구합니다(`configs/service/base.yaml`의 `service.run_ttl_sec`, `max_buffered_runs`, `stream_heartbeat_sec`). 상세 규약은 [레포 구조와 설계 원칙](docs/architecture.md#4-모델-제출--복원--서비스-응답-최소-규약)을 참고합니다.

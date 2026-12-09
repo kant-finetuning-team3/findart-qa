@@ -6,7 +6,7 @@
 
 - **단일 컨테이너**: `deployment/Dockerfile.api`가 Stage 1(`node:22-alpine`)에서 `web/dist`를 빌드한 뒤 Stage 2(`python:3.12-slim`)에서 `configs/service` YAML 프로파일과 FastAPI + 정적 SPA를 함께 패키징·서빙한다.
 - **설정(YAML) · 비밀(`.env`) 완전 분리 및 기동 시 Fail-Fast**:
-  - 모든 비민감 설정(엔드포인트 URL, 명시 모델 ID `v14_a1_postthink_dual`, 베이스 모델 `qwen3-14b-base`, 8192 예산, `/opt/findart-qa` 경로, `docs_enabled=false`, `langfuse_enabled=true`, `require_debug_pin=true`)은 2계층 YAML([`configs/service/base.yaml`](../configs/service/base.yaml) + [`configs/service/production.yaml`](../configs/service/production.yaml))로 이미지에 포함된다.
+  - 모든 비민감 설정(엔드포인트 URL, 명시 모델 ID `v14_a1_postthink_dual`, 베이스 모델 `qwen3-14b-base`, 8192 예산, `/opt/findart-qa` 경로, `docs_enabled=false`, `langfuse_enabled=true`, `require_debug_pin=true`, 재개 가능 Run 버퍼 `run_ttl_sec=600`·`max_buffered_runs=200`·`stream_heartbeat_sec=15.0`)은 2계층 YAML([`configs/service/base.yaml`](../configs/service/base.yaml) + [`configs/service/production.yaml`](../configs/service/production.yaml))로 이미지에 포함된다.
   - `deployment/.env`([`deployment/.env.example`](.env.example))는 `FINDART_ENV=production`과 5종 표준 비밀(`HF_CALL_TOKEN`, `OPENAI_API_KEY`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `DEBUG_PIN`) 총 6키만 관리한다.
   - `compose.production.yaml`은 `FINDART_ENV: production`, `HF_HOME: /opt/findart-qa/runtime/hf-cache`, `env_file: [.env]`만 주입하며, 5종 비밀 중 어느 하나라도 누락되거나 YAML 오타가 있으면 기동 시 `ConfigValidationError`로 즉시 중단(Fail-Fast)된다.
 - **비공개 네트워크**: 호스트 포트를 열지 않고 기존 외부 네트워크 `my-cloud_default`에만 연결하며, `oraeweb-caddy`가 `deployment/Caddyfile.findart.snippet`으로 TLS 종료 및 SSE 무버퍼링(`flush_interval -1`) 역방향 프록시를 담당한다.
@@ -126,11 +126,18 @@ curl -s -o /dev/null -w "wrong_pin=%{http_code}\n" -X POST "$BASE_URL/api/v1/deb
 curl -sf -X POST "$BASE_URL/api/v1/debug/verify" \
   -H "Content-Type: application/json" -d "{\"pin\":\"$DEBUG_PIN\"}" | python3 -m json.tool
 
-# 4) 실시간 SSE 스트리밍 확인 (status -> sources -> delta -> diagnostics -> done 순서)
-curl -N -s -X POST "$BASE_URL/api/v1/chat/stream" \
+# 4) 재개 가능 백그라운드 Run 시작(202) 및 X-Run-Token + after 기반 SSE 스트리밍 확인
+RUN_JSON=$(curl -sf -X POST "$BASE_URL/api/v1/chat/runs" \
   -H "Content-Type: application/json" \
   -H "X-Debug-Pin: $DEBUG_PIN" \
-  -d '{"question":"HMM의 당기 컨테이너 부문 매출액은 얼마인가요?","thread_id":"smoke-check-1","include_diagnostics":true}'
+  -d '{"question":"HMM의 당기 컨테이너 부문 매출액은 얼마인가요?","thread_id":"smoke-check-1","include_diagnostics":true}')
+RUN_ID=$(echo "$RUN_JSON" | python3 -c "import sys, json; print(json.load(sys.stdin)['run_id'])")
+RUN_TOKEN=$(echo "$RUN_JSON" | python3 -c "import sys, json; print(json.load(sys.stdin)['run_token'])")
+curl -N -s "$BASE_URL/api/v1/chat/runs/$RUN_ID/stream?after=0" \
+  -H "X-Run-Token: $RUN_TOKEN"
+
+# (선택) 실행 중 명시적 취소 검증: POST /api/v1/chat/runs/$RUN_ID/cancel (-H "X-Run-Token: $RUN_TOKEN")
+# (하위 호환) 단일 스트림 엔드포인트 POST /api/v1/chat/stream 도 동일하게 유지된다.
 
 # 5) 온디맨드 공시 원문 조회 (위 sources[0].document_id 입력)
 DOC_ID="<sources[0].document_id>"

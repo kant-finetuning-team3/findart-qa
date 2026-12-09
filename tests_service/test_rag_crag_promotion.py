@@ -1,0 +1,349 @@
+"""승격된 공용 src/rag_crag 패키지 및 교체형 DenseEncoder 단위 회귀 테스트."""
+
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import MagicMock, patch
+
+import numpy as np
+
+from src.rag_crag import (
+    AdaptiveCRAGWorkflow,
+    DenseEncoder,
+    FilingStructure,
+    HybridContextualRetriever,
+    KureEncoder,
+    OpenAIDenseEncoder,
+    StructureCatalog,
+    assemble_small_to_big_excerpt,
+    build_dense_encoder,
+    route_query,
+)
+
+
+def _sample_docs() -> list[dict]:
+    """구조 파싱·하이브리드 검색·멀티턴 라우팅 검증용 합성 공시 문서 목록을 반환한다."""
+    hmm_text = "\n".join(
+        [
+            "## 1. 영업실적 요약",
+            "(단위 : 백만원, %)",
+            "| 사업부문 | 구분 | 당기 매출액 | 전기 매출액 | 비고 |",
+            "| --- | --- | ---: | ---: | --- |",
+            "| 컨테이너<br>운송 | 연결 | 10,147,727 | 8,200,000 | 주력(*1) |",
+            "| | 기타 | 215,063 | 193,300 | (*2) |",
+            "| 합계 | | 11,700,224 | 8,400,969 | |",
+            "(*1) 정기선 운송 포함",
+            "(*2) 터미널운영 및 임대사업 포함",
+        ]
+    )
+    sec_text = "\n".join(
+        [
+            "## 1. 반도체 부문",
+            "(단위 : 억원)",
+            "| 구분 | 2024년 | 2023년 |",
+            "| --- | ---: | ---: |",
+            "| DS | 111,100 | 66,590 |",
+            "| 합계 | 300,870 | 258,935 |",
+            "## 2. 연구개발",
+            "삼성전자 당기 연구개발비는 34조원이며 321단 낸드 양산을 추진 중이다.",
+        ]
+    )
+    kia_text = "\n".join(
+        [
+            "## 1. 생산실적",
+            "기아의 2024년 글로벌 총 생산실적은 2,792,385대이다.",
+        ]
+    )
+    return [
+        {
+            "document_id": "doc_hmm_1",
+            "text": hmm_text,
+            "source_references": [
+                {"source_doc_id": 2001, "company": "HMM", "doc_type": "사업보고서"}
+            ],
+        },
+        {
+            "document_id": "doc_sec_2",
+            "text": sec_text,
+            "source_references": [
+                {"source_doc_id": 5001, "company": "삼성전자", "doc_type": "사업보고서"}
+            ],
+        },
+        {
+            "document_id": "doc_kia_3",
+            "text": kia_text,
+            "source_references": [
+                {"source_doc_id": 184001, "company": "기아", "doc_type": "사업보고서"}
+            ],
+        },
+    ]
+
+
+class _MockDenseEncoder:
+    """외부 네트워크나 GPU 없이 DenseEncoder 프로토콜을 만족하는 결정론적 모의 인코더."""
+
+    model_name = "mock-dense"
+    dimensions = 8
+    dtype = "float32"
+
+    def _embed(self, text: str) -> np.ndarray:
+        vec = np.zeros(self.dimensions, dtype=np.float32)
+        if "컨테이너" in text or "기타" in text or "HMM" in text:
+            vec[0] = 1.0
+        if "낸드" in text or "반도체" in text or "삼성전자" in text:
+            vec[1] = 1.0
+        if "기아" in text or "생산실적" in text:
+            vec[2] = 1.0
+        if float(np.linalg.norm(vec)) == 0.0:
+            vec[7] = 1.0
+        return vec / np.linalg.norm(vec)
+
+    def encode_passages(self, texts: list[str]) -> np.ndarray:
+        """지문 목록을 정규화된 2차원 float32 임베딩 행렬로 변환한다."""
+        return np.vstack([self._embed(t) for t in texts]).astype(np.float32, copy=False)
+
+    def encode_query(self, query: str) -> np.ndarray:
+        """단일 질의를 정규화된 1차원 float32 임베딩 벡터로 변환한다."""
+        return self._embed(query)
+
+
+class RagCragPromotionTest(unittest.TestCase):
+    """src/rag_crag 승격 핵심 모듈 및 교체형 DenseEncoder 동작을 검증한다."""
+
+    def _make_cfg(self, *, backend: str = "kure") -> dict:
+        return {
+            "dense": {
+                "backend": backend,
+                "model": "mock-dense",
+                "revision": "rev-test",
+                "dimensions": 8,
+                "max_tokens": 512,
+                "batch_size": 4,
+            },
+            "chunking": {"section_max_chars": 800, "table_max_chars": 1500},
+            "retrieval": {
+                "bm25_k1": 1.2,
+                "bm25_b": 0.9,
+                "branch_depth": 10,
+                "rrf_constant": 60,
+                "bm25_weight": 0.5,
+                "dense_weight": 0.5,
+                "top_k": 3,
+                "use_company_filter": True,
+            },
+            "assembly": {
+                "top1_max_chars": 5200,
+                "top3_max_chars": 10800,
+                "top3_shares": [0.48, 0.30, 0.22],
+                "max_doc_chars": 5200,
+                "preview_chars": 1200,
+                "context_documents": 3,
+            },
+            "resolution": {
+                "min_similarity": 0.65,
+                "min_margin": 0.15,
+                "adjacent_key_cost": 0.45,
+            },
+            "luna": {
+                "model": "gpt-6-luna",
+                "default_effort": "low",
+                "max_output_tokens": 800,
+                "adaptive_skip_margin": 0.18,
+            },
+            "crag": {"max_hops": 1, "default_mode": "service"},
+        }
+
+    def test_src_rag_crag_has_zero_experimentals_imports(self):
+        """src/rag_crag 하위 모든 파이썬 모듈은 experimentals를 import하지 않아야 한다."""
+        pkg_dir = Path(__file__).resolve().parents[1] / "src" / "rag_crag"
+        py_files = sorted(pkg_dir.glob("*.py"))
+        self.assertGreaterEqual(len(py_files), 9)
+        for py_file in py_files:
+            tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        self.assertFalse(
+                            alias.name.startswith("experimentals"),
+                            f"{py_file.name}에서 experimentals import 발견: {alias.name}",
+                        )
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    self.assertFalse(
+                        node.module.startswith("experimentals"),
+                        f"{py_file.name}에서 experimentals import 발견: {node.module}",
+                    )
+
+    def test_structure_parsing_and_table_preserving_excerpt(self):
+        """공시 표 단위·합계행·각주 구조 파싱과 좁은 예산 내 표 보존 발췌를 검증한다."""
+        docs = _sample_docs()
+        filing = FilingStructure(docs[0])
+        self.assertEqual(len(filing.tables), 1)
+        tbl = filing.tables[0]
+        self.assertEqual(tbl.unit_line, 1)
+        self.assertIn(6, tbl.total_rows)
+        self.assertIn(5, tbl.footnote_links)
+        self.assertEqual(tbl.footnote_links[5], (8,))
+
+        excerpt, line_nos = assemble_small_to_big_excerpt(
+            filing,
+            "HMM 기타 부문 매출액과 각주는?",
+            hit_chunks=[],
+            max_chars=420,
+        )
+        self.assertGreater(len(line_nos), 0)
+        self.assertIn("(단위 : 백만원, %)", excerpt)
+        self.assertIn("합계", excerpt)
+        self.assertIn("(*2)", excerpt)
+
+    def test_hybrid_rrf_retrieval_and_multiturn_routing_slots(self):
+        """하이브리드 RRF 검색과 멀티턴 슬롯 유지·후속 질의 확장 동작을 검증한다."""
+        docs = _sample_docs()
+        catalog = StructureCatalog(docs)
+        cfg = self._make_cfg()
+        encoder = _MockDenseEncoder()
+        self.assertIsInstance(encoder, DenseEncoder)
+
+        with TemporaryDirectory() as tmp:
+            retriever = HybridContextualRetriever(
+                catalog,
+                cfg,
+                chunk_strategy="atomic",
+                vector_cache_dir=Path(tmp),
+                use_dense=True,
+                dense_encoder=encoder,
+            )
+            res = retriever.search("삼성전자 321단 낸드 연구개발비는?", top_k=3)
+            self.assertEqual(res["retrieved_document_ids"][0], "doc_sec_2")
+            self.assertEqual(res["filter_company"], "삼성전자")
+
+            # 1턴 라우팅 후 2턴 생략 질의에서 직전 발행사 슬롯이 유지되는지 검증한다.
+            r1 = route_query(
+                "HMM 기타 부문 매출액은?",
+                {},
+                catalog,
+                cfg,
+                mode="service",
+            )
+            self.assertEqual(r1["action"], "search")
+            self.assertEqual(r1["company"], "HMM")
+
+            r2 = route_query(
+                "그럼 전기 매출액은?",
+                {"plan": r1},
+                catalog,
+                cfg,
+                mode="service",
+            )
+            self.assertEqual(r2["action"], "search")
+            self.assertEqual(r2["company"], "HMM")
+
+            # 서비스 모드 그래프가 멀티턴 스레드 슬롯을 유지하며 컨텍스트를 조립하는지 검증한다.
+            wf = AdaptiveCRAGWorkflow(catalog, retriever, cfg, luna=None)
+            out1 = wf.run_turn(
+                "기아 2024년 생산실적은?",
+                thread_id="t-promo-1",
+                mode="service",
+                run_options={"use_luna_a": False, "use_luna_b": False},
+            )
+            self.assertEqual(out1["status"], "ok")
+            self.assertIn("doc_kia_3", out1["search_result"]["retrieved_document_ids"])
+            self.assertTrue(
+                any("2,792,385대" in c["excerpt"] for c in out1["final_payload"]["contexts"])
+            )
+
+            out2 = wf.run_turn(
+                "그 회사 공시 다시 보여줘",
+                thread_id="t-promo-1",
+                mode="service",
+                run_options={"use_luna_a": False, "use_luna_b": False},
+            )
+            self.assertEqual(out2["routing_plan"]["company"], "기아")
+
+    def test_pluggable_dense_encoders_kure_and_openai_with_mocks(self):
+        """KureEncoder(v3/v2/v1), OpenAIDenseEncoder, build_dense_encoder 팩토리를 모의로 검증한다."""
+        # 1) OpenAIDenseEncoder: 모의 클라이언트로 배치 분할·L2 정규화·질의 캐시를 검증한다.
+        fake_client = MagicMock()
+
+        def _fake_create(*, model: str, input: list[str], **kwargs):
+            data = [
+                SimpleNamespace(index=i, embedding=[3.0, 4.0, 0.0, 0.0])
+                for i in range(len(input))
+            ]
+            return SimpleNamespace(data=data)
+
+        fake_client.embeddings.create.side_effect = _fake_create
+        openai_cfg = {
+            "backend": "openai",
+            "model": "text-embedding-3-small",
+            "dimensions": 4,
+            "batch_size": 2,
+        }
+        oa_enc = build_dense_encoder(openai_cfg, client=fake_client)
+        self.assertIsInstance(oa_enc, OpenAIDenseEncoder)
+        self.assertIsInstance(oa_enc, DenseEncoder)
+
+        vecs = oa_enc.encode_passages(["문장1", "문장2", "문장3"])
+        self.assertEqual(vecs.shape, (3, 4))
+        self.assertEqual(vecs.dtype, np.float32)
+        np.testing.assert_allclose(vecs[0], np.array([0.6, 0.8, 0.0, 0.0], dtype=np.float32))
+        self.assertEqual(fake_client.embeddings.create.call_count, 2)
+
+        q1 = oa_enc.encode_query("매출액")
+        q2 = oa_enc.encode_query("매출액")
+        np.testing.assert_allclose(q1, q2)
+        # 동일 질의는 lru_cache로 재호출되지 않아야 한다.
+        self.assertEqual(fake_client.embeddings.create.call_count, 3)
+
+        # 2) KureEncoder: KURE-v3/v2/v1 설정을 모의 SentenceTransformer로 검증한다.
+        fake_st_cls = MagicMock()
+        fake_model = MagicMock()
+        fake_model.get_embedding_dimension.return_value = 4
+        fake_model.encode.side_effect = lambda texts, **kwargs: np.tile(
+            np.array([[1.0, 0.0, 0.0, 0.0]], dtype=np.float32), (len(texts), 1)
+        )
+        fake_st_cls.return_value = fake_model
+
+        fake_torch = SimpleNamespace(
+            cuda=SimpleNamespace(is_available=lambda: False),
+            float32="torch.float32",
+            bfloat16="torch.bfloat16",
+        )
+        fake_st_mod = SimpleNamespace(SentenceTransformer=fake_st_cls)
+
+        with patch.dict(
+            sys.modules,
+            {"torch": fake_torch, "sentence_transformers": fake_st_mod},
+        ):
+            for model_id, rev in (
+                ("nlpai-lab/KURE-v3", "73d5e710bc0b1f324a60746922cbad6d38f480d4"),
+                ("nlpai-lab/KURE-v2", None),
+                ("nlpai-lab/KURE-v1", None),
+            ):
+                kure_cfg = {
+                    "backend": "kure",
+                    "model": model_id,
+                    "revision": rev,
+                    "dimensions": 4,
+                    "max_tokens": 512,
+                    "batch_size": 2,
+                }
+                k_enc = build_dense_encoder(kure_cfg, device="cpu")
+                self.assertIsInstance(k_enc, KureEncoder)
+                self.assertIsInstance(k_enc, DenseEncoder)
+                p_vecs = k_enc.encode_passages(["공시 지문"])
+                self.assertEqual(p_vecs.shape, (1, 4))
+                q_vec = k_enc.encode_query("공시 질의")
+                self.assertEqual(q_vec.shape, (4,))
+
+        # 3) 알 수 없는 백엔드는 ValueError를 발생시켜야 한다.
+        with self.assertRaises(ValueError):
+            build_dense_encoder({"backend": "unknown_backend", "model": "x", "dimensions": 4})
+
+
+if __name__ == "__main__":
+    unittest.main()

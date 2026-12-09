@@ -4,7 +4,13 @@ import {
   parseSseFrame as parseResumableSseFrame,
   subscribeRagRun,
 } from "@/components/rag/resumableStream";
+import {
+  isLineRangeOverlapping,
+  normalizeLineSpan,
+} from "@/components/rag/markdownParser";
 import type { RagCitation } from "@/components/rag/types";
+
+export { isLineRangeOverlapping, normalizeLineSpan };
 
 export { RagRunStreamError };
 
@@ -957,27 +963,6 @@ export function applyStreamEvent(
         status: event.data.status,
       };
   }
-}
-
-/** 1-based line_span 배열을 정렬된 [start, end] 튜플로 정규화한다. */
-export function normalizeLineSpan(span?: number[] | null): [number, number] | null {
-  if (!span || span.length === 0) return null;
-  const nums = span.filter((n) => Number.isFinite(n) && n >= 1);
-  if (nums.length === 0) return null;
-  if (nums.length === 1) return [nums[0], nums[0]];
-  return nums[0] <= nums[1] ? [nums[0], nums[1]] : [nums[1], nums[0]];
-}
-
-/** 1-based 블록 행 범위가 근거 line_span과 겹치는지 판별한다. */
-export function isLineRangeOverlapping(
-  blockStart: number,
-  blockEnd: number,
-  span?: number[] | null,
-): boolean {
-  const normalized = normalizeLineSpan(span);
-  if (!normalized) return false;
-  const [spanStart, spanEnd] = normalized;
-  return blockStart <= spanEnd && blockEnd >= spanStart;
 }
 
 /** 준비 완료 전 /api/health/ready 자동 재조회 간격(밀리초). */

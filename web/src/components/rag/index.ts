@@ -1,17 +1,39 @@
-export { RagChatWorkspace } from "./RagChatWorkspace";
-export type { RagChatWorkspaceProps } from "./RagChatWorkspace";
-export { RagCitationTree } from "./RagCitationTree";
-export type { RagCitationTreeProps } from "./RagCitationTree";
 export {
+  RagChatWorkspace,
+  type RagChatWorkspaceProps,
+  type RagSourcePanelRenderParams,
+} from "./RagChatWorkspace";
+export { RagCitationTree, type RagCitationTreeProps } from "./RagCitationTree";
+export { RagMarkdown, type RagMarkdownProps } from "./RagMarkdown";
+export { RagSourcePanel, type RagSourcePanelProps } from "./RagSourcePanel";
+export { RagUsageGuideDialog } from "./RagUsageGuideDialog";
+export {
+  buildSourceHighlightTargets,
   findSiblingCitations,
   groupCitations,
   resolveCitationGroupKey,
+  type GroupCitationsOptions,
 } from "./citationGrouping";
-export type { GroupCitationsOptions } from "./citationGrouping";
-export { RagMarkdown } from "./RagMarkdown";
-export { RagSourcePanel } from "./RagSourcePanel";
-export type { RagSourcePanelProps } from "./RagSourcePanel";
-export { RagUsageGuideDialog } from "./RagUsageGuideDialog";
+export {
+  DEFAULT_SOURCE_PANEL_WIDTH,
+  MAX_SOURCE_PANEL_WIDTH,
+  MIN_SOURCE_PANEL_WIDTH,
+  clampSourcePanelWidth,
+  formatSnippetPreview,
+  groupHighlightedBlocks,
+  isLineRangeOverlapping,
+  normalizeLineSpan,
+  parseInlineTokens,
+  parseMarkdownBlocks,
+  sanitizeInlineLabel,
+  unescapeMarkdownText,
+  type HighlightedBlockGroup,
+  type RagInlineToken,
+  type RagMarkdownBlock,
+  type RagMarkdownListItem,
+  type RagMarkdownTableRow,
+  type RagTableAlignment,
+} from "./markdownParser";
 export {
   RagRunStreamError,
   cancelRagRun,
@@ -21,7 +43,6 @@ export {
   type CancelRagRunOptions,
   type StartRagRunOptions,
   type SubscribeRagRunOptions,
-  type SubscribeRagRunResult,
 } from "./resumableStream";
 export {
   loadActiveRagThreadId,

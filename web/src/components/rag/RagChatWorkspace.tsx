@@ -1,4 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -24,6 +32,12 @@ import { RagSourcePanel } from "./RagSourcePanel";
 import { RagUsageGuideDialog } from "./RagUsageGuideDialog";
 import { findSiblingCitations } from "./citationGrouping";
 import {
+  clampSourcePanelWidth,
+  DEFAULT_SOURCE_PANEL_WIDTH,
+  MAX_SOURCE_PANEL_WIDTH,
+  MIN_SOURCE_PANEL_WIDTH,
+} from "./markdownParser";
+import {
   RAG_THEME_PRESETS,
   type RagChatTurn,
   type RagCitation,
@@ -38,6 +52,15 @@ import {
   type RagPortalDoc,
   type RagThemeConfig,
 } from "./types";
+
+export interface RagSourcePanelRenderParams {
+  citation: RagCitation;
+  doc: RagPortalDoc | null;
+  theme: RagThemeConfig;
+  siblingCitations: RagNumberedCitation[];
+  onSelectCitation: (citation: RagCitation) => void;
+  onClose: () => void;
+}
 
 export interface RagChatWorkspaceProps {
   brandName: string;
@@ -87,20 +110,14 @@ export interface RagChatWorkspaceProps {
   citationGroupBy?: RagCitationGroupBy;
   citationNumbering?: RagCitationNumbering;
   renderTurnFooter?: (turn: RagChatTurn) => ReactNode;
-  renderSourcePanel?: (params: {
-    citation: RagCitation;
-    doc: RagPortalDoc | null;
-    theme: RagThemeConfig;
-    siblingCitations: RagNumberedCitation[];
-    onSelectCitation: (citation: RagCitation) => void;
-    onClose: () => void;
-  }) => ReactNode;
+  renderSourcePanel?: (params: RagSourcePanelRenderParams) => ReactNode;
 }
 
 const DEFAULT_SIDEBAR_WIDTH = 264;
 const MIN_SIDEBAR_WIDTH = 216;
 const MAX_SIDEBAR_WIDTH = 440;
 const SIDEBAR_STORAGE_KEY = "orae:rag-sidebar-width";
+const SOURCE_PANEL_STORAGE_KEY = "rag-source-panel-width";
 const FEEDBACK_REASON_CHIPS = [
   "수치·연도 누락",
   "출처 근거 부족",
@@ -172,6 +189,10 @@ export function RagChatWorkspace({
   const [draft, setDraft] = useState("");
   const [inputError, setInputError] = useState("");
   const [activeCitation, setActiveCitation] = useState<RagCitation | null>(null);
+  const [activeCitationTurnId, setActiveCitationTurnId] = useState<string | null>(null);
+  const [sourcePanelWidth, setSourcePanelWidth] = useState(DEFAULT_SOURCE_PANEL_WIDTH);
+  const [isResizingSourcePanel, setIsResizingSourcePanel] = useState(false);
+  const [viewportWidth, setViewportWidth] = useState<number | undefined>(undefined);
   const [showGuide, setShowGuide] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [feedbackOpenTurnId, setFeedbackOpenTurnId] = useState<string | null>(null);
@@ -186,6 +207,7 @@ export function RagChatWorkspace({
   const mobileDrawerCloseRef = useRef<HTMLButtonElement>(null);
   const composingRef = useRef(false);
   const resizeCleanupRef = useRef<(() => void) | null>(null);
+  const sourceResizeCleanupRef = useRef<(() => void) | null>(null);
 
   const isEmpty = turns.length === 0;
   const openFeedbackCount = feedbackItems.filter((f) => f.status === "open").length;
@@ -248,13 +270,25 @@ export function RagChatWorkspace({
     onSendQuestion(text);
   }
 
-  function handleOpenCitation(citation: RagCitation, trigger: HTMLButtonElement) {
+  function handleOpenCitation(
+    citation: RagCitation,
+    trigger: HTMLButtonElement,
+    turnId?: string,
+  ) {
     citationTriggerRef.current = trigger;
+    setActiveCitation(citation);
+    if (turnId) {
+      setActiveCitationTurnId(turnId);
+    }
+  }
+
+  function handleSelectSiblingCitation(citation: RagCitation) {
     setActiveCitation(citation);
   }
 
   function handleCloseCitation() {
     setActiveCitation(null);
+    setActiveCitationTurnId(null);
     queueMicrotask(() => {
       citationTriggerRef.current?.focus({ preventScroll: true });
     });
@@ -280,7 +314,28 @@ export function RagChatWorkspace({
     }
   }
 
+  function getAvailableSourceViewportWidth(): number | undefined {
+    if (typeof window === "undefined") return undefined;
+    const reservedSidebar = sidebarOpen && window.innerWidth >= 1024 ? sidebarWidth : 0;
+    return Math.max(0, window.innerWidth - reservedSidebar);
+  }
+
+  function updateSourcePanelWidth(next: number) {
+    const clamped = clampSourcePanelWidth(next, getAvailableSourceViewportWidth());
+    setSourcePanelWidth(clamped);
+    try {
+      window.localStorage.setItem(SOURCE_PANEL_STORAGE_KEY, String(clamped));
+    } catch {
+      // ignore storage errors
+    }
+  }
+
   useEffect(() => {
+    const syncViewport = () => {
+      setViewportWidth(window.innerWidth);
+    };
+    syncViewport();
+
     try {
       const saved = Number(window.localStorage.getItem(SIDEBAR_STORAGE_KEY));
       if (Number.isFinite(saved) && saved >= MIN_SIDEBAR_WIDTH && saved <= MAX_SIDEBAR_WIDTH) {
@@ -289,10 +344,66 @@ export function RagChatWorkspace({
     } catch {
       // ignore storage errors
     }
+
+    try {
+      const savedSource = Number(window.localStorage.getItem(SOURCE_PANEL_STORAGE_KEY));
+      if (Number.isFinite(savedSource) && savedSource > 0) {
+        setSourcePanelWidth(clampSourcePanelWidth(savedSource, window.innerWidth));
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    window.addEventListener("resize", syncViewport);
     return () => {
+      window.removeEventListener("resize", syncViewport);
       resizeCleanupRef.current?.();
+      sourceResizeCleanupRef.current?.();
     };
   }, []);
+
+  function handleSourcePanelResizeStart(e: React.PointerEvent<HTMLDivElement>) {
+    e.preventDefault();
+    sourceResizeCleanupRef.current?.();
+    const startX = e.clientX;
+    const startWidth = effectiveSourcePanelWidth;
+    let latestWidth = startWidth;
+
+    setIsResizingSourcePanel(true);
+    const prevUserSelect = document.body.style.userSelect;
+    const prevCursor = document.body.style.cursor;
+    document.body.style.userSelect = "none";
+    document.body.style.cursor = "col-resize";
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      const deltaX = moveEvent.clientX - startX;
+      latestWidth = clampSourcePanelWidth(
+        startWidth - deltaX,
+        getAvailableSourceViewportWidth(),
+      );
+      setSourcePanelWidth(latestWidth);
+    };
+
+    const cleanup = () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerEnd);
+      window.removeEventListener("pointercancel", onPointerEnd);
+      document.body.style.userSelect = prevUserSelect;
+      document.body.style.cursor = prevCursor;
+      setIsResizingSourcePanel(false);
+      sourceResizeCleanupRef.current = null;
+    };
+
+    const onPointerEnd = () => {
+      cleanup();
+      updateSourcePanelWidth(latestWidth);
+    };
+
+    sourceResizeCleanupRef.current = cleanup;
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerEnd);
+    window.addEventListener("pointercancel", onPointerEnd);
+  }
 
   function handleSidebarResizeStart(e: React.PointerEvent<HTMLDivElement>) {
     e.preventDefault();
@@ -359,6 +470,7 @@ export function RagChatWorkspace({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setActiveCitation(null);
+        setActiveCitationTurnId(null);
         queueMicrotask(() => citationTriggerRef.current?.focus({ preventScroll: true }));
       }
     };
@@ -372,17 +484,36 @@ export function RagChatWorkspace({
 
   const activeSiblingCitations = useMemo(() => {
     if (!activeCitation) return [];
-    const ownerTurn = turns.find((turn) =>
-      turn.citations.some(
-        (c) => c.sectionId === activeCitation.sectionId || c.id === activeCitation.id,
-      ),
-    );
+    const ownerTurn =
+      (activeCitationTurnId
+        ? turns.find((turn) => turn.id === activeCitationTurnId)
+        : undefined) ??
+      [...turns]
+        .reverse()
+        .find((turn) =>
+          turn.citations.some(
+            (c) => c.sectionId === activeCitation.sectionId || c.id === activeCitation.id,
+          ),
+        );
     if (!ownerTurn) return [];
     return findSiblingCitations(ownerTurn.citations, activeCitation, {
       groupBy: citationGroupBy,
       numbering: citationNumbering,
     });
-  }, [activeCitation, turns, citationGroupBy, citationNumbering]);
+  }, [activeCitation, activeCitationTurnId, turns, citationGroupBy, citationNumbering]);
+
+  const availableSourceViewportWidth =
+    viewportWidth !== undefined
+      ? Math.max(0, viewportWidth - (sidebarOpen && viewportWidth >= 1024 ? sidebarWidth : 0))
+      : undefined;
+  const effectiveSourcePanelWidth = clampSourcePanelWidth(
+    sourcePanelWidth,
+    availableSourceViewportWidth,
+  );
+  const effectiveMaxSourcePanelWidth = clampSourcePanelWidth(
+    MAX_SOURCE_PANEL_WIDTH,
+    availableSourceViewportWidth,
+  );
 
   const historyRailContent = (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden bg-[#f8fafb] text-slate-900">
@@ -898,7 +1029,9 @@ export function RagChatWorkspace({
                               text={turn.answer}
                               citations={turn.citations}
                               activeSectionId={activeCitation?.sectionId}
-                              onOpenCitation={handleOpenCitation}
+                              onOpenCitation={(citation, trigger) =>
+                                handleOpenCitation(citation, trigger, turn.id)
+                              }
                               accentColor={theme.accent}
                               accentSoftColor={theme.accentSoft}
                             />
@@ -919,20 +1052,18 @@ export function RagChatWorkspace({
 
                           {/* Source Cards */}
                           {!turn.running && turn.citations.length > 0 ? (
-                            <div className="mt-1 border-t border-slate-100 pt-3">
-                              <p className="mb-2 text-[11px] font-semibold text-slate-500">
-                                참고한 원문
-                              </p>
-                              <RagCitationTree
-                                citations={turn.citations}
-                                activeSectionId={activeCitation?.sectionId}
-                                activeCitationId={activeCitation?.id}
-                                groupBy={citationGroupBy}
-                                numbering={citationNumbering}
-                                theme={theme}
-                                onOpenCitation={handleOpenCitation}
-                              />
-                            </div>
+                            <RagCitationTree
+                              citations={turn.citations}
+                              activeSectionId={activeCitation?.sectionId}
+                              activeCitationId={activeCitation?.id}
+                              groupBy={citationGroupBy}
+                              numbering={citationNumbering}
+                              accentColor={theme.accent}
+                              accentSoftColor={theme.accentSoft}
+                              onOpenCitation={(citation, trigger) =>
+                                handleOpenCitation(citation, trigger, turn.id)
+                              }
+                            />
                           ) : null}
 
                           {/* Department Guidance Bar */}
@@ -1279,26 +1410,71 @@ export function RagChatWorkspace({
           {/* Right Split Source Panel */}
           {activeCitation ? (
             <div className="fixed inset-0 z-40 flex justify-end bg-slate-950/30 lg:static lg:z-auto lg:bg-transparent">
-              {renderSourcePanel ? (
-                renderSourcePanel({
-                  citation: activeCitation,
-                  doc: activeSourceDoc,
-                  theme,
-                  siblingCitations: activeSiblingCitations,
-                  onSelectCitation: (nextCitation) => setActiveCitation(nextCitation),
-                  onClose: handleCloseCitation,
-                })
-              ) : (
-                <RagSourcePanel
-                  citation={activeCitation}
-                  doc={activeSourceDoc}
-                  theme={theme}
-                  canEditDocuments={false}
-                  siblingCitations={activeSiblingCitations}
-                  onSelectCitation={(nextCitation) => setActiveCitation(nextCitation)}
-                  onClose={handleCloseCitation}
-                />
-              )}
+              <div
+                style={
+                  {
+                    "--source-panel-w": `${effectiveSourcePanelWidth}px`,
+                  } as CSSProperties
+                }
+                className="relative flex h-full w-full shrink-0 lg:w-[var(--source-panel-w)]"
+              >
+                <div
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label="참고 원문 패널 너비 조절"
+                  aria-valuemin={MIN_SOURCE_PANEL_WIDTH}
+                  aria-valuemax={effectiveMaxSourcePanelWidth}
+                  aria-valuenow={effectiveSourcePanelWidth}
+                  title="드래그해 원문 패널 너비 조절 (더블클릭 시 초기화)"
+                  tabIndex={0}
+                  onPointerDown={handleSourcePanelResizeStart}
+                  onDoubleClick={() => updateSourcePanelWidth(DEFAULT_SOURCE_PANEL_WIDTH)}
+                  onKeyDown={(e) => {
+                    if (e.key === "ArrowLeft") {
+                      e.preventDefault();
+                      updateSourcePanelWidth(effectiveSourcePanelWidth + 24);
+                    } else if (e.key === "ArrowRight") {
+                      e.preventDefault();
+                      updateSourcePanelWidth(effectiveSourcePanelWidth - 24);
+                    }
+                  }}
+                  className={`group/source-resize absolute inset-y-0 -left-1.5 z-20 hidden w-3 cursor-col-resize touch-none items-center justify-center focus-visible:outline-none lg:flex ${
+                    isResizingSourcePanel ? "bg-slate-400/20" : ""
+                  }`}
+                >
+                  <span
+                    className={`h-10 w-0.5 rounded-full transition-colors ${
+                      isResizingSourcePanel
+                        ? "bg-slate-600"
+                        : "bg-transparent group-hover/source-resize:bg-slate-400 group-focus-visible/source-resize:bg-slate-600"
+                    }`}
+                    aria-hidden="true"
+                  />
+                </div>
+
+                <div className="h-full w-full min-w-0">
+                  {renderSourcePanel ? (
+                    renderSourcePanel({
+                      citation: activeCitation,
+                      doc: activeSourceDoc,
+                      theme,
+                      siblingCitations: activeSiblingCitations,
+                      onSelectCitation: handleSelectSiblingCitation,
+                      onClose: handleCloseCitation,
+                    })
+                  ) : (
+                    <RagSourcePanel
+                      citation={activeCitation}
+                      doc={activeSourceDoc}
+                      theme={theme}
+                      canEditDocuments={false}
+                      siblingCitations={activeSiblingCitations}
+                      onSelectCitation={handleSelectSiblingCitation}
+                      onClose={handleCloseCitation}
+                    />
+                  )}
+                </div>
+              </div>
             </div>
           ) : null}
         </div>

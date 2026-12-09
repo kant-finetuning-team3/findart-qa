@@ -1,0 +1,252 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  DEFAULT_SOURCE_PANEL_WIDTH,
+  MAX_SOURCE_PANEL_WIDTH,
+  MIN_SOURCE_PANEL_WIDTH,
+  clampSourcePanelWidth,
+  formatSnippetPreview,
+  groupHighlightedBlocks,
+  isLineRangeOverlapping,
+  normalizeLineSpan,
+  parseInlineTokens,
+  parseMarkdownBlocks,
+  sanitizeInlineLabel,
+  unescapeMarkdownText,
+  type RagInlineToken,
+} from "@/components/rag/markdownParser";
+import type { RagHighlightTarget } from "@/components/rag/types";
+
+function collectText(tokens: RagInlineToken[]): string {
+  return tokens
+    .map((t) => {
+      if (t.type === "text" || t.type === "code") return t.value;
+      if (t.type === "break") return "\n";
+      if (t.type === "citation") return t.raw;
+      return collectText(t.children);
+    })
+    .join("");
+}
+
+test("parseMarkdownBlocks parses H4-H6 headings with escaped punctuation", () => {
+  const md = [
+    "#### 1\\. 정정대상 공시서류 :",
+    "##### 가. 권유기간",
+    "###### 확인서",
+  ].join("\n");
+
+  const blocks = parseMarkdownBlocks(md, 1);
+  assert.equal(blocks.length, 3);
+
+  assert.equal(blocks[0]?.type, "heading");
+  if (blocks[0]?.type === "heading") {
+    assert.equal(blocks[0].level, 4);
+    assert.equal(collectText(parseInlineTokens(blocks[0].text)), "1. 정정대상 공시서류 :");
+  }
+
+  assert.equal(blocks[1]?.type, "heading");
+  if (blocks[1]?.type === "heading") {
+    assert.equal(blocks[1].level, 5);
+    assert.equal(collectText(parseInlineTokens(blocks[1].text)), "가. 권유기간");
+  }
+
+  assert.equal(blocks[2]?.type, "heading");
+  if (blocks[2]?.type === "heading") {
+    assert.equal(blocks[2].level, 6);
+    assert.equal(collectText(parseInlineTokens(blocks[2].text)), "확인서");
+  }
+});
+
+test("unescapeMarkdownText and parseInlineTokens handle CommonMark escapes while preserving currency backslash+digit", () => {
+  const escaped =
+    "항목 \\- 1\\. 기간 2024\\~2025 \\* 주석\\) A\\&B \\[참고\\] \\`코드\\` \\<비고\\> \\+10% \\_합계";
+  const expected =
+    "항목 - 1. 기간 2024~2025 * 주석) A&B [참고] `코드` <비고> +10% _합계";
+  assert.equal(unescapeMarkdownText(escaped), expected);
+  assert.equal(collectText(parseInlineTokens(escaped)), expected);
+
+  // 원화 표기(\80,000,000,000)처럼 백슬래시 뒤에 숫자가 오는 경우는 보존한다.
+  const currency = "발행총액 \\80,000,000,000 (액면가 \\5,000)";
+  assert.equal(unescapeMarkdownText(currency), currency);
+  assert.equal(collectText(parseInlineTokens(currency)), currency);
+});
+
+test("parseInlineTokens converts <br>/<br/> to break tokens while preserving Korean and non-tag angle brackets", () => {
+  const brTokens = parseInlineTokens("첫째 줄<br>둘째 줄<br/><br />셋째 줄");
+  assert.equal(
+    brTokens.filter((t) => t.type === "break").length,
+    2,
+    "연속된 <br/><br />는 단일 break 토큰으로 병합되어야 한다",
+  );
+  assert.equal(collectText(brTokens), "첫째 줄\n둘째 줄\n셋째 줄");
+
+  const koreanBrackets = "<주요 원재료 등의 가격변동 추이> 및 <IR> 자료 참고";
+  const bracketTokens = parseInlineTokens(koreanBrackets);
+  assert.equal(bracketTokens.some((t) => t.type === "break" || t.type === "link"), false);
+  assert.equal(collectText(bracketTokens), koreanBrackets);
+});
+
+test("parseInlineTokens allows safe http/https/mailto links and blocks javascript: schemes", () => {
+  const safe = parseInlineTokens(
+    "공시 원문 <https://dart.fss.or.kr/dsaf001/main.do> 및 [전자공시](https://dart.fss.or.kr) / <mailto:ir@example.com>",
+  );
+  const links = safe.filter((t) => t.type === "link");
+  assert.equal(links.length, 3);
+  if (links[0]?.type === "link") {
+    assert.equal(links[0].href, "https://dart.fss.or.kr/dsaf001/main.do");
+  }
+  if (links[1]?.type === "link") {
+    assert.equal(links[1].href, "https://dart.fss.or.kr");
+    assert.equal(links[1].label, "전자공시");
+  }
+  if (links[2]?.type === "link") {
+    assert.equal(links[2].href, "mailto:ir@example.com");
+  }
+
+  const unsafe = parseInlineTokens("위험 [클릭](javascript:alert(1)) 및 [데이터](data:text/html,hi)");
+  assert.equal(unsafe.some((t) => t.type === "link"), false);
+  assert.equal(collectText(unsafe), "위험 클릭 및 데이터");
+});
+
+test("parseMarkdownBlocks preserves nested indented bullet depths", () => {
+  const md = [
+    "- 1단계 항목",
+    "  - 2단계 하위 항목",
+    "    - 3단계 세부 항목",
+    "- 다시 1단계 항목",
+  ].join("\n");
+
+  const blocks = parseMarkdownBlocks(md, 1);
+  assert.equal(blocks.length, 1);
+  assert.equal(blocks[0]?.type, "list");
+  if (blocks[0]?.type === "list") {
+    assert.equal(blocks[0].ordered, false);
+    assert.deepEqual(
+      blocks[0].items.map((item) => ({ depth: item.depth, text: item.text })),
+      [
+        { depth: 0, text: "1단계 항목" },
+        { depth: 1, text: "2단계 하위 항목" },
+        { depth: 2, text: "3단계 세부 항목" },
+        { depth: 0, text: "다시 1단계 항목" },
+      ],
+    );
+  }
+});
+
+test("parseMarkdownBlocks supports single-dash table dividers and headerless fallback for truncated pipe-row excerpts", () => {
+  const singleDashTable = [
+    "| 구분 | 제56기 | 제55기 |",
+    "| - | -: | :-: |",
+    "| 매출액 | \\80,000,000,000 | \\72,000,000,000 |",
+  ].join("\n");
+
+  const stdBlocks = parseMarkdownBlocks(singleDashTable, 1);
+  assert.equal(stdBlocks.length, 1);
+  assert.equal(stdBlocks[0]?.type, "table");
+  if (stdBlocks[0]?.type === "table") {
+    assert.equal(stdBlocks[0].hasHeader, true);
+    assert.deepEqual(stdBlocks[0].headers, ["구분", "제56기", "제55기"]);
+    assert.deepEqual(stdBlocks[0].alignments, ["left", "right", "center"]);
+    assert.equal(stdBlocks[0].rows.length, 1);
+    assert.equal(stdBlocks[0].rows[0]?.cells[1], "\\80,000,000,000");
+  }
+
+  // 헤더가 잘린 채 본문 행만 발췌된 공시 표 조각
+  const headerlessExcerpt = [
+    "| 당기순이익 | 12,345 | 11,200 |",
+    "| 영업이익 | 18,900 | 16,400 |",
+    "| 현금배당성향 | 25.4% | 23.1% |",
+  ].join("\n");
+
+  const headlessBlocks = parseMarkdownBlocks(headerlessExcerpt, 40);
+  assert.equal(headlessBlocks.length, 1);
+  assert.equal(headlessBlocks[0]?.type, "table");
+  if (headlessBlocks[0]?.type === "table") {
+    assert.equal(headlessBlocks[0].hasHeader, false);
+    assert.deepEqual(headlessBlocks[0].headers, []);
+    assert.equal(headlessBlocks[0].headerLine, null);
+    assert.equal(headlessBlocks[0].rows.length, 3);
+    assert.equal(headlessBlocks[0].startLine, 40);
+    assert.equal(headlessBlocks[0].endLine, 42);
+  }
+});
+
+test("formatSnippetPreview and sanitizeInlineLabel remove broken <br, ---, and escaped markers", () => {
+  const rawSnippet = [
+    "#### 1\\. **배당 정책**<br/>",
+    "| 구분 | 금액 |",
+    "| --- | --- |",
+    "| 현금배당 \\- 보통주 | \\80,000,000,000<br",
+  ].join("\n");
+
+  const preview = formatSnippetPreview(rawSnippet);
+  assert.equal(preview.includes("<br"), false);
+  assert.equal(preview.includes("---"), false);
+  assert.equal(preview.includes("\\-"), false);
+  assert.equal(preview.includes("**"), false);
+  assert.equal(preview.includes("\\80,000,000,000"), true);
+  assert.equal(preview.includes("1. 배당 정책"), true);
+  assert.equal(preview.includes("현금배당 - 보통주"), true);
+
+  assert.equal(
+    sanitizeInlineLabel("#### 1\\. 주요<br/>원재료 \\- 추이"),
+    "#### 1. 주요 원재료 - 추이",
+  );
+});
+
+test("groupHighlightedBlocks merges contiguous multi-block+table spans and separates inactive siblings", () => {
+  const md = [
+    "# 사업보고서",
+    "",
+    "#### 1\\. 배당 정책",
+    "",
+    "회사는 주주가치 제고를 위해 현금배당을 실시합니다.",
+    "",
+    "| 구분 | 2024년 |",
+    "| - | -: |",
+    "| 현금배당 | 1,000 |",
+    "",
+    "중간 일반 본문 문단입니다.",
+    "",
+    "#### 2\\. 자사주 매입",
+    "",
+    "자사주 매입 소각을 병행합니다.",
+  ].join("\n");
+
+  const blocks = parseMarkdownBlocks(md, 1);
+  const targets: RagHighlightTarget[] = [
+    { id: "t-active", span: [3, 9], active: true, label: "1-1" },
+    { id: "t-sibling", lineSpan: [13, 15], active: false, label: "1-2" },
+  ];
+
+  const groups = groupHighlightedBlocks(blocks, targets);
+  // 그룹 구성: [plain(#사업보고서), active(heading+para+table), plain(중간 본문), sibling(heading+para)]
+  assert.equal(groups.length, 4);
+  assert.equal(groups[0]?.target, null);
+  assert.equal(groups[1]?.target?.id, "t-active");
+  assert.equal(groups[1]?.target?.active, true);
+  assert.equal(groups[1]?.blocks.length, 3);
+  assert.deepEqual(
+    groups[1]?.blocks.map((b) => b.type),
+    ["heading", "paragraph", "table"],
+  );
+  assert.equal(groups[2]?.target, null);
+  assert.equal(groups[3]?.target?.id, "t-sibling");
+  assert.equal(groups[3]?.target?.active, false);
+  assert.equal(groups[3]?.blocks.length, 2);
+
+  // line span 정규화 및 겹침 유틸 검증
+  assert.deepEqual(normalizeLineSpan([9, 3]), [3, 9]);
+  assert.equal(isLineRangeOverlapping(3, 9, [9, 12]), true);
+  assert.equal(isLineRangeOverlapping(3, 8, [9, 12]), false);
+});
+
+test("clampSourcePanelWidth enforces min/max bounds and viewport chat-area headroom", () => {
+  assert.equal(clampSourcePanelWidth(Number.NaN), DEFAULT_SOURCE_PANEL_WIDTH);
+  assert.equal(clampSourcePanelWidth(120), MIN_SOURCE_PANEL_WIDTH);
+  assert.equal(clampSourcePanelWidth(1200), MAX_SOURCE_PANEL_WIDTH);
+  // 좁은 뷰포트(900px)에서는 채팅 본문 최소폭(360px)을 남겨 540px 이하로 제한
+  assert.equal(clampSourcePanelWidth(700, 900), 540);
+  // 매우 좁은 뷰포트에서도 최소 패널폭(360px) 하한 유지
+  assert.equal(clampSourcePanelWidth(500, 600), MIN_SOURCE_PANEL_WIDTH);
+});

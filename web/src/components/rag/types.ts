@@ -38,7 +38,7 @@ export interface RagCitation {
   department?: string;
   company?: string;
   docType?: string;
-  lineSpan?: number[];
+  lineSpan?: [number, number] | number[];
   excerptIndex?: number;
   excerptLabel?: string;
   score?: number | null;
@@ -59,15 +59,22 @@ export interface RagNumberedCitation {
   groupIndex: number;
   /** 그룹 내 발췌 기준 1-based 순번 */
   itemIndex: number;
+  /** oraeweb-kit 호환 별칭 (itemIndex와 동일) */
+  excerptIndex?: number;
   /** 화면 표시용 번호 ("1" 또는 "1-1", "1-2") */
   displayNumber: string;
+  /** oraeweb-kit 호환 별칭 (displayNumber와 동일) */
+  displayIndex?: string;
 }
 
 export interface RagCitationGroup {
   key: string;
+  /** oraeweb-kit 호환 별칭 (key와 동일) */
+  groupKey?: string;
   groupIndex: number;
   docId: string;
   docTitle: string;
+  department?: string;
   company?: string;
   docType?: string;
   items: RagNumberedCitation[];
@@ -77,7 +84,8 @@ export interface RagHighlightTarget {
   id: string;
   label?: string;
   heading?: string | null;
-  lineSpan?: number[] | null;
+  span?: [number, number] | number[] | null;
+  lineSpan?: [number, number] | number[] | null;
   active?: boolean;
 }
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from src.service.app import app, create_app
 from src.service.config import ServiceSettings
 from src.service.llm_client import (
     DeterministicMockTutorLLM,
@@ -98,8 +99,10 @@ __all__ = [
     "ThreadTurnRecord",
     "TurnTraceHandle",
     "TutorLLMClient",
+    "app",
     "build_tutor_llm",
     "contains_pii",
+    "create_app",
     "deterministic_trace_id",
     "extract_client_ip",
     "mask_pii",

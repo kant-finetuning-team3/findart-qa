@@ -8,6 +8,10 @@
 | 2026-12-03 | `init` | 지정 지문 (Oracle) | 수업 Test 후보 전체 1,299문항 | 774 | 147 | 224 | 154 | 59.6% |
 | 2026-12-03 | `baseline-test200` (Riddlerio) | BM25 검색 상위 10개 (RAG) | 팀 공통 200문항 | 83 | 31 | 68 | 18 | 41.5% |
 | 2026-12-03 | `qwen3-14b-best-test200` (Riddlerio) | BM25 검색 상위 10개 (RAG) | 팀 공통 200문항 | 85 | 9 | 79 | 27 | 42.5% |
+| 2026-12-09 | `test200_h0_top3_p0lock` (u_10o0o) | `src/rag.py` BM25 top3 + `v14` `p0lock` (RAG, 클램핑) | 팀 공통 200문항 | 79 | 32 | 83 *(실패 6)* | 0 | 39.5% |
+| 2026-12-09 | `test200_h5_v6_p0lock` (u_10o0o) | `H5_Balanced_v6` 정밀발췌 + `v14` `p0lock` (RAG) | 팀 공통 200문항 | 100 | 38 | 61 | 1 | 50.0% |
+| 2026-12-09 | **`test200_h5_v6_b512g` (u_10o0o)** | **`H5_Balanced_v6` + `v14` 2-Stage `b512g` (RAG, 실서비스 추천)** | **팀 공통 200문항** | **117** | 27 | 55 | 1 | **58.5%** |
+| 2026-12-09 | `test200_h5_v6_b896_chk` (u_10o0o) | `H5_Balanced_v6` + `v14` 2-Stage `b896`+체크리스트 (RAG) | 팀 공통 200문항 | **119** | 25 | 54 | 2 | **59.5%** |
 
 완전 충족률은 완전 충족 건수를 보류까지 포함한 전체 문항 수로 나눈 값입니다. `init`은 1,299문항 모두 답변 생성과 자동 채점을 마쳤습니다. 원문과 채점 기준의 불일치 등으로 결론을 유보한 문항은 판정 보류에 포함합니다. 공통 200개 등급은 전수 판정에서 같은 `question_id`로 추출했습니다.
 
@@ -108,3 +112,24 @@ f9f2c28d9168fee5f139b07680b2f26f1469f6f716689123a6b6c20bbcbab042  qwen3-14b-best
 - **해석 유의점**: `v14_a1` 두 트랙은 기존 `6-way`(`P0 73`, `v13_a4 95`, `v12_a3 Adj 97`, `kokoball_exp2 102`)·`4-way`(`Riddlerio minedit_think 114`)와 동일한 `pure_llm` 6-Anchor 루브릭을 사용했으나 별도 블라인드 배치로 채점되었습니다. `P0`·`v12_a3`·`v13_a4` 대비 향상은 큰 폭으로 유의하지만 근소 격차 비교 시 교차 배치 분산을 함께 고려합니다.
 - **Hugging Face Hub 비공개 어댑터**: [`aicampusLLM/team03`](https://huggingface.co/aicampusLLM/team03) (`main`, 커밋 SHA [`622d4cd86939d3f242722c28030d84564f2be809`](https://huggingface.co/aicampusLLM/team03/commit/622d4cd86939d3f242722c28030d84564f2be809), `adapter_model.safetensors` SHA-256 `387b5d31ae0b4609ad0b0213eebdbb347bee812488353b811a98464b62d1b246`)
 - **상세 분석 및 재현 코드**: [`experimentals/u_10o0o/sft/pipeline/report.md`](../experimentals/u_10o0o/sft/pipeline/report.md) · [`configs/sft-postthink/v14.json`](../configs/sft-postthink/v14.json) · [`src/postthink.py`](../src/postthink.py)
+
+## 배포 SFT (`v14_a1_postthink_dual`) + `H5 Precision-Span` RAG (`v6`) `test-200` 평가 결과
+
+튜터 배포 Hugging Face Dedicated vLLM 0.11.0 서버(`qwen3-14b-base` + [`aicampusLLM/team03`](https://huggingface.co/aicampusLLM/team03) `v14_a1_postthink_dual`, `--max-model-len 8192`)를 고정한 상태에서, 공용 RAG 기준선(`H0_top3`, [`src/rag.py`](../src/rag.py))과 Dev 120에서 동결한 `H5_Balanced_v6` 상위 후보 3종을 공식 [`test-200.json`](../configs/evaluation/v1/sets/test-200.json) (`N=200`)에서 각 1회 평가했습니다. 4종 모두 동일 `scripts/evaluate.py` + `pure_llm` 6-앵커 블라인드 Judge (`gpt-6-luna`, `effort=low`, `scoring_version=2`, 현재 채점표 `findart-answer-key-v1`)로 채점했습니다 (`init`·`Riddlerio`와는 Judge가 달라 같은 Judge를 쓴 4종끼리 직접 비교합니다).
+
+| 평가일 | 실행 (`test-200`, `N=200`) | 완전 충족 | 부분 / 미흡 / 실패 / 보류 | `Clean-199` | Judge 충분 근거율 | 근거 충분 시 독해율 | 지문 밖 주장(환각) | 평균 입력 토큰 | 추론 지연 `Mean / P50 / P95` *(6병렬)* |
+| --- | --- | ---: | :---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2026-12-09 | `test200_h0_top3_p0lock` *(클램핑 보정)* | `79 (39.5%)` | 32 / 83 / 6 *(초과 66)* / 0 | 39.7% | 152/200 (76.0%) | 52.0% (79/152) | 56건 | 6,344 | 50.8s / 35.3s / 144.9s |
+| 2026-12-09 | `test200_h5_v6_p0lock` *(저지연 모드)* | `100 (50.0%)` | 38 / 61 / **0** / 1 | 49.7% | 165/200 (82.5%) | 60.0% (99/165) | 43건 | **1,737** | **27.9s / 19.0s / 76.2s** |
+| 2026-12-09 | **`test200_h5_v6_b512g` *(2-Stage 순수 P0, 추천)*** | **`117 (58.5%)`** | 27 / 55 / **0** / 1 | 58.3% | **166/200 (83.0%)** | **69.9% (116/166)** | **`36건`** | **1,733** | **90.4s / 84.1s / 147.7s** |
+| 2026-12-09 | `test200_h5_v6_b896_chk` *(2-Stage `b896`+체크리스트)* | **`119 (59.5%)`** | 25 / 54 / **0** / 2 | 59.3% | 164/200 (82.0%) | **72.0% (118/164)** | 38건 | 1,984 | 156.8s / 147.6s / 311.4s |
+
+- **RAG 검색·정밀발췌 구간 (`H5_Balanced_v6`, `gpt-6-luna low`)**: 오프라인 `EffAll 155/200 (77.5%, +10alt)`, 평균 문자 `2,474.9`자(`H0` `9,866.8`자 대비 `-74.9%`), 지연 `Mean 2.53s / P50 1.89s / P95 5.04s`.
+- **공식 쌍대 비교 (`scripts/evaluate.py compare --scope pipeline`, 양측 부호 검정)**:
+  - `H0_top3 (p0lock)` → `H5_v6 (p0lock)`: `both=59, base_only=20, cand_only=41`, 순증 **`+21 (+10.5%p, p=0.0099)`**
+  - `H0_top3 (p0lock)` → `H5_v6 (b512g)`: `both=63, base_only=16, cand_only=54`, 순증 **`+38 (+19.0%p, p=5.85e-6)`**
+  - `H0_top3 (p0lock)` → `H5_v6 (b896+체크리스트)`: `both=65, base_only=14, cand_only=54`, 순증 **`+40 (+20.0%p, p=1.11e-6)`**
+  - `H5_v6 (p0lock)` → `H5_v6 (b512g)`: `both=89, base_only=11, cand_only=28`, 순증 **`+17 (+8.5%p, p=0.0095)`**
+  - `H5_v6 (b512g)` → `H5_v6 (b896+체크리스트)`: `both=107, base_only=10, cand_only=12`, 순증 `+2 (+1.0%p, p=0.8318, 비유의)`
+- **실서비스 파레토 채택 의견**: **`H5_Balanced_v6 + 2-Stage b512g (순수 P0)`**(`58.5%`, 환각 최저 `36건`, 근거 부족 시 무환각 기권율 최고 `55.9%`, 8,192 초과 `0건`)가 정확도·안정성·지연의 최적 균형점이며, 빠른 응답 모드는 **`H5_Balanced_v6 + p0lock`**(`50.0%`, `P95` 절반)을 병행 권장합니다.
+- **상세 분석 및 재현 코드**: [`experimentals/u_10o0o/rag/adaptive_crag/report.md`](../experimentals/u_10o0o/rag/adaptive_crag/report.md) · [`experimentals/u_10o0o/rag/adaptive_crag/run_sft_endpoint_eval.py`](../experimentals/u_10o0o/rag/adaptive_crag/run_sft_endpoint_eval.py)

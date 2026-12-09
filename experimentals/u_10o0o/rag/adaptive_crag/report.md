@@ -10,7 +10,32 @@
 - **실행 산출물(Git 제외)**: `data/experiments/u_10o0o/rag_adaptive_crag/`
   - 구조·시맨틱 DB: `catalog_v2.sqlite3` (`doc_semantic` 905건, `table_semantic` 2,307건, `section` 6,176건, `filing_table` 2,350건, `row_group` 1,971건, `footnote_link` 5,721건, `total_row` 369건)
   - 오프라인 3축·이중 채점: `step5_precision_sweep/axis_a_120_pareto_v5.json`, `step5_precision_sweep/axis_b_100_pareto_v5.json`, `step4_multiturn/results_v5.json`
-  - 실배포 SFT 종단간 결과: `sft_compare_inputs_v6/`, `sft_eval_dev120_p0lock/`, `sft_eval_dev120_b512g/`, `sft_eval_dev120_v6_b896_chk/`
+  - 실배포 SFT Dev 120 종단간 결과: `sft_compare_inputs_v6/`, `sft_eval_dev120_p0lock/`, `sft_eval_dev120_b512g/`, `sft_eval_dev120_v6_b896_chk/`
+  - **공식 Hold-out Test 200 (`test-200.json`) 1회 최종 검증 결과**: `test200_official_v6/`
+
+---
+
+## 0. 공식 Hold-out Test 200 (`test-200.json`, `N=200`) 1회 최종 검증 결과
+
+Dev 120에서 동결한 상위 후보 3종과 팀 기준선(`H0_top3`)을 공식 프롬프트·RAG 평가 세트([`configs/evaluation/v1/sets/test-200.json`](../../../../configs/evaluation/v1/sets/test-200.json), `N=200`)에서 각 1회 실행하고, 동일 공식 [`scripts/evaluate.py`](../../../../scripts/evaluate.py) (`pure_llm` 6-앵커 블라인드 Judge `gpt-6-luna`, `effort=low`)로 채점·쌍대 비교한 결과다.
+
+### 0.1 종단간 정확도 · 환각 · 지연(평균 / P50 / P95) 통합표
+
+| 파이프라인 + 생성 모드 (`test-200`, `N=200`) | **완전 충족 (`Full Pass`)** | 부분 / 미흡 / 실패 / 보류 | **Judge 충분 근거율** | **근거 충분 시 독해율** | 지문 밖 주장(환각) | 평균 입력 토큰 | 추론 지연 `Mean / P50 / P95` *(6병렬)* |
+| :--- | ---: | :---: | ---: | ---: | ---: | ---: | ---: |
+| `H0_top3` (`p0lock`, 클램핑 보정) | `79 / 200 (39.5%)` | 32 / 83 / 6 *(원본 초과 66)* / 0 | 152/200 (76.0%) | 52.0% (79/152) | 56건 | 6,344 | 50.8s / 35.3s / 144.9s |
+| **`H5_Balanced_v6` (`p0lock`, 저지연 모드)** | **`100 / 200 (50.0%)`** | 38 / 61 / **0** *(초과 0)* / 1 | 165/200 (82.5%) | 60.0% (99/165) | 43건 | **1,737** | **27.9s / 19.0s / 76.2s** |
+| **`H5_Balanced_v6` (2-Stage `b512g`, 순수 `P0`, 실서비스 추천)** | **`117 / 200 (58.5%)`** | 27 / 55 / **0** *(초과 0)* / 1 | **166/200 (83.0%)** | **69.9% (116/166)** | **`36건 (-35.7%)`** | **1,733** | **90.4s / 84.1s / 147.7s** |
+| `H5_Balanced_v6` (2-Stage `b896` + Stage-1 체크리스트) | **`119 / 200 (59.5%)`** | 25 / 54 / **0** *(초과 0)* / 2 | 164/200 (82.0%) | **72.0% (118/164)** | 38건 | 1,984 | 156.8s / 147.6s / 311.4s\* |
+
+- **RAG 검색·정밀발췌 구간 지연 (`H5_Balanced_v6`, `test-200`, `N=200`)**: `Mean 2.53s / P50 1.89s / P95 5.04s / Max 12.21s` (`EffAll 155/200 = 77.5%`, 평균 `2,474.9`자 `-74.9%`, 신호 밀도 `3.8×`).
+- **공식 쌍대 비교 (`scripts/evaluate.py compare --scope pipeline`, 양측 부호 검정)**:
+  - `H0_top3 (p0lock)` → `H5_v6 (p0lock)`: `both=59, base_only=20, cand_only=41` (**순증 `+21 / +10.5%p`, `p=0.0099`**)
+  - `H0_top3 (p0lock)` → `H5_v6 (b512g)`: `both=63, base_only=16, cand_only=54` (**순증 `+38 / +19.0%p`, `p=5.85e-6`**)
+  - `H0_top3 (p0lock)` → `H5_v6 (b896+체크리스트)`: `both=65, base_only=14, cand_only=54` (**순증 `+40 / +20.0%p`, `p=1.11e-6`**)
+  - `H5_v6 (p0lock)` → `H5_v6 (b512g)`: `both=89, base_only=11, cand_only=28` (**순증 `+17 / +8.5%p`, `p=0.0095`**)
+  - `H5_v6 (b512g)` → `H5_v6 (b896+체크리스트)`: `both=107, base_only=10, cand_only=12` (**순증 `+2 / +1.0%p`, `p=0.8318`, 통계적 비유의**)
+- **실서비스 파레토 최종 판정**: Hold-out Test 200 검증 결과 **`H5_Balanced_v6 + 2-Stage b512g (순수 P0)` (`58.5%`, 환각 최저 `36건`, 근거부족 무환각 기권율 최고 `55.9%`, `P95 147.7s`)**가 정확도·안정성·지연의 최적 균형점이며, 빠른 응답 모드는 **`H5_Balanced_v6 + p0lock` (`50.0%`, `P95 76.2s`)**가 최적이다. (\*`b896+체크리스트`는 생성 토큰 `+20.5%` 증가 + 공용 L4 서버 혼잡 영향으로 `tok/s`가 `5.81 → 4.18`로 저하되며 지연이 크게 늘어난 반면, `b512g` 대비 순증은 `+1.0%p(p=0.83)`로 제한적이었다.)
 
 ---
 
@@ -80,16 +105,16 @@
 
 ```bash
 # 1) 단위·회귀 테스트 및 저장소 규약 검증
-NO_PROXY=127.0.0.1,localhost python3 -m unittest discover -s tests -v
-python3 scripts/evaluate.py check-key
-NO_PROXY=127.0.0.1,localhost .venv-rag/bin/python -m unittest discover -s experimentals/u_10o0o/rag/adaptive_crag/tests -v
+NO_PROXY=127.0.0.1,localhost uv run python -m unittest discover -s tests -v
+uv run python scripts/evaluate.py check-key
+NO_PROXY=127.0.0.1,localhost uv run python -m unittest discover -s experimentals/u_10o0o/rag/adaptive_crag/tests -v
 
-# 2) 최종 우승 v6 조합 재현 (Stage-1 체크리스트 + think_budget=896, Stage-2는 순수 P0 유지)
-.venv-rag/bin/python experimentals/u_10o0o/rag/adaptive_crag/run_sft_endpoint_eval.py infer \
+# 2) 실서비스 추천 조합 (H5_Balanced_v6 + 2-Stage b512g, 순수 P0) 재현
+uv run python experimentals/u_10o0o/rag/adaptive_crag/run_sft_endpoint_eval.py infer \
   --env-file .env \
   --endpoint "${TUTOR_LLM_BASE_URL:-https://<tutor-hf-endpoint>/v1}/chat/completions" \
   --model v14_a1_postthink_dual --base-model qwen3-14b-base \
-  --inputs data/experiments/u_10o0o/rag_adaptive_crag/sft_compare_inputs_v6/inputs_dev_h5_balanced_low.jsonl \
-  --out data/experiments/u_10o0o/rag_adaptive_crag/sft_eval_dev120_v6_b896_chk/preds_dev120_v6_b896_chk.jsonl \
-  --thinking-mode postthink_b512g --think-budget 896 --answer-budget 768 --stage1-guide checklist --workers 6 --resume
+  --inputs data/experiments/u_10o0o/rag_adaptive_crag/test200_official_v6/inputs/inputs_test_h5_balanced_low.jsonl \
+  --out data/experiments/u_10o0o/rag_adaptive_crag/test200_official_v6/eval_h5_v6_b512g/preds.jsonl \
+  --thinking-mode postthink_b512g --think-budget 512 --answer-budget 768 --stage1-guide none --workers 6 --resume
 ```

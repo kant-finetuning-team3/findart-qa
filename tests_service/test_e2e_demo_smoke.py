@@ -1,0 +1,413 @@
+"""FinDart 공시 챗봇 풀스택 E2E 스모크 및 배포 매니페스트 검증 테스트."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import re
+import socket
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import TracebackType
+from typing import Any, Self
+from unittest.mock import patch
+
+import uvicorn
+import yaml
+from fastapi.testclient import TestClient
+
+from src.service.app import create_app
+from src.service.config import ServiceSettings
+from src.service.orchestrator import FinDartChatOrchestrator
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+WEB_DIST_DIR = REPO_ROOT / "web" / "dist"
+DEPLOYMENT_DIR = REPO_ROOT / "deployment"
+
+
+def _sample_e2e_docs() -> list[dict[str, Any]]:
+    """풀스택 2턴 스트리밍·온디맨드 원문 조회 검증용 합성 공시 문서를 반환한다."""
+    hmm_text = (
+        "## 1. 영업실적 요약\n"
+        "(단위 : 백만원, %)\n"
+        "| 사업부문 | 구분 | 당기 매출액 | 전기 매출액 |\n"
+        "| --- | --- | ---: | ---: |\n"
+        "| 컨테이너 | 연결 | 10,147,727 | 8,200,000 |\n"
+        "| 벌크 | 연결 | 1,337,434 | 1,007,669 |\n"
+        "| 합계 | | 11,700,224 | 8,400,969 |\n"
+    )
+    kia_text = (
+        "## 1. 생산실적\n"
+        "기아의 2024년 글로벌 총 생산실적은 2,792,385대이다.\n"
+    )
+    return [
+        {
+            "document_id": "doc_hmm_e2e_1",
+            "text": hmm_text,
+            "source_references": [
+                {"source_doc_id": 2001, "company": "HMM", "doc_type": "사업보고서"}
+            ],
+        },
+        {
+            "document_id": "doc_kia_e2e_2",
+            "text": kia_text,
+            "source_references": [
+                {"source_doc_id": 3001, "company": "기아", "doc_type": "사업보고서"}
+            ],
+        },
+    ]
+
+
+def _parse_sse_events(raw_body: str) -> list[tuple[str, dict[str, Any]]]:
+    """SSE 응답 본문을 (event, data) 목록으로 파싱한다."""
+    events: list[tuple[str, dict[str, Any]]] = []
+    for block in raw_body.strip().split("\n\n"):
+        if not block.strip():
+            continue
+        event_name = ""
+        data_lines: list[str] = []
+        for line in block.splitlines():
+            if line.startswith("event:"):
+                event_name = line.split(":", 1)[1].strip()
+            elif line.startswith("data:"):
+                data_lines.append(line.split(":", 1)[1].strip())
+        if event_name and data_lines:
+            events.append((event_name, json.loads("\n".join(data_lines))))
+    return events
+
+
+class _LocalMockTutorServer:
+    """로컬에서 OpenAI 호환 /v1/chat/completions SSE 스트림을 제공하는 모의 튜터 서버."""
+
+    def __init__(self) -> None:
+        self.received_bodies: list[dict[str, Any]] = []
+        self._server: ThreadingHTTPServer | None = None
+        self._thread: threading.Thread | None = None
+
+    @property
+    def base_url(self) -> str:
+        """모의 튜터 서버의 OpenAI 호환 기본 URL을 반환한다."""
+        assert self._server is not None
+        host, port = self._server.server_address[:2]
+        host_str = host.decode("utf-8") if isinstance(host, bytes) else str(host)
+        return f"http://{host_str}:{port}/v1"
+
+    def __enter__(self) -> Self:
+        parent = self
+
+        class _Handler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+                return
+
+            def do_POST(self) -> None:  # noqa: N802
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+                body = json.loads(raw)
+                parent.received_bodies.append(body)
+
+                messages = body.get("messages") or []
+                user_text = str(messages[-1].get("content", "")) if messages else ""
+                if "합계 매출액" in user_text:
+                    chunks = [
+                        "<thi",
+                        "nk>HMM 합계 행 확인</think>",
+                        "HMM의 당기 합계 매출액은 ",
+                        "11,700,224백만원입니다.",
+                    ]
+                else:
+                    chunks = [
+                        "<think>컨테이너 연결 매출 확인</th",
+                        "ink>HMM의 당기 컨테이너 매출액은 ",
+                        "10,147,727백만원입니다.",
+                    ]
+
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                for idx, token in enumerate(chunks):
+                    payload = {
+                        "id": f"chatcmpl-e2e-{idx}",
+                        "object": "chat.completion.chunk",
+                        "created": 1700000000,
+                        "model": body.get("model", "mock-14b"),
+                        "choices": [
+                            {
+                                "index": 0,
+                                "delta": {"content": token},
+                                "finish_reason": None,
+                            }
+                        ],
+                    }
+                    self.wfile.write(f"data: {json.dumps(payload, ensure_ascii=False)}\n\n".encode("utf-8"))
+                    self.wfile.flush()
+                done_payload = {
+                    "id": "chatcmpl-e2e-final",
+                    "object": "chat.completion.chunk",
+                    "created": 1700000000,
+                    "model": body.get("model", "mock-14b"),
+                    "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 120, "completion_tokens": 24, "total_tokens": 144},
+                }
+                self.wfile.write(f"data: {json.dumps(done_payload, ensure_ascii=False)}\n\n".encode("utf-8"))
+                self.wfile.write(b"data: [DONE]\n\n")
+                self.wfile.flush()
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread.start()
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        if self._server is not None:
+            self._server.shutdown()
+            self._server.server_close()
+        if self._thread is not None:
+            self._thread.join(timeout=3.0)
+
+
+def _playwright_available() -> bool:
+    """현재 파이썬 환경에서 Playwright 모듈 사용 가능 여부를 확인한다."""
+    if importlib.util.find_spec("playwright") is None:
+        return False
+    return importlib.util.find_spec("playwright.sync_api") is not None
+
+
+def _pick_free_port() -> int:
+    """로컬 루프백에서 사용 가능한 임시 TCP 포트를 할당한다."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+class E2EDemoSmokeTests(unittest.TestCase):
+    """빌드된 SPA·FastAPI·로컬 모의 튜터 14B 서버·배포 자산의 E2E 동작을 검증한다."""
+
+    def _build_app(self, tmp_dir: Path, tutor_base_url: str) -> Any:
+        """로컬 모의 튜터 서버와 빌드된 web/dist에 연결된 FastAPI 앱을 생성한다."""
+        settings = ServiceSettings(
+            default_profile="adaptive_crag",
+            tutor_llm_provider="openai_compat",
+            tutor_llm_base_url=tutor_base_url,
+            tutor_llm_api_key="test-tutor-key",
+            tutor_llm_model="qwen3-14b-e2e-mock",
+            tutor_llm_model_version="qwen3-14b-e2e-mock",
+            dense_backend="none",
+            langfuse_enabled=False,
+            debug_pin="2026",
+            runtime_dir=tmp_dir / "runtime",
+            static_dir=WEB_DIST_DIR,
+            docs_enabled=False,
+            daily_chat_limit=50,
+            rate_limit_per_min=30,
+        )
+        orchestrator = FinDartChatOrchestrator(
+            settings,
+            docs=_sample_e2e_docs(),
+        )
+        return create_app(settings=settings, orchestrator=orchestrator, auto_initialize=True)
+
+    def test_fullstack_spa_health_2turn_sse_docs_and_feedback(self) -> None:
+        """SPA 서빙, 헬스체크, 2턴 SSE 스트리밍, 온디맨드 공시 원문 및 피드백을 종단간 검증한다."""
+        self.assertTrue(
+            (WEB_DIST_DIR / "index.html").is_file(),
+            "E2E 스모크 실행 전 web/dist 빌드가 필요합니다(npm --prefix web run build).",
+        )
+
+        with TemporaryDirectory() as tmp_raw, _LocalMockTutorServer() as mock_tutor:
+            tmp_dir = Path(tmp_raw)
+            with patch.dict(os.environ, {"NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}):
+                app = self._build_app(tmp_dir, mock_tutor.base_url)
+                with TestClient(app) as client:
+                    # 1. SPA HTML 및 해시 자산 immutable 캐시 검증
+                    spa_res = client.get("/")
+                    self.assertEqual(spa_res.status_code, 200)
+                    self.assertIn("text/html", spa_res.headers.get("content-type", ""))
+                    self.assertIn('id="root"', spa_res.text)
+
+                    asset_match = re.search(r"/assets/[A-Za-z0-9._-]+\.js", spa_res.text)
+                    self.assertIsNotNone(asset_match)
+                    assert asset_match is not None
+                    asset_res = client.get(asset_match.group(0))
+                    self.assertEqual(asset_res.status_code, 200)
+                    self.assertIn("immutable", asset_res.headers.get("cache-control", ""))
+
+                    # 2. /api/health/ready 200 ready 검증
+                    health_res = client.get("/api/health/ready")
+                    self.assertEqual(health_res.status_code, 200)
+                    health = health_res.json()
+                    self.assertEqual(health["status"], "ready")
+                    self.assertTrue(health["ready"])
+                    self.assertEqual(health["document_count"], 2)
+                    self.assertEqual(health["llm_provider"], "openai_compat")
+                    self.assertTrue(health["pin_required"])
+
+                    # 3. 1턴 SSE 스트리밍 (디버그 진단 + thinking 분리 검증)
+                    thread_id = "e2e-thread-hmm"
+                    turn1_res = client.post(
+                        "/api/v1/chat/stream",
+                        headers={"X-Debug-Pin": "2026"},
+                        json={
+                            "question": "HMM의 당기 컨테이너 매출액은 얼마인가요?",
+                            "thread_id": thread_id,
+                            "include_diagnostics": True,
+                            "include_thinking": True,
+                        },
+                    )
+                    self.assertEqual(turn1_res.status_code, 200)
+                    self.assertEqual(turn1_res.headers.get("x-accel-buffering"), "no")
+                    turn1_events = _parse_sse_events(turn1_res.text)
+                    event_names = [name for name, _ in turn1_events]
+                    self.assertEqual(event_names[0], "status")
+                    self.assertIn("sources", event_names)
+                    self.assertIn("thinking_delta", event_names)
+                    self.assertIn("delta", event_names)
+                    self.assertIn("diagnostics", event_names)
+                    self.assertEqual(event_names[-1], "done")
+                    self.assertLess(event_names.index("status"), event_names.index("sources"))
+
+                    turn1_done = dict(turn1_events)["done"]
+                    self.assertEqual(turn1_done["status"], "sufficient")
+                    self.assertIn("10,147,727", turn1_done["answer"])
+                    self.assertNotIn("<think>", turn1_done["answer"])
+                    self.assertNotIn("</think>", turn1_done["answer"])
+                    turn1_sources = dict(turn1_events)["sources"]["sources"]
+                    self.assertGreaterEqual(len(turn1_sources), 1)
+                    first_doc_id = turn1_sources[0]["document_id"]
+                    self.assertEqual(first_doc_id, "doc_hmm_e2e_1")
+
+                    # 4. 2턴 후속 질의 SSE 스트리밍 (멀티턴 슬롯·스레드 유지 검증)
+                    turn2_res = client.post(
+                        "/api/v1/chat/stream",
+                        json={
+                            "question": "그럼 합계 매출액은 얼마인가요?",
+                            "thread_id": thread_id,
+                        },
+                    )
+                    self.assertEqual(turn2_res.status_code, 200)
+                    turn2_events = _parse_sse_events(turn2_res.text)
+                    turn2_done = dict(turn2_events)["done"]
+                    self.assertEqual(turn2_done["status"], "sufficient")
+                    self.assertIn("11,700,224", turn2_done["answer"])
+                    self.assertEqual(len(mock_tutor.received_bodies), 2)
+
+                    thread_res = client.get(f"/api/v1/threads/{thread_id}")
+                    self.assertEqual(thread_res.status_code, 200)
+                    thread_body = thread_res.json()
+                    self.assertEqual(len(thread_body["turns"]), 2)
+                    self.assertEqual(thread_body["slot_state"].get("plan", {}).get("company"), "HMM")
+
+                    # 5. 온디맨드 공시 원문 조회 (/api/v1/docs/{id})
+                    doc_res = client.get(f"/api/v1/docs/{first_doc_id}")
+                    self.assertEqual(doc_res.status_code, 200)
+                    doc_body = doc_res.json()
+                    self.assertEqual(doc_body["document_id"], first_doc_id)
+                    self.assertEqual(doc_body["company"], "HMM")
+                    self.assertIn("10,147,727", doc_body["text"])
+                    self.assertGreaterEqual(len(doc_body["outline"]), 1)
+
+                    # 6. 사용자 피드백 저장 (/api/v1/feedback)
+                    fb_res = client.post(
+                        "/api/v1/feedback",
+                        json={
+                            "trace_id": turn1_done["trace_id"],
+                            "rating": "up",
+                            "comment": "E2E 스모크 확인",
+                        },
+                    )
+                    self.assertEqual(fb_res.status_code, 200)
+                    self.assertTrue(fb_res.json()["ok"])
+
+    def test_deployment_manifests_satisfy_security_and_proxy_contracts(self) -> None:
+        """my-cloud ARM64 프로덕션 배포 파일의 보안·네트워크·프록시 계약을 검증한다."""
+        dockerfile_text = (DEPLOYMENT_DIR / "Dockerfile.api").read_text(encoding="utf-8")
+        self.assertIn("FROM node:22-alpine", dockerfile_text)
+        self.assertIn("FROM python:3.12-slim", dockerfile_text)
+        self.assertIn("10001", dockerfile_text)
+        self.assertIn("USER 10001:10001", dockerfile_text)
+        self.assertIn("src.service.app:app", dockerfile_text)
+
+        compose = yaml.safe_load((DEPLOYMENT_DIR / "compose.production.yaml").read_text(encoding="utf-8"))
+        svc = compose["services"]["findart-api"]
+        self.assertNotIn("ports", svc)
+        self.assertTrue(svc["read_only"])
+        self.assertIn("ALL", svc["cap_drop"])
+        self.assertIn("no-new-privileges:true", svc["security_opt"])
+        self.assertEqual(svc["mem_limit"], "7g")
+        self.assertTrue(any("/tmp" in item for item in svc["tmpfs"]))
+        self.assertIn("/opt/findart-qa/data:/opt/findart-qa/data:ro", svc["volumes"])
+        self.assertIn("/opt/findart-qa/runtime:/opt/findart-qa/runtime:rw", svc["volumes"])
+        self.assertIn("/api/health/ready", " ".join(svc["healthcheck"]["test"]))
+        self.assertTrue(compose["networks"]["my-cloud_default"]["external"])
+
+        caddy_text = (DEPLOYMENT_DIR / "Caddyfile.findart.snippet").read_text(encoding="utf-8")
+        self.assertIn("findart.29232923.xyz", caddy_text)
+        self.assertIn("reverse_proxy findart-api:8000", caddy_text)
+        self.assertIn("X-Real-IP", caddy_text)
+        self.assertIn("flush_interval -1", caddy_text)
+
+        env_example = (DEPLOYMENT_DIR / ".env.example").read_text(encoding="utf-8")
+        self.assertIn("TUTOR_LLM_BASE_URL=", env_example)
+        self.assertIn("DEBUG_PIN=", env_example)
+        self.assertNotIn("sk-proj-", env_example)
+        self.assertNotIn("sk-lf-", env_example)
+
+    @unittest.skipUnless(_playwright_available(), "Playwright 파이썬 패키지가 설치되지 않아 헤드리스 브라우저 스모크를 건너뜁니다.")
+    def test_playwright_desktop_and_mobile_viewport_smoke(self) -> None:
+        """Playwright Chromium이 사용 가능할 때 데스크톱/모바일 뷰포트 오버플로우와 콘솔 오류 0건을 검증한다."""
+        from playwright.sync_api import sync_playwright  # type: ignore[import-not-found]
+
+        with TemporaryDirectory() as tmp_raw, _LocalMockTutorServer() as mock_tutor:
+            app = self._build_app(Path(tmp_raw), mock_tutor.base_url)
+            port = _pick_free_port()
+            config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
+            server = uvicorn.Server(config)
+            server_thread = threading.Thread(target=server.run, daemon=True)
+            server_thread.start()
+            try:
+                deadline = time.time() + 10.0
+                while not server.started and time.time() < deadline:
+                    time.sleep(0.05)
+                self.assertTrue(server.started, "uvicorn 테스트 서버 기동 시간 초과")
+
+                with sync_playwright() as p:
+                    browser = p.chromium.launch(headless=True)
+                    try:
+                        for width, height in [(1440, 900), (390, 844)]:
+                            page = browser.new_page(viewport={"width": width, "height": height})
+                            console_errors: list[str] = []
+                            page_errors: list[str] = []
+                            page.on(
+                                "console",
+                                lambda msg: console_errors.append(msg.text)
+                                if msg.type == "error"
+                                else None,
+                            )
+                            page.on("pageerror", lambda err: page_errors.append(str(err)))
+                            page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
+                            overflow = page.evaluate(
+                                "() => document.documentElement.scrollWidth > window.innerWidth"
+                            )
+                            self.assertFalse(overflow, f"뷰포트 {width}x{height}에서 가로 오버플로우 발생")
+                            self.assertEqual(console_errors, [], f"콘솔 오류 발생: {console_errors}")
+                            self.assertEqual(page_errors, [], f"페이지 예외 발생: {page_errors}")
+                            page.close()
+                    finally:
+                        browser.close()
+            finally:
+                server.should_exit = True
+                server_thread.join(timeout=5.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

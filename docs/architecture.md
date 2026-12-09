@@ -8,10 +8,13 @@ FinDart 공시 질의응답에 적용할 코드·모듈·인터페이스 규약�
 
 | 경로 | 현재 구현 상태 | 역할과 승격 대상 |
 | --- | --- | --- |
-| `src/` | `evaluation/` 패키지, `corpus.py`, `baseline.py`, `rag.py`, `postthink.py`, `evaluation_reports.py` 구현 | 팀 공통 모듈. 평가 패키지(`io`, `constants`, `catalog`, `packet`, `numeric`, `grading`, `calibration`, `reporting`)와 데이터 격리·기준선·표·헤더 보존형 공용 BM25 RAG 조립기(`top1_p0`/`top3_multidoc`)·팀 합의 2단계 Post-Think 추론기(`b512g`/`p0lock`)를 배치하며, **서비스 API·RAG 그래프**를 기능별로 추가한다. |
+| `src/` | `evaluation/` 패키지, `corpus.py`, `baseline.py`, `rag.py`, `postthink.py`, `evaluation_reports.py`, `rag_crag/` 패키지, `service/` 패키지 구현 | 팀 공통 모듈. 평가 패키지, 데이터 격리·기준선·공용 BM25 RAG 조립기(`top1_p0`/`top3_multidoc`)·2단계 Post-Think 추론기(`b512g`/`p0lock`), 승격된 Bounded H3 Adaptive-CRAG 코어(`src/rag_crag/`, 교체형 `DenseEncoder` 포함), FastAPI HTTP/SSE·SQLite·PII 마스킹·Langfuse 트레이서 백엔드(`src/service/`) |
 | `scripts/` | `prepare_findart.py`, `prepare_rag_eval.py`, `evaluate.py` 구현 | 팀 공용 데이터 준비, 무누수 RAG Dev 추출·고정 RAG 입력 조립, 배치 평가·보정(`hybrid`/`pure_llm`, `calibrate`) CLI 진입점 |
-| `configs/` | `evaluation/v1/`, `sft-baseline/v1.json` 구현 | 평가 기준(`judge.md`·`pure_judge.md`·`calibration-anchors.json`·`calibration-policy.json`), 공식 고정 세트(`test*.json`·`calibration.json`)·후보 풀(`train-dev.json`), SFT 기준선 고정 설정 |
+| `configs/` | `evaluation/v1/`, `sft-baseline/v1.json`, `sft-postthink/v14.json` 구현 | 평가 기준(`judge.md`·`pure_judge.md`·`calibration-anchors.json`·`calibration-policy.json`), 공식 고정 세트(`test*.json`·`calibration.json`)·후보 풀(`train-dev.json`), SFT 기준선 및 팀 합의 Post-Think 설정 |
 | `tests/` | `test_evaluation.py`, `test_evaluation_modules.py`, `test_pure_judge_calibration.py`, `test_rag_assembly.py`, `test_rag_eval_cli.py`, `test_postthink.py`, `test_common_test.py`, `test_shared_utils.py`, `test_repo_conventions.py` 구현 | 채택한 공통 동작·데이터 분할·평가·순수 LLM Judge 보정·공용 RAG 조립·CLI·Post-Think 추론·저장소 규약 회귀 검사 |
+| `tests_service/` | `test_rag_crag_promotion.py`, `test_service_core.py`, `test_orchestrator_stream.py`, `test_fastapi_endpoints.py`, `test_e2e_demo_smoke.py` 구현 | `src/rag_crag/`·`src/service/`·실시간 SSE·FastAPI 보안 가드·빌드된 SPA 포함 풀스택 E2E 스모크 회귀 검사 |
+| `web/` | Vite + React 19 + TypeScript + Tailwind v4 SPA 구현 | 공시 챗봇 UI, 실시간 SSE 스트리밍, 온디맨드 공시 원문/표 뷰어, 디버그 인스펙터 및 Langfuse 딥링크 |
+| `deployment/` | `Dockerfile.api`, `compose.production.yaml`, `Caddyfile.findart.snippet`, `.env.example`, `README.md` 구현 | `my-cloud` ARM64 단일 컨테이너 프로덕션 패키징, Caddy SSE 무버퍼링 역방향 프록시, 튜터 14B 전환 체크리스트 |
 | `AGENTS.md` / `CLAUDE.md` | 루트 규칙 진입점 구현 | 에이전트 자동 인지용 디렉터리 경계·승격·누수 방지 요약 규약 |
 | `experimentals/` | 팀원별 개인 실험 코드 | `experimentals/<github-id>/<track>/` 아래 개인 실험 ([협업 규약](team-rules.md#개인-실험과-공통-반영) 준수) |
 
@@ -86,6 +89,19 @@ SFT 학습 결과를 RAG 비교(STEP 5)나 FastAPI 시연(STEP 6)에 연결할 �
 - **비공개 Hugging Face Hub 제출 & 새 Colab 복원**:
   - 저장소 주소, **40자리 커밋 SHA**, 기본 모델 ID·리비전(`46105e245750aad3be7fd1d81c21cb03a0e438ed`), 어댑터 설정(`r`, `lora_alpha`), 새 코랩 복원 설정과 **실제 답변 1건 재현 결과**를 남긴다.
   - 튜터 배포 요청 시 **팀·요청 종류 / 저장소·브랜치 / 40자리 커밋 SHA 링크 / 모델 ID·버전(LoRA `r`·학습 방식) / 버전 선택 이유 1줄 / 새 코랩 재현 결과** 6요소를 함께 전달한다.
-- **FastAPI 서비스 응답 & 오류 구분 계약**:
-  - 응답 페이로드에는 **답변(`answer`), 근거 출처(`sources`: `document_id`, 회사·공시 유형·발췌), 모델·어댑터 버전(`model_version`), 처리 시간(`latency_ms`), Langfuse `trace_id`, 상태(`status`)** 를 포함한다.
-  - 입력 검증 실패·검색 근거 없음(`evidence_insufficient`)과 모델 엔드포인트 호출 실패(`model_call_failed`)를 명확히 구분해 반환하고, 동일 `trace_id`로 Langfuse에서 실제 입력·응답·오류를 추적한다.
+- **FastAPI 서비스 응답 & 오류 구분 계약 (`src/service/app.py`)**:
+  - **엔드포인트**:
+    - `GET /api/health/ready`: 코퍼스·검색기 준비 완료 시 `200 ready`, 초기화 실패/미준비 시 fail-closed `503 not_ready`
+    - `POST /api/v1/chat`: 단건 JSON 응답 (`ChatResponse`)
+    - `POST /api/v1/chat/stream`: 실시간 SSE(`Cache-Control: no-cache`, `X-Accel-Buffering: no`), 이벤트 순서 `status -> sources -> [thinking_delta] -> delta -> [diagnostics] -> done` (실패 시 `error`)
+    - `GET /api/v1/docs/{document_id}`: 온디맨드 공시 원문 마크다운·메타데이터·섹션 목차 (`404` 미존재)
+    - `GET /api/v1/companies`: 색인된 발행사 및 공시 유형별 건수 목록
+    - `POST /api/v1/feedback`: 👍/👎 피드백 SQLite 저장 및 Langfuse 점수 내보내기
+    - `GET / DELETE /api/v1/threads/{thread_id}`: 멀티턴 스레드 슬롯·이력 조회 및 삭제 (24h TTL)
+    - `POST /api/v1/debug/verify`: `DEBUG_PIN` 설정 시 디버그 모드 PIN 검증 (`200` / `403`)
+  - **응답 페이로드**: **답변(`answer`), 근거 출처(`sources`: `document_id`, `company`, `doc_type`, `title`, `excerpt`, `line_span`, `score`), 모델·어댑터 버전(`model_version`), 처리 시간(`latency_ms`), Langfuse `trace_id`, 상태(`status`: `sufficient | clarify | evidence_insufficient | model_call_failed | blocked`)** 를 포함한다.
+  - **오류 구분 및 보안 가드**:
+    - 검색 근거 부족(`evidence_insufficient`)·질의 모호(`clarify`)는 14B 호출 전 단락 반환하고, 모델 엔드포인트 호출 실패(`model_call_failed`)와 명확히 분리한다.
+    - `DEBUG_PIN` 설정 시 `include_diagnostics`·`include_thinking` 또는 비기본 RAG 프로필 전환은 `X-Debug-Pin` 불일치 시 `403`으로 차단한다.
+    - IP 슬라이딩 레이트리밋 및 일일 채팅 예산 초과 시 `429`를 반환하며, `DOCS_ENABLED=false`(기본값)에서는 `/docs`·`/openapi.json`을 비활성화한다.
+    - 동일 `trace_id`로 Langfuse에서 라우팅·검색·CRAG·14B 생성·오류·피드백을 연결 추적하고, Langfuse 미설정·장애 시에는 fail-open으로 서비스 응답을 유지한다.

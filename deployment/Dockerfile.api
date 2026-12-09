@@ -1,0 +1,54 @@
+# FinDart QA 단일 컨테이너 프로덕션 이미지 (linux/arm64 및 linux/amd64 호환)
+# Stage 1: Vite React SPA 빌드
+FROM node:22-alpine AS frontend-builder
+
+WORKDIR /build/web
+
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+
+COPY web/ ./
+RUN npm run build
+
+# Stage 2: FastAPI + Adaptive-CRAG + 정적 SPA 서빙 런타임
+FROM python:3.12-slim AS runtime
+
+ARG INSTALL_DENSE_LOCAL=true
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    HOME=/tmp \
+    HF_HOME=/opt/findart-qa/runtime/hf-cache \
+    DATA_DIR=/opt/findart-qa/data \
+    RUNTIME_DIR=/opt/findart-qa/runtime \
+    STATIC_DIR=/app/web/dist \
+    DOCS_ENABLED=false
+
+WORKDIR /app
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 findart \
+    && useradd --uid 10001 --gid 10001 --home-dir /tmp --shell /usr/sbin/nologin findart
+
+COPY pyproject.toml README.md ./
+COPY src/ ./src/
+COPY configs/ ./configs/
+
+RUN if [ "$INSTALL_DENSE_LOCAL" = "true" ]; then \
+        pip install --no-cache-dir ".[service,dense-local]"; \
+    else \
+        pip install --no-cache-dir ".[service]"; \
+    fi
+
+COPY --from=frontend-builder /build/web/dist /app/web/dist
+
+RUN chown -R 10001:10001 /app
+
+USER 10001:10001
+
+EXPOSE 8000
+
+CMD ["uvicorn", "src.service.app:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--proxy-headers", "--forwarded-allow-ips", "*"]

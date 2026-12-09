@@ -1,0 +1,1374 @@
+"""TutorLLMClient, ThinkStreamSplitter, 3프로필 오케스트레이터 및 실시간 SSE 스트리밍 회귀 테스트."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import TracebackType
+from typing import Any, Self
+from unittest.mock import patch
+
+import numpy as np
+
+from src.rag import BM25RetrieverAssembler
+from src.rag_crag.luna_client import LunaClient
+from src.service.config import ServiceSettings
+from src.service.llm_client import (
+    DeterministicMockTutorLLM,
+    ModelCallError,
+    OpenAICompatTutorLLM,
+    ThinkStreamSplitter,
+)
+from src.service.orchestrator import (
+    FinDartChatOrchestrator,
+    SSEEvent,
+    _extract_span_excerpt,
+    _split_contiguous_line_spans,
+)
+from src.service.schemas import ChatRequest, ChatResponse, SourceCitation
+
+
+def _sample_docs() -> list[dict[str, Any]]:
+    """멀티턴·모호성·3프로필 검증용 합성 공시 문서 코퍼스를 반환한다."""
+    hmm_text = (
+        "## 1. 영업실적 요약\n"
+        "(단위 : 백만원, %)\n"
+        "| 사업부문 | 구분 | 당기 매출액 | 전기 매출액 | 비고 |\n"
+        "| --- | --- | ---: | ---: | --- |\n"
+        "| 컨테이너<br>운송 | 연결 | 10,147,727 | 8,200,000 | 주력(*1) |\n"
+        "| | 기타 | 215,063 | 193,300 | (*2) |\n"
+        "| 합계 | | 11,700,224 | 8,400,969 | |\n"
+        "(*1) 정기선 운송 포함\n"
+        "(*2) 터미널운영 및 임대사업 포함"
+    )
+    skt_text = (
+        "## 1. 무선통신 매출\n"
+        "SK텔레콤의 당기 연결 영업수익은 17조 9,406억원이다."
+    )
+    skh_text = (
+        "## 1. 메모리 사업\n"
+        "SK하이닉스의 당기 HBM 매출 비중은 40%를 상회하였다."
+    )
+    kia_text = (
+        "## 1. 생산실적\n"
+        "기아의 2024년 글로벌 총 생산실적은 2,792,385대이다."
+    )
+    return [
+        {
+            "document_id": "doc_hmm_1",
+            "text": hmm_text,
+            "source_references": [
+                {"source_doc_id": 2001, "company": "HMM", "doc_type": "사업보고서"}
+            ],
+        },
+        {
+            "document_id": "doc_skt_2",
+            "text": skt_text,
+            "source_references": [
+                {"source_doc_id": 3001, "company": "SK텔레콤", "doc_type": "사업보고서"}
+            ],
+        },
+        {
+            "document_id": "doc_skh_3",
+            "text": skh_text,
+            "source_references": [
+                {"source_doc_id": 4001, "company": "SK하이닉스", "doc_type": "사업보고서"}
+            ],
+        },
+        {
+            "document_id": "doc_kia_4",
+            "text": kia_text,
+            "source_references": [
+                {"source_doc_id": 5001, "company": "기아", "doc_type": "사업보고서"}
+            ],
+        },
+    ]
+
+
+class _MockDenseEncoder:
+    """네트워크 없이 결정론적으로 동작하는 테스트용 밀집 임베딩 인코더."""
+
+    model_name = "mock-dense"
+    dimensions = 8
+    dtype = "float32"
+
+    def _embed(self, text: str) -> np.ndarray:
+        vec = np.zeros(self.dimensions, dtype=np.float32)
+        if "HMM" in text or "컨테이너" in text or "기타" in text or "매출액" in text:
+            vec[0] = 1.0
+        if "SK텔레콤" in text or "무선통신" in text:
+            vec[1] = 1.0
+        if "SK하이닉스" in text or "HBM" in text:
+            vec[2] = 1.0
+        if "기아" in text or "생산실적" in text:
+            vec[3] = 1.0
+        if float(np.linalg.norm(vec)) == 0.0:
+            vec[7] = 1.0
+        return vec / np.linalg.norm(vec)
+
+    def encode_passages(self, texts: list[str]) -> np.ndarray:
+        """지문 목록을 정규화된 2차원 float32 행렬로 변환한다."""
+        return np.vstack([self._embed(t) for t in texts]).astype(np.float32, copy=False)
+
+    def encode_query(self, query: str) -> np.ndarray:
+        """단일 질의를 정규화된 1차원 float32 벡터로 변환한다."""
+        return self._embed(query)
+
+
+def _test_rag_cfg() -> dict[str, Any]:
+    """테스트용 경량 Adaptive-CRAG 설정 사전을 생성한다."""
+    return {
+        "dense": {
+            "backend": "kure",
+            "model": "mock-dense",
+            "revision": "rev-test",
+            "dimensions": 8,
+            "max_tokens": 512,
+            "batch_size": 4,
+        },
+        "chunking": {"section_max_chars": 800, "table_max_chars": 1500},
+        "retrieval": {
+            "bm25_k1": 1.2,
+            "bm25_b": 0.9,
+            "branch_depth": 10,
+            "rrf_constant": 60,
+            "bm25_weight": 0.5,
+            "dense_weight": 0.5,
+            "top_k": 3,
+            "use_company_filter": True,
+        },
+        "assembly": {
+            "top1_max_chars": 5200,
+            "top3_max_chars": 10800,
+            "top3_shares": [0.48, 0.30, 0.22],
+            "max_doc_chars": 5200,
+            "preview_chars": 1200,
+            "context_documents": 3,
+        },
+        "resolution": {
+            "min_similarity": 0.65,
+            "min_margin": 0.15,
+            "adjacent_key_cost": 0.45,
+        },
+        "luna": {
+            "model": "gpt-5.4-nano",
+            "default_effort": "low",
+            "max_output_tokens": 800,
+            "adaptive_skip_margin": 0.18,
+        },
+        "crag": {"max_hops": 1, "default_mode": "service"},
+    }
+
+
+def _assert_strict_sse_order(
+    testcase: unittest.TestCase,
+    events: list[SSEEvent],
+    *,
+    expect_error: bool = False,
+) -> None:
+    """SSE 이벤트가 status(retrieving) -> sources -> status(warming_up|thinking)/thinking_delta -> delta -> diagnostics -> done|error 순서를 지키는지 검증한다."""
+    order_map = {
+        "sources": 1,
+        "thinking_delta": 2,
+        "delta": 3,
+        "diagnostics": 4,
+        "done": 5,
+        "error": 5,
+    }
+
+    def _event_rank(ev: SSEEvent) -> int:
+        if ev.event == "status":
+            stage = ev.data.get("stage")
+            if stage in {"warming_up", "thinking", "generating"}:
+                return 2
+            return 0
+        return order_map[ev.event]
+
+    names = [ev.event for ev in events]
+    testcase.assertGreaterEqual(len(names), 3)
+    testcase.assertEqual(names[0], "status")
+    testcase.assertIn("sources", names)
+    ranks = [_event_rank(ev) for ev in events]
+    testcase.assertEqual(ranks, sorted(ranks), f"SSE 순서 위반: {names}")
+    if expect_error:
+        testcase.assertEqual(names[-1], "error")
+        testcase.assertNotIn("done", names)
+    else:
+        testcase.assertEqual(names[-1], "done")
+        testcase.assertNotIn("error", names)
+
+
+class ThinkStreamSplitterTest(unittest.TestCase):
+    """ThinkStreamSplitter의 경계 분할 및 태그 누출 방지 동작을 검증한다."""
+
+    def test_single_chunk_and_one_char_splits(self) -> None:
+        raw = "<think>단계 1: 표 확인\n단계 2: 단위 확인</think>\n\nHMM 기타 매출액은 215,063백만원입니다."
+        # 1) 단일 청크 처리
+        s1 = ThinkStreamSplitter()
+        t1, a1 = s1.feed(raw)
+        ft1, fa1 = s1.flush()
+        self.assertEqual(t1 + ft1, "단계 1: 표 확인\n단계 2: 단위 확인")
+        self.assertEqual(a1 + fa1, "HMM 기타 매출액은 215,063백만원입니다.")
+
+        # 2) 1글자 단위 스트리밍 분할 처리
+        s2 = ThinkStreamSplitter()
+        think_buf: list[str] = []
+        ans_buf: list[str] = []
+        for ch in raw:
+            td, ad = s2.feed(ch)
+            think_buf.append(td)
+            ans_buf.append(ad)
+        td, ad = s2.flush()
+        think_buf.append(td)
+        ans_buf.append(ad)
+        thinking = "".join(think_buf)
+        answer = "".join(ans_buf)
+        self.assertEqual(thinking, "단계 1: 표 확인\n단계 2: 단위 확인")
+        self.assertEqual(answer, "HMM 기타 매출액은 215,063백만원입니다.")
+        self.assertNotIn("<think>", answer)
+        self.assertNotIn("</think>", answer)
+        self.assertNotIn("<think>", thinking)
+        self.assertNotIn("</think>", thinking)
+
+    def test_arbitrary_boundaries_and_false_tag_prefixes(self) -> None:
+        chunks = [
+            "비율 < 10%이며 <th",
+            " 헤더는 일반 텍스트이고 <th",
+            "ink>내부 <th",
+            " 추론</th",
+            "ink>\n\n최종 결과는 > 5%입니다.",
+        ]
+        splitter = ThinkStreamSplitter()
+        t_parts: list[str] = []
+        a_parts: list[str] = []
+        for chunk in chunks:
+            td, ad = splitter.feed(chunk)
+            t_parts.append(td)
+            a_parts.append(ad)
+        td, ad = splitter.flush()
+        t_parts.append(td)
+        a_parts.append(ad)
+        self.assertEqual("".join(t_parts), "내부 <th 추론")
+        self.assertEqual(
+            "".join(a_parts),
+            "비율 < 10%이며 <th 헤더는 일반 텍스트이고 \n\n최종 결과는 > 5%입니다.",
+        )
+
+    def test_unclosed_think_block_never_leaks_into_answer(self) -> None:
+        splitter = ThinkStreamSplitter()
+        t_parts: list[str] = []
+        a_parts: list[str] = []
+        for ch in "<think>중단된 추론</thi":
+            td, ad = splitter.feed(ch)
+            t_parts.append(td)
+            a_parts.append(ad)
+        td, ad = splitter.flush()
+        t_parts.append(td)
+        a_parts.append(ad)
+        self.assertEqual("".join(t_parts), "중단된 추론</thi")
+        self.assertEqual("".join(a_parts), "")
+
+
+class OrchestratorProfilesAndMultiturnTest(unittest.TestCase):
+    """3개 RAG 프로필, 멀티턴 SQLite 슬롯 유지, clarify/evidence_insufficient 단락 분기를 검증한다."""
+
+    def _build_orchestrator(
+        self,
+        runtime_dir: Path,
+        *,
+        luna: LunaClient | None = None,
+        llm_client: Any | None = None,
+    ) -> FinDartChatOrchestrator:
+        settings = ServiceSettings.load("test", env={}).model_copy(
+            update={
+                "runtime_dir": runtime_dir,
+                "tutor_llm_provider": "mock",
+                "tutor_llm_model_version": "mock-grounded-v1",
+                "langfuse_enabled": False,
+            }
+        )
+        orch = FinDartChatOrchestrator(
+            settings,
+            docs=_sample_docs(),
+            luna_client=luna,
+            llm_client=llm_client or DeterministicMockTutorLLM(emit_thinking=True),
+            dense_encoder=_MockDenseEncoder(),
+            rag_cfg=_test_rag_cfg(),
+            use_dense=True,
+        )
+        orch.initialize()
+        return orch
+
+    def test_all_three_profiles_and_luna_lossless_fallback(self) -> None:
+        with TemporaryDirectory() as tmp:
+            runtime_dir = Path(tmp) / "runtime"
+            luna_calls: list[str] = []
+
+            def _fake_transport(**kwargs: Any) -> tuple[str, dict[str, int]]:
+                schema_name = kwargs["schema_name"]
+                luna_calls.append(schema_name)
+                if schema_name == "StageBSelection":
+                    payload = {
+                        "selected_docs": [
+                            {
+                                "doc_id": "doc_hmm_1",
+                                "keep_mode": "full_focused",
+                                "section_ids": [],
+                                "table_ids": [],
+                                "reason": "HMM 매출 표 포함",
+                            }
+                        ],
+                        "sufficiency": "sufficient",
+                        "expand_requests": [],
+                        "rewritten_query": None,
+                        "generation_mode": "b512g",
+                        "clarify_message": None,
+                    }
+                    return json.dumps(payload, ensure_ascii=False), {
+                        "input_tokens": 100,
+                        "output_tokens": 40,
+                        "reasoning_tokens": 0,
+                    }
+                payload = {
+                    "standalone_query": "HMM 기타 부문 매출액은?",
+                    "action": "search",
+                    "history_turns_needed": [],
+                    "company_hint": "HMM",
+                    "search_hints": [],
+                    "clarify_message": None,
+                }
+                return json.dumps(payload, ensure_ascii=False), {
+                    "input_tokens": 60,
+                    "output_tokens": 20,
+                    "reasoning_tokens": 0,
+                }
+
+            luna = LunaClient(model="gpt-5.4-nano", transport=_fake_transport)
+            orch = self._build_orchestrator(runtime_dir, luna=luna)
+            try:
+                # 1) adaptive_crag 프로필: diagnostics + thinking_delta 포함 스트리밍 검증
+                async def _collect(req: ChatRequest) -> list[SSEEvent]:
+                    return [ev async for ev in orch.stream_chat(req)]
+
+                ev_crag = asyncio.run(
+                    _collect(
+                        ChatRequest(
+                            question="HMM 기타 부문 당기 매출액은?",
+                            profile="adaptive_crag",
+                            include_diagnostics=True,
+                            include_thinking=True,
+                        )
+                    )
+                )
+                _assert_strict_sse_order(self, ev_crag)
+                done_crag = ChatResponse.model_validate(ev_crag[-1].data)
+                self.assertEqual(done_crag.status, "sufficient")
+                self.assertEqual(done_crag.profile, "adaptive_crag")
+                self.assertEqual(done_crag.sources[0].document_id, "doc_hmm_1")
+                self.assertGreater(len(done_crag.sources[0].line_span), 0)
+                self.assertNotIn("<think>", done_crag.answer)
+                self.assertTrue(any(ev.event == "thinking_delta" for ev in ev_crag))
+                self.assertTrue(any(ev.event == "diagnostics" for ev in ev_crag))
+
+                # 2) hybrid_no_luna 프로필: Luna 호출 0회 검증
+                before_calls = len(luna_calls)
+                ev_hybrid = asyncio.run(
+                    _collect(
+                        ChatRequest(
+                            question="기아 2024년 글로벌 생산실적은?",
+                            profile="hybrid_no_luna",
+                            include_diagnostics=True,
+                        )
+                    )
+                )
+                _assert_strict_sse_order(self, ev_hybrid)
+                self.assertEqual(len(luna_calls), before_calls)
+                done_hybrid = ChatResponse.model_validate(ev_hybrid[-1].data)
+                self.assertEqual(done_hybrid.status, "sufficient")
+                self.assertEqual(done_hybrid.profile, "hybrid_no_luna")
+                self.assertEqual(done_hybrid.sources[0].document_id, "doc_kia_4")
+
+                # 3) bm25_top3 프로필: src/rag.py assemble_top3_multidoc 호출 검증
+                with patch.object(
+                    BM25RetrieverAssembler,
+                    "assemble_top3_multidoc",
+                    wraps=orch.bm25_assembler.assemble_top3_multidoc,
+                ) as spy_bm25:
+                    ev_bm25 = asyncio.run(
+                        _collect(
+                            ChatRequest(
+                                question="SK하이닉스 HBM 매출 비중은?",
+                                profile="bm25_top3",
+                                include_diagnostics=True,
+                            )
+                        )
+                    )
+                    spy_bm25.assert_called_once()
+                _assert_strict_sse_order(self, ev_bm25)
+                done_bm25 = ChatResponse.model_validate(ev_bm25[-1].data)
+                self.assertEqual(done_bm25.status, "sufficient")
+                self.assertEqual(done_bm25.profile, "bm25_top3")
+                self.assertEqual(done_bm25.sources[0].document_id, "doc_skh_3")
+
+                # 4) adaptive_crag에서 Luna 예외 시 hybrid_no_luna로 무손실 폴백 검증
+                def _failing_transport(**kwargs: Any) -> tuple[str, dict[str, int]]:
+                    raise RuntimeError("luna temporary outage")
+
+                broken_luna = LunaClient(model="gpt-5.4-nano", transport=_failing_transport)
+                orch_fb = self._build_orchestrator(
+                    Path(tmp) / "runtime_fb",
+                    luna=broken_luna,
+                )
+                try:
+                    ev_fb = asyncio.run(
+                        _collect_from(
+                            orch_fb,
+                            ChatRequest(
+                                question="컨테이너 운송과 기타 매출액을 비교해줘",
+                                profile="adaptive_crag",
+                                include_diagnostics=True,
+                            ),
+                        )
+                    )
+                    _assert_strict_sse_order(self, ev_fb)
+                    done_fb = ChatResponse.model_validate(ev_fb[-1].data)
+                    self.assertEqual(done_fb.status, "sufficient")
+                    self.assertIsNotNone(done_fb.diagnostics)
+                    assert done_fb.diagnostics is not None
+                    self.assertTrue(done_fb.diagnostics.fallback_used)
+                    self.assertIn("stage_b", done_fb.diagnostics.fallback_reason or "")
+                finally:
+                    asyncio.run(orch_fb.shutdown())
+            finally:
+                asyncio.run(orch.shutdown())
+
+    def test_two_turn_sqlite_slot_persistence_and_short_circuits(self) -> None:
+        with TemporaryDirectory() as tmp:
+            runtime_dir = Path(tmp) / "runtime"
+            spy_llm = _CountingMockLLM()
+
+            # 1턴 실행 후 오케스트레이터를 새로 생성해도 SQLite에서 슬롯이 복원되는지 검증한다.
+            orch1 = self._build_orchestrator(runtime_dir, llm_client=spy_llm)
+            try:
+                resp1 = asyncio.run(
+                    orch1.chat(
+                        ChatRequest(
+                            question="HMM 기타 부문 당기 매출액은?",
+                            thread_id="thread-sql-1",
+                            profile="adaptive_crag",
+                            include_diagnostics=True,
+                        )
+                    )
+                )
+                self.assertEqual(resp1.status, "sufficient")
+                self.assertEqual(resp1.sources[0].document_id, "doc_hmm_1")
+                self.assertEqual(spy_llm.call_count, 1)
+
+                stored = orch1.storage.get_thread("thread-sql-1")
+                self.assertIsNotNone(stored)
+                assert stored is not None
+                self.assertEqual(stored["slot_state"]["plan"]["company"], "HMM")
+                self.assertEqual(len(stored["turn_history"]), 1)
+            finally:
+                asyncio.run(orch1.shutdown())
+
+            # 새 오케스트레이터 인스턴스가 동일 SQLite에서 2턴 후속 질의의 HMM 슬롯을 이어받는다.
+            orch2 = self._build_orchestrator(runtime_dir, llm_client=spy_llm)
+            try:
+                resp2 = asyncio.run(
+                    orch2.chat(
+                        ChatRequest(
+                            question="그럼 전기 매출액은?",
+                            thread_id="thread-sql-1",
+                            profile="adaptive_crag",
+                            include_diagnostics=True,
+                        )
+                    )
+                )
+                self.assertEqual(resp2.status, "sufficient")
+                self.assertEqual(resp2.sources[0].document_id, "doc_hmm_1")
+                self.assertIsNotNone(resp2.diagnostics)
+                assert resp2.diagnostics is not None
+                self.assertEqual(resp2.diagnostics.tracked_slots.get("company"), "HMM")
+                self.assertEqual(spy_llm.call_count, 2)
+
+                # 모호한 접두어('SK')는 14B 호출 없이 clarify 단락 분기해야 한다.
+                calls_before = spy_llm.call_count
+                ev_clarify = asyncio.run(
+                    _collect_from(
+                        orch2,
+                        ChatRequest(
+                            question="SK 매출액 알려줘",
+                            thread_id="thread-clarify",
+                            profile="adaptive_crag",
+                        ),
+                    )
+                )
+                _assert_strict_sse_order(self, ev_clarify)
+                done_clarify = ChatResponse.model_validate(ev_clarify[-1].data)
+                self.assertEqual(done_clarify.status, "clarify")
+                self.assertEqual(done_clarify.sources, [])
+                self.assertEqual(spy_llm.call_count, calls_before)
+
+                # 색인에 0건인 공시유형 한정 요청은 14B 호출 없이 evidence_insufficient 단락 분기해야 한다.
+                ev_insuff = asyncio.run(
+                    _collect_from(
+                        orch2,
+                        ChatRequest(
+                            question="HMM 투자설명서에서만 매출액 알려줘",
+                            thread_id="thread-insuff",
+                            profile="adaptive_crag",
+                        ),
+                    )
+                )
+                _assert_strict_sse_order(self, ev_insuff)
+                done_insuff = ChatResponse.model_validate(ev_insuff[-1].data)
+                self.assertEqual(done_insuff.status, "evidence_insufficient")
+                self.assertEqual(done_insuff.sources, [])
+                self.assertEqual(spy_llm.call_count, calls_before)
+
+                # bm25_top3에서도 어휘 일치 점수가 0이면 14B 호출 없이 evidence_insufficient를 반환해야 한다.
+                ev_bm25_insuff = asyncio.run(
+                    _collect_from(
+                        orch2,
+                        ChatRequest(
+                            question="zzzzqqqqxxxx 존재하지않는키워드",
+                            thread_id="thread-bm25-insuff",
+                            profile="bm25_top3",
+                        ),
+                    )
+                )
+                _assert_strict_sse_order(self, ev_bm25_insuff)
+                done_bm25_insuff = ChatResponse.model_validate(ev_bm25_insuff[-1].data)
+                self.assertEqual(done_bm25_insuff.status, "evidence_insufficient")
+                self.assertEqual(spy_llm.call_count, calls_before)
+            finally:
+                asyncio.run(orch2.shutdown())
+
+
+class _CountingMockLLM(DeterministicMockTutorLLM):
+    """호출 횟수를 집계해 clarify/evidence_insufficient 단락 분기를 검증하는 모의 LLM."""
+
+    def __init__(self) -> None:
+        super().__init__(model_version="mock-counting-v1", emit_thinking=False)
+        self.call_count = 0
+
+    async def stream_chat(self, messages: list[dict[str, str]], **kwargs: Any):
+        """호출 횟수를 증가시킨 뒤 부모 모의 스트림을 위임한다."""
+        self.call_count += 1
+        async for chunk in super().stream_chat(messages, **kwargs):
+            yield chunk
+
+
+async def _collect_from(
+    orch: FinDartChatOrchestrator,
+    req: ChatRequest,
+) -> list[SSEEvent]:
+    """오케스트레이터 스트림 이벤트를 리스트로 수집하는 테스트 헬퍼."""
+    return [ev async for ev in orch.stream_chat(req)]
+
+
+class _MockOpenAIServer:
+    """로컬 OpenAI 호환 /v1/chat/completions 테스트 서버(stream=True, stream=False 폴백, HTTP 500)."""
+
+    def __init__(self, mode: str, *, delay_sec: float = 0.0) -> None:
+        self.mode = mode
+        self.delay_sec = delay_sec
+        self.requests: list[dict[str, Any]] = []
+        self.active_count = 0
+        self.max_concurrent_observed = 0
+        self._state_lock = threading.Lock()
+        parent = self
+
+        class _Handler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: Any) -> None:
+                return
+
+            def do_POST(self) -> None:
+                with parent._state_lock:
+                    parent.active_count += 1
+                    parent.max_concurrent_observed = max(
+                        parent.max_concurrent_observed, parent.active_count
+                    )
+                try:
+                    if parent.delay_sec > 0.0:
+                        time.sleep(parent.delay_sec)
+                    self._handle_post()
+                finally:
+                    with parent._state_lock:
+                        parent.active_count -= 1
+
+            def _handle_post(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw_body = self.rfile.read(length).decode("utf-8")
+                body = json.loads(raw_body) if raw_body else {}
+                parent.requests.append(body)
+
+                if parent.mode == "error_500":
+                    payload = json.dumps(
+                        {"error": {"message": "upstream gpu oom", "type": "server_error"}}
+                    ).encode()
+                    self.send_response(500)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload)
+                    return
+
+                if parent.mode == "fallback_non_stream" and body.get("stream"):
+                    payload = json.dumps(
+                        {
+                            "error": {
+                                "message": "streaming not supported by backend",
+                                "type": "invalid_request_error",
+                            }
+                        }
+                    ).encode()
+                    self.send_response(400)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload)
+                    return
+
+                if not body.get("stream"):
+                    resp_obj = {
+                        "id": "chatcmpl-nonstream-1",
+                        "object": "chat.completion",
+                        "created": 1770000000,
+                        "model": body.get("model", "qwen3-14b"),
+                        "choices": [
+                            {
+                                "index": 0,
+                                "message": {
+                                    "role": "assistant",
+                                    "content": "<think>비스트리밍 추론</think>\n\n비스트리밍 폴백 답변: 215,063백만원",
+                                },
+                                "finish_reason": "stop",
+                            }
+                        ],
+                        "usage": {
+                            "prompt_tokens": 55,
+                            "completion_tokens": 18,
+                            "total_tokens": 73,
+                        },
+                    }
+                    payload = json.dumps(resp_obj, ensure_ascii=False).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload)
+                    return
+
+                # stream=True SSE 응답 (태그 경계를 임의로 분할 전송)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                pieces = [
+                    "<th",
+                    "ink>표 단위는 백만원</th",
+                    "ink>\n\nHMM 기타 매출액은 ",
+                    "215,063백만원입니다.",
+                ]
+                for idx, piece in enumerate(pieces):
+                    chunk = {
+                        "id": "chatcmpl-stream-1",
+                        "object": "chat.completion.chunk",
+                        "created": 1770000000,
+                        "model": body.get("model", "qwen3-14b"),
+                        "choices": [
+                            {
+                                "index": 0,
+                                "delta": {"role": "assistant", "content": piece}
+                                if idx == 0
+                                else {"content": piece},
+                                "finish_reason": None,
+                            }
+                        ],
+                    }
+                    self.wfile.write(
+                        f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n".encode()
+                    )
+                    self.wfile.flush()
+
+                usage_chunk = {
+                    "id": "chatcmpl-stream-1",
+                    "object": "chat.completion.chunk",
+                    "created": 1770000000,
+                    "model": body.get("model", "qwen3-14b"),
+                    "choices": [],
+                    "usage": {
+                        "prompt_tokens": 80,
+                        "completion_tokens": 22,
+                        "total_tokens": 102,
+                    },
+                }
+                self.wfile.write(
+                    f"data: {json.dumps(usage_chunk, ensure_ascii=False)}\n\n".encode()
+                )
+                self.wfile.write(b"data: [DONE]\n\n")
+                self.wfile.flush()
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        self.port = self._server.server_address[1]
+        self.base_url = f"http://127.0.0.1:{self.port}/v1"
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+
+    def __enter__(self) -> Self:
+        self._thread.start()
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(timeout=2.0)
+
+
+class LiveMockOpenAICompatServerTest(unittest.TestCase):
+    """로컬 OpenAI 호환 모의 HTTP 서버 대상 stream=True, stream=False 폴백, HTTP 500 검증."""
+
+    def _make_orchestrator(
+        self,
+        runtime_dir: Path,
+        base_url: str,
+    ) -> FinDartChatOrchestrator:
+        settings = ServiceSettings.load("test", env={}).model_copy(
+            update={
+                "runtime_dir": runtime_dir,
+                "tutor_llm_provider": "openai_compat",
+                "tutor_llm_base_url": base_url,
+                "tutor_llm_api_key": "sk-local-test",
+                "tutor_llm_model": "findart-qwen3-14b",
+                "tutor_llm_model_version": "v14_a1_postthink_dual",
+                "tutor_llm_extra_body": {
+                    "chat_template_kwargs": {"enable_thinking": False}
+                },
+                "langfuse_enabled": False,
+            }
+        )
+        orch = FinDartChatOrchestrator(
+            settings,
+            docs=_sample_docs(),
+            dense_encoder=_MockDenseEncoder(),
+            rag_cfg=_test_rag_cfg(),
+            use_dense=True,
+        )
+        orch.initialize()
+        return orch
+
+    def test_live_stream_true_separates_think_and_reports_usage(self) -> None:
+        with _MockOpenAIServer("stream") as srv, TemporaryDirectory() as tmp:
+            orch = self._make_orchestrator(Path(tmp) / "runtime", srv.base_url)
+            try:
+                events = asyncio.run(
+                    _collect_from(
+                        orch,
+                        ChatRequest(
+                            question="HMM 기타 부문 당기 매출액은?",
+                            profile="hybrid_no_luna",
+                            include_diagnostics=True,
+                            include_thinking=True,
+                        ),
+                    )
+                )
+                _assert_strict_sse_order(self, events)
+                thinking_chunks = [
+                    ev.data["delta"] for ev in events if ev.event == "thinking_delta"
+                ]
+                delta_chunks = [ev.data["delta"] for ev in events if ev.event == "delta"]
+                done = ChatResponse.model_validate(events[-1].data)
+
+                self.assertEqual("".join(thinking_chunks), "표 단위는 백만원")
+                self.assertEqual(
+                    "".join(delta_chunks), "HMM 기타 매출액은 215,063백만원입니다."
+                )
+                self.assertEqual(done.status, "sufficient")
+                self.assertEqual(done.answer, "HMM 기타 매출액은 215,063백만원입니다.")
+                self.assertEqual(done.model_version, "v14_a1_postthink_dual")
+                self.assertIsNotNone(done.diagnostics)
+                assert done.diagnostics is not None
+                self.assertEqual(done.diagnostics.usage.get("input"), 80)
+                self.assertEqual(done.diagnostics.usage.get("output"), 22)
+
+                # stream_options.include_usage와 extra_body가 실제 HTTP 본문에 전달되었는지 확인한다.
+                self.assertEqual(len(srv.requests), 1)
+                sent = srv.requests[0]
+                self.assertTrue(sent.get("stream"))
+                self.assertEqual(sent.get("stream_options"), {"include_usage": True})
+                self.assertEqual(
+                    sent.get("chat_template_kwargs"), {"enable_thinking": False}
+                )
+
+                # 일반 모드(include_thinking=False, include_diagnostics=False)에서는 thinking_delta 미노출 및 태그 무누출 확인
+                normal_events = asyncio.run(
+                    _collect_from(
+                        orch,
+                        ChatRequest(
+                            question="HMM 기타 부문 당기 매출액은?",
+                            profile="hybrid_no_luna",
+                            include_diagnostics=False,
+                            include_thinking=False,
+                        ),
+                    )
+                )
+                _assert_strict_sse_order(self, normal_events)
+                self.assertFalse(any(ev.event == "thinking_delta" for ev in normal_events))
+                self.assertFalse(any(ev.event == "diagnostics" for ev in normal_events))
+                normal_done = ChatResponse.model_validate(normal_events[-1].data)
+                self.assertEqual(
+                    normal_done.answer, "HMM 기타 매출액은 215,063백만원입니다."
+                )
+                self.assertIsNone(normal_done.thinking)
+                self.assertNotIn("<think>", normal_done.answer)
+            finally:
+                asyncio.run(orch.shutdown())
+
+    def test_live_semaphore_limits_concurrency(self) -> None:
+        with _MockOpenAIServer("stream", delay_sec=0.08) as srv:
+            client = OpenAICompatTutorLLM(
+                base_url=srv.base_url,
+                api_key="sk-local-test",
+                model="findart-qwen3-14b",
+                max_concurrency=1,
+            )
+
+            async def _run_two() -> None:
+                async def _one() -> str:
+                    parts: list[str] = []
+                    async for ch in client.stream_chat(
+                        [{"role": "user", "content": "동시성 확인"}]
+                    ):
+                        if ch.kind == "delta":
+                            parts.append(ch.text)
+                    return "".join(parts)
+
+                try:
+                    r1, r2 = await asyncio.gather(_one(), _one())
+                    self.assertIn("215,063", r1)
+                    self.assertIn("215,063", r2)
+                finally:
+                    await client.close()
+
+            asyncio.run(_run_two())
+            self.assertEqual(srv.max_concurrent_observed, 1)
+
+    def test_live_stream_false_fallback_when_streaming_rejected(self) -> None:
+        with _MockOpenAIServer("fallback_non_stream") as srv, TemporaryDirectory() as tmp:
+            orch = self._make_orchestrator(Path(tmp) / "runtime", srv.base_url)
+            try:
+                events = asyncio.run(
+                    _collect_from(
+                        orch,
+                        ChatRequest(
+                            question="HMM 기타 부문 당기 매출액은?",
+                            profile="hybrid_no_luna",
+                            include_diagnostics=True,
+                            include_thinking=True,
+                        ),
+                    )
+                )
+                _assert_strict_sse_order(self, events)
+                done = ChatResponse.model_validate(events[-1].data)
+                self.assertEqual(done.status, "sufficient")
+                self.assertEqual(done.answer, "비스트리밍 폴백 답변: 215,063백만원")
+                self.assertEqual(done.thinking, "비스트리밍 추론")
+                self.assertNotIn("<think>", done.answer)
+
+                # 1차 stream=True(400) 후 2차 stream=False(200) 폴백 호출을 확인한다.
+                self.assertEqual(len(srv.requests), 2)
+                self.assertTrue(srv.requests[0].get("stream"))
+                self.assertFalse(srv.requests[1].get("stream"))
+            finally:
+                asyncio.run(orch.shutdown())
+
+    def test_live_http_500_maps_to_model_call_failed(self) -> None:
+        with _MockOpenAIServer("error_500") as srv, TemporaryDirectory() as tmp:
+            # 1) OpenAICompatTutorLLM 직접 호출 시 ModelCallError로 정규화되는지 확인한다.
+            client = OpenAICompatTutorLLM(
+                base_url=srv.base_url,
+                api_key="sk-local-test",
+                model="findart-qwen3-14b",
+                model_version="v14_a1_postthink_dual",
+            )
+
+            async def _drain() -> None:
+                try:
+                    async for _ in client.stream_chat(
+                        [{"role": "user", "content": "테스트"}]
+                    ):
+                        pass
+                finally:
+                    await client.close()
+
+            with self.assertRaises(ModelCallError) as ctx:
+                asyncio.run(_drain())
+            self.assertEqual(ctx.exception.status_code, 500)
+
+            # 2) 오케스트레이터 SSE 스트림과 단건 chat()이 status=model_call_failed를 반환하는지 확인한다.
+            orch = self._make_orchestrator(Path(tmp) / "runtime", srv.base_url)
+            try:
+                events = asyncio.run(
+                    _collect_from(
+                        orch,
+                        ChatRequest(
+                            question="HMM 기타 부문 당기 매출액은?",
+                            profile="hybrid_no_luna",
+                            include_diagnostics=True,
+                        ),
+                    )
+                )
+                _assert_strict_sse_order(self, events, expect_error=True)
+                err = events[-1].data
+                self.assertEqual(err["status"], "model_call_failed")
+                self.assertGreater(len(err["sources"]), 0)
+                self.assertTrue(bool(err["trace_id"]))
+
+                resp = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="HMM 기타 부문 당기 매출액은?",
+                            profile="hybrid_no_luna",
+                        )
+                    )
+                )
+                self.assertEqual(resp.status, "model_call_failed")
+                self.assertEqual(resp.sources[0].document_id, "doc_hmm_1")
+            finally:
+                asyncio.run(orch.shutdown())
+
+
+class OrchestratorContextBudgetAndTelemetryTest(unittest.TestCase):
+    """8192 선제 문맥 상한, thinking_mode 전달, SSE 상태 이벤트 및 Langfuse 메타데이터를 검증한다."""
+
+    def test_proactive_context_cap_enforced_across_all_three_profiles(self) -> None:
+        long_body = "\n".join(
+            f"| 항목{i} | 연결 | {100000 + i:,} | {90000 + i:,} | 비고{i} |"
+            for i in range(250)
+        )
+        long_docs = [
+            {
+                "document_id": "doc_hmm_long_1",
+                "text": (
+                    "## 1. 영업실적 요약\n"
+                    "(단위 : 백만원)\n"
+                    "| 사업부문 | 구분 | 당기 매출액 | 전기 매출액 | 비고 |\n"
+                    "| --- | --- | ---: | ---: | --- |\n"
+                    f"{long_body}\n"
+                ),
+                "source_references": [
+                    {"source_doc_id": 2001, "company": "HMM", "doc_type": "사업보고서"}
+                ],
+            },
+            {
+                "document_id": "doc_hmm_long_2",
+                "text": (
+                    "## 2. 지역별 매출\n"
+                    f"{long_body}\n"
+                ),
+                "source_references": [
+                    {"source_doc_id": 2002, "company": "HMM", "doc_type": "분기보고서"}
+                ],
+            },
+        ]
+        captured_messages: dict[str, list[dict[str, str]]] = {}
+
+        class _CapturingLLM(DeterministicMockTutorLLM):
+            async def stream_chat(
+                self,
+                messages: list[dict[str, str]],
+                **kwargs: Any,
+            ):
+                captured_messages["last"] = messages
+                async for ch in super().stream_chat(messages, **kwargs):
+                    yield ch
+
+        with TemporaryDirectory() as tmp:
+            settings = ServiceSettings.load("test", env={}).model_copy(
+                update={
+                    "runtime_dir": Path(tmp) / "runtime",
+                    "dense_backend": "none",
+                    "langfuse_enabled": False,
+                    "tutor_llm_max_context_chars": 1200,
+                }
+            )
+            orch = FinDartChatOrchestrator(
+                settings,
+                docs=long_docs,
+                llm_client=_CapturingLLM(model_version="mock-cap-v1"),
+                use_dense=False,
+            )
+            orch.initialize()
+            try:
+                for profile in ("adaptive_crag", "hybrid_no_luna", "bm25_top3"):
+                    captured_messages.clear()
+                    resp = asyncio.run(
+                        orch.chat(
+                            ChatRequest(
+                                question="HMM 당기 매출액은?",
+                                profile=profile,  # type: ignore[arg-type]
+                            )
+                        )
+                    )
+                    self.assertEqual(resp.status, "sufficient", profile)
+                    user_msg = captured_messages["last"][-1]["content"]
+                    # 원문 전체(>12,000자)가 아니라 선제 상한(1200자 + 헤더·가이드 여유) 내로 축약되어야 한다.
+                    self.assertLess(
+                        len(user_msg),
+                        2200,
+                        f"{profile} 문맥 길이 초과: {len(user_msg)}",
+                    )
+            finally:
+                asyncio.run(orch.shutdown())
+
+    def test_thinking_mode_forwarding_status_events_and_langfuse_metadata(self) -> None:
+        from langfuse import Langfuse
+        from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+            InMemorySpanExporter,
+        )
+        from src.service.llm_client import LLMStreamChunk
+        from src.service.tracing import ServiceTracer
+
+        recorded_calls: list[dict[str, Any]] = []
+
+        class _TelemetryMockLLM:
+            model_version = "mock-telemetry-v1"
+            provider_name = "mock"
+
+            async def stream_chat(
+                self,
+                messages: list[dict[str, str]],
+                *,
+                max_tokens: int | None = None,
+                temperature: float | None = None,
+                extra_body: dict[str, Any] | None = None,
+                thinking_mode: Any = None,
+                generation_mode_hint: str | None = None,
+            ):
+                recorded_calls.append(
+                    {
+                        "thinking_mode": thinking_mode,
+                        "generation_mode_hint": generation_mode_hint,
+                    }
+                )
+                yield LLMStreamChunk(
+                    kind="status",
+                    status="warming_up",
+                    text="추론 서버를 깨우고 있습니다…",
+                )
+                yield LLMStreamChunk(
+                    kind="status",
+                    status="thinking",
+                    text="공시 근거를 검산하고 있습니다…",
+                )
+                yield LLMStreamChunk(kind="thinking_delta", text="표 수치 검산 완료")
+                yield LLMStreamChunk(kind="delta", text="HMM 기타 매출액은 215,063백만원입니다.")
+                yield LLMStreamChunk(
+                    kind="usage",
+                    usage={"input": 320, "output": 85, "total": 405},
+                )
+                yield LLMStreamChunk(
+                    kind="meta",
+                    metadata={
+                        "thinking_mode_requested": thinking_mode or "postthink_b512g",
+                        "effective_thinking_mode": "b512g_fallback",
+                        "thinking_fallback_reason": "base_model_unavailable",
+                        "max_tokens_clamped": True,
+                        "effective_max_tokens": 640,
+                        "cold_start_retries": 1,
+                        "think_tokens": 45,
+                        "answer_tokens": 40,
+                    },
+                )
+
+            async def close(self) -> None:
+                return
+
+        exporter = InMemorySpanExporter()
+        with TemporaryDirectory() as tmp:
+            settings = ServiceSettings.load("test", env={}).model_copy(
+                update={
+                    "runtime_dir": Path(tmp) / "runtime",
+                    "dense_backend": "none",
+                    "langfuse_enabled": True,
+                    "langfuse_public_key": "pk-test-telemetry-us009",
+                    "langfuse_secret_key": "sk-test-telemetry-us009",
+                    "langfuse_host": "https://lf.example.com",
+                }
+            )
+            lf_client = Langfuse(
+                public_key="pk-test-telemetry-us009",
+                secret_key="sk-test-telemetry-us009",
+                host="https://lf.example.com",
+                tracing_enabled=True,
+                span_exporter=exporter,
+            )
+            tracer = ServiceTracer(settings, client=lf_client)
+            orch = FinDartChatOrchestrator(
+                settings,
+                docs=_sample_docs(),
+                tracer=tracer,
+                llm_client=_TelemetryMockLLM(),
+                use_dense=False,
+            )
+            orch.initialize()
+            try:
+                events = asyncio.run(
+                    _collect_from(
+                        orch,
+                        ChatRequest(
+                            question="HMM 기타 부문 당기 매출액은?",
+                            profile="adaptive_crag",
+                            thinking_mode="adaptive_postthink",
+                            include_diagnostics=True,
+                            include_thinking=True,
+                        ),
+                    )
+                )
+                status_stages = [
+                    ev.data.get("stage") for ev in events if ev.event == "status"
+                ]
+                self.assertIn("retrieving", status_stages)
+                self.assertIn("warming_up", status_stages)
+                self.assertIn("thinking", status_stages)
+
+                self.assertEqual(len(recorded_calls), 1)
+                self.assertEqual(recorded_calls[0]["thinking_mode"], "adaptive_postthink")
+                self.assertIn(recorded_calls[0]["generation_mode_hint"], {"b512g", "p0lock"})
+
+                done = ChatResponse.model_validate(events[-1].data)
+                self.assertIsNotNone(done.diagnostics)
+                assert done.diagnostics is not None
+                self.assertEqual(
+                    done.diagnostics.thinking_mode_requested, "adaptive_postthink"
+                )
+                self.assertEqual(
+                    done.diagnostics.effective_thinking_mode, "b512g_fallback"
+                )
+                self.assertEqual(
+                    done.diagnostics.thinking_fallback_reason, "base_model_unavailable"
+                )
+                self.assertTrue(done.diagnostics.max_tokens_clamped)
+                self.assertEqual(done.diagnostics.effective_max_tokens, 640)
+                self.assertEqual(done.diagnostics.cold_start_retries, 1)
+
+                # Langfuse answer_14b span 메타데이터에 추론·클램핑·토큰 필드가 기록되어야 한다.
+                lf_client.flush()
+                spans = exporter.get_finished_spans()
+                ans_span = next(s for s in spans if s.name == "answer_14b")
+                attrs_blob = json.dumps(dict(ans_span.attributes or {}), ensure_ascii=False)
+                for key in (
+                    "effective_thinking_mode",
+                    "thinking_fallback_reason",
+                    "max_tokens_clamped",
+                    "effective_max_tokens",
+                    "cold_start_retries",
+                    "think_tokens",
+                    "answer_tokens",
+                ):
+                    self.assertIn(key, attrs_blob)
+                self.assertIn("b512g_fallback", attrs_blob)
+                self.assertIn("base_model_unavailable", attrs_blob)
+            finally:
+                asyncio.run(orch.shutdown())
+
+
+class NonContiguousExcerptSplittingTest(unittest.TestCase):
+    """동일 공시 문서 내 비연속 발췌 구간 분리 및 SSE 직렬화를 검증한다."""
+
+    @staticmethod
+    def _long_filing_doc() -> dict[str, Any]:
+        """상단 재무표(5~12행)와 하단 각주(80~95행)가 떨어진 100행 합성 공시 문서를 생성한다."""
+        lines: list[str] = []
+        for idx in range(1, 101):
+            if idx == 4:
+                lines.append("## 1. 영업실적 요약")
+            elif 5 <= idx <= 12:
+                lines.append(f"상단 재무표 항목 {idx}행: 매출액 {idx * 100}백만원")
+            elif idx == 79:
+                lines.append("## 2. 주석 및 각주")
+            elif 80 <= idx <= 95:
+                lines.append(f"하단 각주 설명 {idx}행: 연결 기준 주석 내용")
+            else:
+                lines.append(f"일반 본문 {idx}행")
+        return {
+            "document_id": "doc_long_hmm",
+            "text": "\n".join(lines),
+            "source_references": [
+                {"source_doc_id": 9001, "company": "HMM", "doc_type": "사업보고서"}
+            ],
+        }
+
+    def test_split_contiguous_line_spans_pure_helper(self) -> None:
+        self.assertEqual(_split_contiguous_line_spans([]), [])
+        self.assertEqual(
+            _split_contiguous_line_spans(list(range(10, 21))),
+            [(10, 20)],
+        )
+        # 간격 5 이하는 하나로 유지하고 6 이상은 분리한다.
+        self.assertEqual(_split_contiguous_line_spans([10, 15]), [(10, 15)])
+        self.assertEqual(_split_contiguous_line_spans([10, 16]), [(10, 10), (16, 16)])
+        # 비정렬·중복 입력에서도 정확한 구간으로 분리한다.
+        disjoint = list(range(80, 96)) + [5, 6, 7, 12, 5]
+        self.assertEqual(
+            _split_contiguous_line_spans(disjoint, max_gap=5),
+            [(5, 12), (80, 95)],
+        )
+
+    def test_contiguous_single_excerpt_backward_compatibility(self) -> None:
+        with TemporaryDirectory() as tmp:
+            settings = ServiceSettings.load("test", env={}).model_copy(
+                update={
+                    "runtime_dir": Path(tmp) / "runtime",
+                    "dense_backend": "none",
+                    "langfuse_enabled": False,
+                }
+            )
+            orch = FinDartChatOrchestrator(
+                settings,
+                docs=[self._long_filing_doc()],
+                llm_client=DeterministicMockTutorLLM(emit_thinking=False),
+                use_dense=False,
+            )
+            orch.initialize()
+            try:
+                sources = orch._build_sources_from_contexts(
+                    [
+                        {
+                            "document_id": "doc_long_hmm",
+                            "excerpt": "연속 단일 발췌 본문",
+                            "full_source_lines": list(range(10, 21)),
+                        }
+                    ],
+                    {"doc_long_hmm": 0.91},
+                )
+                self.assertEqual(len(sources), 1)
+                src = sources[0]
+                self.assertEqual(src.source_id, "S1")
+                self.assertEqual(src.rank, 1)
+                self.assertEqual(src.document_id, "doc_long_hmm")
+                self.assertEqual(src.line_span, [10, 20])
+                self.assertEqual(src.excerpt, "연속 단일 발췌 본문")
+                self.assertIsNone(src.excerpt_index)
+                self.assertIsNone(src.excerpt_label)
+                self.assertAlmostEqual(src.score or 0.0, 0.91)
+            finally:
+                asyncio.run(orch.shutdown())
+
+    def test_disjoint_multi_excerpt_splitting_and_sse_serialization(self) -> None:
+        with TemporaryDirectory() as tmp:
+            settings = ServiceSettings.load("test", env={}).model_copy(
+                update={
+                    "runtime_dir": Path(tmp) / "runtime",
+                    "dense_backend": "none",
+                    "langfuse_enabled": False,
+                }
+            )
+            long_doc = self._long_filing_doc()
+            other_doc = _sample_docs()[1]
+            orch = FinDartChatOrchestrator(
+                settings,
+                docs=[long_doc, other_doc],
+                llm_client=DeterministicMockTutorLLM(emit_thinking=False),
+                use_dense=False,
+            )
+            orch.initialize()
+            try:
+                assert orch.catalog is not None
+                filing = orch.catalog.filings_by_id["doc_long_hmm"]
+                # _extract_span_excerpt 단건 검증
+                span1_text = _extract_span_excerpt(filing, 5, 12)
+                self.assertIn("상단 재무표 항목 5행", span1_text)
+                self.assertIn("상단 재무표 항목 12행", span1_text)
+                self.assertNotIn("하단 각주 설명", span1_text)
+
+                # 동일 문서 비연속 구간(5..12, 80..95) + 후속 다른 문서 1건
+                sources = orch._build_sources_from_contexts(
+                    [
+                        {
+                            "document_id": "doc_long_hmm",
+                            "excerpt": "합쳐진 전체 발췌",
+                            "full_source_lines": list(range(5, 13)) + list(range(80, 96)),
+                        },
+                        {
+                            "document_id": other_doc["document_id"],
+                            "excerpt": other_doc["text"],
+                            "full_source_lines": [1, 2],
+                        },
+                    ],
+                    {"doc_long_hmm": 0.95, other_doc["document_id"]: 0.72},
+                )
+                self.assertEqual(len(sources), 3)
+
+                s1, s2, s3 = sources
+                self.assertEqual(s1.source_id, "S1")
+                self.assertEqual(s1.rank, 1)
+                self.assertEqual(s1.document_id, "doc_long_hmm")
+                self.assertEqual(s1.company, "HMM")
+                self.assertEqual(s1.doc_type, "사업보고서")
+                self.assertEqual(s1.line_span, [5, 12])
+                self.assertEqual(s1.excerpt_index, 1)
+                self.assertIsNotNone(s1.excerpt_label)
+                self.assertIn("5~12행", s1.excerpt_label or "")
+                self.assertIn("상단 재무표 항목 5행", s1.excerpt)
+                self.assertNotIn("하단 각주 설명", s1.excerpt)
+                self.assertAlmostEqual(s1.score or 0.0, 0.95)
+
+                self.assertEqual(s2.source_id, "S2")
+                self.assertEqual(s2.rank, 2)
+                self.assertEqual(s2.document_id, "doc_long_hmm")
+                self.assertEqual(s2.company, s1.company)
+                self.assertEqual(s2.doc_type, s1.doc_type)
+                self.assertEqual(s2.title, s1.title)
+                self.assertEqual(s2.score, s1.score)
+                self.assertEqual(s2.line_span, [80, 95])
+                self.assertEqual(s2.excerpt_index, 2)
+                self.assertIsNotNone(s2.excerpt_label)
+                self.assertIn("80~95행", s2.excerpt_label or "")
+                self.assertIn("하단 각주 설명 80행", s2.excerpt)
+                self.assertNotIn("상단 재무표 항목", s2.excerpt)
+
+                # 후속 문서의 source_id·rank가 끊기지 않고 이어져야 한다.
+                self.assertEqual(s3.source_id, "S3")
+                self.assertEqual(s3.rank, 3)
+                self.assertEqual(s3.document_id, other_doc["document_id"])
+                self.assertIsNone(s3.excerpt_index)
+                self.assertIsNone(s3.excerpt_label)
+
+                # SSE sources 이벤트 직렬화·역직렬화 검증
+                sse_ev = SSEEvent(
+                    event="sources",
+                    data={"sources": [src.model_dump() for src in sources]},
+                )
+                wire = sse_ev.to_sse_wire()
+                self.assertTrue(wire.startswith("event: sources\ndata: "))
+                data_line = wire.splitlines()[1].removeprefix("data: ")
+                parsed_payload = json.loads(data_line)
+                roundtripped = [
+                    SourceCitation.model_validate(item)
+                    for item in parsed_payload["sources"]
+                ]
+                self.assertEqual(len(roundtripped), 3)
+                self.assertEqual(roundtripped[0].excerpt_index, 1)
+                self.assertEqual(roundtripped[1].excerpt_index, 2)
+                self.assertIn("5~12행", roundtripped[0].excerpt_label or "")
+                self.assertIn("80~95행", roundtripped[1].excerpt_label or "")
+                self.assertIsNone(roundtripped[2].excerpt_index)
+            finally:
+                asyncio.run(orch.shutdown())
+
+
+if __name__ == "__main__":
+    unittest.main()

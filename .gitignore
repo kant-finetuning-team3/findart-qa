@@ -1,5 +1,6 @@
 # Data & local experiment outputs
-/data/
+/data
+/runtime
 
 # Python & packaging
 __pycache__/
@@ -15,3 +16,10 @@ dist/
 .env.*
 !.env.example
 .DS_Store
+.venv
+.venv-rag
+
+# Frontend build & dependencies
+web/node_modules
+web/dist
+*.tsbuildinfo

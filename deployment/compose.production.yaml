@@ -1,0 +1,45 @@
+services:
+  findart-api:
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile.api
+      args:
+        INSTALL_DENSE_LOCAL: ${INSTALL_DENSE_LOCAL:-true}
+    image: findart-api:latest
+    container_name: findart-api
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      FINDART_ENV: production
+      HF_HOME: /opt/findart-qa/runtime/hf-cache
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 7g
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=512m
+    volumes:
+      - /opt/findart-qa/data:/opt/findart-qa/data:ro
+      - /opt/findart-qa/runtime:/opt/findart-qa/runtime:rw
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/ready', timeout=5)",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    networks:
+      - my-cloud_default
+
+networks:
+  my-cloud_default:
+    external: true

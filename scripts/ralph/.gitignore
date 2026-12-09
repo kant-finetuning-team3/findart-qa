@@ -1,0 +1,8 @@
+# Ralph 런타임 상태 파일 (브랜치 머지 충돌 방지)
+prd.json
+progress.txt
+eval-report.md
+logs/
+archive/
+.last-branch
+.last-prd.json

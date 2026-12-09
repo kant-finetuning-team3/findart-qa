@@ -14,6 +14,7 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 | [SFT 공식 베이스라인](docs/sft-baseline.md) · [`v1.json`](configs/sft-baseline/v1.json) · [Post-Think `v14.json`](configs/sft-postthink/v14.json) | 고정 기준선(`P0 + greedy`) 스펙, 팀 합의 Post-Think(`v14`) 설정, 4대 약점 표적 | SFT 기준선과 팀 합의 Post-Think 설정을 확인할 때 |
 | [SFT 팀 확정 기준 및 실험 가이드](docs/sft-experiment-guide.md) | `Lock`/`Free` 경계, L4 스모크 실측, SFT Test 200 절차, 일정 | SFT 학습·개인 Dev 선정·최종 평가를 진행할 때 |
 | [공통 Test 결과표와 `init` 기준선](reports/test-results.md) | 팀 공통 200문항 비교 결과 및 Release 파일 링크 | 팀 기준선 점수와 산출물을 내려받을 때 |
+| [프로덕션 배포 가이드](deployment/README.md) | `my-cloud` ARM64 단일 컨테이너 빌드, Caddy SSE 프록시, 튜터 14B 전환 체크리스트 | 시연 서버를 배포하거나 14B 엔드포인트를 연결할 때 |
 
 첫 실험을 시작할 때는 [개인 실험 폴더 규약](docs/team-rules.md#개인-실험-폴더와-src-승격-기준)에서 작업 위치와 템플릿을 확인하고, [공통 기준선과 실험 비교](docs/evaluation.md#공통-기준선과-실험-비교)에서 비교 조건을 맞춥니다.
 
@@ -21,6 +22,7 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 
 ```text
 .
+├── .env.example                 # 비밀 전용 6키 환경변수 템플릿 (FINDART_ENV + 5종 비밀)
 ├── .gitignore
 ├── AGENTS.md
 ├── CLAUDE.md
@@ -38,13 +40,16 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 │   └── .gitkeep
 ├── configs/
 │   ├── evaluation/v1/
+│   ├── service/                 # 2계층 서비스 YAML 설정 (base.yaml + local/production/test.yaml)
 │   ├── sft-baseline/v1.json
 │   └── sft-postthink/v14.json
+├── deployment/                  # my-cloud ARM64 단일 컨테이너 배포 자산 (Dockerfile.api, compose, Caddyfile, .env.example, deploy_my_cloud.sh)
 ├── reports/test-results.md
 ├── scripts/
 │   ├── evaluate.py
 │   ├── prepare_findart.py
-│   └── prepare_rag_eval.py
+│   ├── prepare_rag_eval.py
+│   └── verify_live_hf_endpoint.py # HF vLLM 14B 엔드포인트 4대 검증 CLI (모델 탐색·p0lock·postthink_b512g·8192 클램핑)
 ├── src/
 │   ├── AGENTS.md
 │   ├── __init__.py
@@ -52,18 +57,22 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 │   ├── corpus.py
 │   ├── postthink.py
 │   ├── rag.py
+│   ├── rag_crag/                # 승격된 Bounded H3 Adaptive-CRAG 코어 및 교체형 DenseEncoder
+│   ├── service/                 # FastAPI HTTP/SSE 서버, SQLite 스레드/예산/레이트리밋, PII 마스킹, Langfuse 트레이서
 │   ├── evaluation/              # 계층형 평가 패키지 (io, constants, catalog, packet, numeric, grading, calibration, reporting)
 │   └── evaluation_reports.py    # 하위 호환 리포팅 파사드
-└── tests/
-    ├── test_common_test.py
-    ├── test_evaluation.py
-    ├── test_evaluation_modules.py
-    ├── test_postthink.py
-    ├── test_pure_judge_calibration.py
-    ├── test_rag_assembly.py
-    ├── test_rag_eval_cli.py
-    ├── test_repo_conventions.py
-    └── test_shared_utils.py
+├── tests/
+│   ├── test_common_test.py
+│   ├── test_evaluation.py
+│   ├── test_evaluation_modules.py
+│   ├── test_postthink.py
+│   ├── test_pure_judge_calibration.py
+│   ├── test_rag_assembly.py
+│   ├── test_rag_eval_cli.py
+│   ├── test_repo_conventions.py
+│   └── test_shared_utils.py
+├── tests_service/               # 서비스·Adaptive-CRAG 승격·SSE·재개 가능 Runs API·FastAPI·E2E 스모크 테스트
+└── web/                         # Vite + React 19 + TypeScript + Tailwind v4 공시 챗봇 SPA (재개 가능 스트리밍·근거 원문 트리·즉시 원문 하이라이트 스크롤)
 ```
 
 공통 모듈(`src.*`)은 루트에서 `pip install -e .`로 편집 가능 설치를 하면 경로 조작(`sys.path`) 없이 어디서든 import할 수 있습니다. 데이터 준비 과정에서 각자 환경에 `data/`가 생성됩니다.
@@ -99,3 +108,36 @@ SFT 최종 비교는 [SFT 전용 200개 ID](configs/evaluation/v1/sets/sft-test-
 QA의 `question_id`는 원본 질문 `id`이며, `expected_document_ids`로 근거 문서를 찾습니다. `reference_answers`에는 참고 답변 후보와 모델명을 보존합니다. 실제 학습·개발 자료와 최종 평가 문항을 확정할 때는 [데이터와 평가 규약](docs/evaluation.md#데이터-분할과-근거)을 따릅니다.
 
 `data/`는 Git에서 제외합니다. 원본 데이터는 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)입니다.
+
+## 로컬 공시 챗봇 시연 실행
+
+데이터 준비(`data/prepared/rag_documents.jsonl`)가 끝난 뒤 서비스 의존성을 설치해 FastAPI 백엔드와 Vite 프론트엔드를 로컬에서 바로 시연할 수 있습니다.
+
+서비스 설정은 **2계층 YAML 프로파일**([`configs/service/base.yaml`](configs/service/base.yaml) + `local.yaml` / `production.yaml` / `test.yaml`)과 **6키 비밀 전용 `.env`**([`.env.example`](.env.example): `FINDART_ENV`, `HF_CALL_TOKEN`, `OPENAI_API_KEY`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `DEBUG_PIN`)로 완전 분리되어 있습니다. 튜터 14B 엔드포인트 인증은 단일 키 `HF_CALL_TOKEN`만 사용하며, 활성 프로파일에 필수인 비밀이나 YAML 설정이 누락·오타이면 앱 기동 시점(`ServiceSettings.load()`)에 즉시 `ConfigValidationError`로 Fail-Fast 중단됩니다.
+
+```bash
+# 1) Python 3.12(.python-version) 단일 가상환경(.venv) + 프론트엔드 의존성 설치
+make setup
+
+# 2) 비밀 전용 6키 템플릿 복사 후 필수 비밀 입력 (local 프로파일: HF_CALL_TOKEN, OPENAI_API_KEY, LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY)
+cp .env.example .env
+
+# 3) 풀스택 로컬 개발 서버 동시 실행 (권장: FastAPI API :8001 정적서빙 비활성 + Vite HMR :5173)
+#    - 브라우저 접속: http://127.0.0.1:5173 (/api -> 127.0.0.1:8001 자동 프록시, Ctrl+C로 동시 종료)
+#    - API 포트 변경이 필요할 때: make dev API_PORT=8002
+#    - 비밀 0개 오프라인 모의 풀스택 실행: make dev-mock
+#    - 개별 실행이 필요할 때: make server-dev / make web-dev / make server / make server-mock
+make dev
+
+# 4) 확정 HF vLLM 14B 엔드포인트(6b1793659790a466df7a5b9d.endpoints.huggingface.cloud/v1) 4대 검증
+make verify-hf-mock
+make verify-hf
+```
+
+*(전체 Make 타깃 목록은 `make` 또는 `make help`로 확인할 수 있습니다. `make check`로 회귀·서비스·프론트엔드·채점표 전수 검증을 한 번에 실행합니다.)*
+
+기본 실연동 모드는 [`configs/service/base.yaml`](configs/service/base.yaml)에 정의된 팀 합의 2-Stage Post-Think(`adaptive_postthink`, 명시 모델 `v14_a1_postthink_dual`, 베이스 `qwen3-14b-base`; `qwen3-14b-base` 미존재 시 단일 모델 `b512g_fallback` 자동 폴백)이며 vLLM `8192` 컨텍스트 가드·HTTP 400 자동 클램핑과 Cold-Start 재시도를 내장합니다. 프로덕션 단일 컨테이너 빌드(`web/dist` 통합 서빙) 및 `my-cloud` ARM64 원격 배포([`deployment/deploy_my_cloud.sh`](deployment/deploy_my_cloud.sh)) 절차는 [프로덕션 배포 가이드](deployment/README.md)를 참고합니다.
+
+답변 근거 UX는 백엔드(`src/service/orchestrator.py`)가 단일 공시 내 5행 초과로 떨어진 비연속 발췌 구간을 `excerpt_index`·`excerpt_label` 포함 개별 `SourceCitation`으로 분리하고, 프론트엔드(`web/`)가 동일 공시 발췌를 접이식 번호 트리(`1-1`, `1-2`)로 묶어 표시합니다. 발췌를 클릭하면 `FindartSourcePanel`이 기본 `공시 원문` 탭으로 열리며 활성 근거 위치로 즉시 스크롤되고, 같은 공시의 다른 발췌는 보조 하이라이트 및 상단 점프 칩으로 바로 이동할 수 있습니다.
+
+스트리밍 실행은 2단계 재개 가능 프로토콜(`POST /api/v1/chat/runs` → `GET /api/v1/chat/runs/{run_id}/stream`, `POST /api/v1/chat/runs/{run_id}/cancel`)과 `X-Run-Token`·`Last-Event-ID`/`after` 시퀀스 재생을 사용해 브라우저 새로고침이나 스레드 전환 중에도 백그라운드 14B 생성과 SQLite 저장을 유지하며, 버퍼 만료 시 `GET /api/v1/threads/{thread_id}` SQLite 폴백으로 완료 답변을 자동 복구합니다(`configs/service/base.yaml`의 `service.run_ttl_sec`, `max_buffered_runs`, `stream_heartbeat_sec`). 상세 규약은 [레포 구조와 설계 원칙](docs/architecture.md#4-모델-제출--복원--서비스-응답-최소-규약)을 참고합니다.

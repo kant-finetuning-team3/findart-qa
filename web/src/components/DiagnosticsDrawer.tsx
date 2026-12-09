@@ -1,0 +1,441 @@
+import { useState } from "react";
+import {
+  Activity,
+  Brain,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  ExternalLink,
+  Layers,
+  Timer,
+} from "lucide-react";
+import type { ChatDiagnostics } from "@/lib/rag-api";
+
+export interface DiagnosticsDrawerProps {
+  diagnostics?: ChatDiagnostics | null;
+  thinkingText?: string | null;
+  traceId?: string | null;
+  langfuseTraceUrl?: string | null;
+  profile?: string | null;
+  modelVersion?: string | null;
+  latencyMs?: number | null;
+  errorCode?: string | null;
+}
+
+function formatMs(value: number | null | undefined): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  return `${Math.round(value).toLocaleString()} ms`;
+}
+
+function formatScore(value: number | null | undefined): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  return value.toFixed(4);
+}
+
+export function DiagnosticsDrawer({
+  diagnostics,
+  thinkingText,
+  traceId,
+  langfuseTraceUrl,
+  profile,
+  modelVersion,
+  latencyMs,
+  errorCode,
+}: DiagnosticsDrawerProps) {
+  const [expanded, setExpanded] = useState(false);
+  const [thinkingOpen, setThinkingOpen] = useState(false);
+  const [copiedTrace, setCopiedTrace] = useState(false);
+
+  const effectiveTraceId = diagnostics?.trace_id ?? traceId ?? null;
+  const effectiveLangfuseUrl = diagnostics?.langfuse_trace_url ?? langfuseTraceUrl ?? null;
+  const effectiveThinking = (thinkingText || diagnostics?.thinking_text || "").trim();
+  const effectiveProfile = diagnostics?.profile ?? profile ?? null;
+  const effectiveModel = diagnostics?.model_version ?? modelVersion ?? null;
+  const effectiveTotalMs = diagnostics?.latency_breakdown?.total_ms ?? latencyMs ?? null;
+  const effectiveThinkingMode = diagnostics?.effective_thinking_mode ?? null;
+  const thinkingFallbackReason = diagnostics?.thinking_fallback_reason ?? null;
+  const maxTokensClamped = Boolean(diagnostics?.max_tokens_clamped);
+  const effectiveMaxTokens = diagnostics?.effective_max_tokens ?? null;
+  const coldStartRetries = diagnostics?.cold_start_retries ?? 0;
+
+  if (!diagnostics && !effectiveThinking && !effectiveTraceId && !errorCode) {
+    return null;
+  }
+
+  const slotEntries = Object.entries(diagnostics?.tracked_slots ?? {}).filter(
+    ([, val]) => val !== null && val !== undefined && String(val).trim() !== "",
+  );
+
+  async function handleCopyTraceId() {
+    if (!effectiveTraceId) return;
+    try {
+      await navigator.clipboard.writeText(effectiveTraceId);
+      setCopiedTrace(true);
+      window.setTimeout(() => setCopiedTrace(false), 1800);
+    } catch {
+      // 클립보드 접근 불가 환경에서는 조용히 무시한다.
+    }
+  }
+
+  return (
+    <section
+      aria-label="점검 진단 정보"
+      className="mt-1 rounded-xl border border-slate-200 bg-[#f8fafb] text-xs text-slate-700"
+    >
+      {/* 요약 헤더 바 */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((prev) => !prev)}
+          className="inline-flex min-h-7 cursor-pointer items-center gap-1.5 rounded-md px-1.5 font-semibold text-slate-800 transition-colors hover:bg-slate-200/60 focus-visible:outline-2 focus-visible:outline-offset-2"
+        >
+          {expanded ? (
+            <ChevronDown className="size-3.5 text-slate-500" aria-hidden="true" />
+          ) : (
+            <ChevronRight className="size-3.5 text-slate-500" aria-hidden="true" />
+          )}
+          <Activity className="size-3.5 text-[#1d4354]" aria-hidden="true" />
+          <span>진단 정보</span>
+          {effectiveProfile ? (
+            <span className="rounded bg-[#e9f2f6] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#1d4354]">
+              {effectiveProfile}
+            </span>
+          ) : null}
+          {errorCode ? (
+            <span className="rounded border border-red-200 bg-[#fef2f2] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#b91c1c]">
+              {errorCode}
+            </span>
+          ) : null}
+          {diagnostics?.crag_action ? (
+            <span className="rounded bg-slate-200/80 px-1.5 py-0.5 font-mono text-[11px] text-slate-700">
+              {diagnostics.crag_action}
+            </span>
+          ) : null}
+          {effectiveThinkingMode ? (
+            <span
+              className={`rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
+                thinkingFallbackReason
+                  ? "border border-amber-200 bg-[#fffbeb] text-[#b45309]"
+                  : "bg-slate-200/80 text-slate-700"
+              }`}
+            >
+              {effectiveThinkingMode}
+            </span>
+          ) : null}
+          {maxTokensClamped ? (
+            <span className="rounded border border-amber-200 bg-[#fffbeb] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#b45309] tabular-nums">
+              {effectiveMaxTokens !== null
+                ? `clamped: ${effectiveMaxTokens}`
+                : "max_tokens clamped"}
+            </span>
+          ) : null}
+          {coldStartRetries > 0 ? (
+            <span className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[11px] font-medium text-slate-700 tabular-nums">
+              cold-start ×{coldStartRetries}
+            </span>
+          ) : null}
+          {effectiveTotalMs !== null ? (
+            <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+              {formatMs(effectiveTotalMs)}
+            </span>
+          ) : null}
+        </button>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {effectiveTraceId ? (
+            <button
+              type="button"
+              onClick={() => void handleCopyTraceId()}
+              title={`Trace ID 복사: ${effectiveTraceId}`}
+              className="inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-md border border-slate-200 bg-white px-2 font-mono text-[11px] text-slate-600 transition-colors hover:border-slate-300 hover:text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2"
+            >
+              {copiedTrace ? (
+                <>
+                  <Check className="size-3 text-emerald-600" aria-hidden="true" />
+                  <span className="font-sans text-emerald-700">복사됨</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="size-3" aria-hidden="true" />
+                  <span className="tabular-nums">{effectiveTraceId.slice(0, 12)}</span>
+                </>
+              )}
+            </button>
+          ) : null}
+
+          {effectiveLangfuseUrl ? (
+            <a
+              href={effectiveLangfuseUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-md border border-[#1d4354]/30 bg-[#e9f2f6] px-2.5 text-[11px] font-semibold text-[#1d4354] transition-colors hover:bg-[#dceaf0] focus-visible:outline-2 focus-visible:outline-offset-2"
+            >
+              <span>Langfuse에서 열기</span>
+              <ExternalLink className="size-3" aria-hidden="true" />
+            </a>
+          ) : null}
+        </div>
+      </div>
+
+      {/* 접이식 상세 진단 패널 */}
+      {expanded ? (
+        <div className="grid gap-3 border-t border-slate-200 bg-white px-3.5 py-3">
+          {/* 1. 라우팅 & 슬롯 & 모델 요약 */}
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div className="rounded-lg border border-slate-200/80 bg-slate-50/70 p-2.5">
+              <p className="text-[11px] font-semibold text-slate-500">라우팅 &amp; 제어</p>
+              <dl className="mt-1.5 grid gap-1 text-[12px]">
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-slate-500">routing_action</dt>
+                  <dd className="font-mono font-semibold text-slate-900">
+                    {diagnostics?.routing_action ?? "—"}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-slate-500">adaptive_skip</dt>
+                  <dd className="font-mono font-semibold text-slate-900">
+                    {diagnostics?.adaptive_skip === null || diagnostics?.adaptive_skip === undefined
+                      ? "—"
+                      : diagnostics.adaptive_skip
+                        ? "true"
+                        : "false"}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-slate-500">crag_action</dt>
+                  <dd className="font-mono font-semibold text-slate-900">
+                    {diagnostics?.crag_action ?? "—"}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-slate-500">margin_gap</dt>
+                  <dd className="font-mono font-semibold text-slate-900 tabular-nums">
+                    {formatScore(diagnostics?.margin_gap)}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-slate-500">model_version</dt>
+                  <dd className="truncate font-mono text-[11px] font-medium text-slate-800">
+                    {effectiveModel ?? "—"}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-slate-500">effective_thinking_mode</dt>
+                  <dd className="font-mono text-[11px] font-semibold text-slate-900">
+                    {effectiveThinkingMode ?? "—"}
+                  </dd>
+                </div>
+                {diagnostics?.thinking_mode_requested &&
+                diagnostics.thinking_mode_requested !== effectiveThinkingMode ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <dt className="text-slate-500">requested_thinking_mode</dt>
+                    <dd className="font-mono text-[11px] text-slate-600">
+                      {diagnostics.thinking_mode_requested}
+                    </dd>
+                  </div>
+                ) : null}
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-slate-500">effective_max_tokens</dt>
+                  <dd className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-slate-900 tabular-nums">
+                    <span>{effectiveMaxTokens !== null ? effectiveMaxTokens : "—"}</span>
+                    {maxTokensClamped ? (
+                      <span className="rounded border border-amber-200 bg-[#fffbeb] px-1 py-0.5 text-[10px] font-semibold text-[#b45309]">
+                        clamped
+                      </span>
+                    ) : null}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-slate-500">cold_start_retries</dt>
+                  <dd className="font-mono font-semibold text-slate-900 tabular-nums">
+                    {coldStartRetries}
+                  </dd>
+                </div>
+                {thinkingFallbackReason ? (
+                  <div className="mt-1 rounded border border-amber-200 bg-[#fffbeb] px-2 py-1 text-[11px] text-[#b45309]">
+                    Thinking Fallback: {thinkingFallbackReason}
+                  </div>
+                ) : null}
+                {diagnostics?.fallback_used ? (
+                  <div className="mt-1 rounded border border-amber-200 bg-[#fffbeb] px-2 py-1 text-[11px] text-[#b45309]">
+                    Fallback 사용: {diagnostics.fallback_reason || "상세 사유 없음"}
+                  </div>
+                ) : null}
+              </dl>
+            </div>
+
+            {/* 지연 시간 분해 */}
+            <div className="rounded-lg border border-slate-200/80 bg-slate-50/70 p-2.5">
+              <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
+                <Timer className="size-3" aria-hidden="true" />
+                <span>지연 시간 분해 (ms)</span>
+              </p>
+              <dl className="mt-1.5 grid gap-1 text-[12px]">
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-slate-500">retrieval</dt>
+                  <dd className="font-mono font-semibold text-slate-900 tabular-nums">
+                    {formatMs(diagnostics?.latency_breakdown?.retrieval_ms)}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-slate-500">luna</dt>
+                  <dd className="font-mono font-semibold text-slate-900 tabular-nums">
+                    {formatMs(diagnostics?.latency_breakdown?.luna_ms)}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-slate-500">ttft</dt>
+                  <dd className="font-mono font-semibold text-slate-900 tabular-nums">
+                    {formatMs(diagnostics?.latency_breakdown?.ttft_ms)}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-slate-500">generation</dt>
+                  <dd className="font-mono font-semibold text-slate-900 tabular-nums">
+                    {formatMs(diagnostics?.latency_breakdown?.generation_ms)}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-2 border-t border-slate-200 pt-1">
+                  <dt className="font-semibold text-slate-700">total</dt>
+                  <dd className="font-mono font-bold text-[#1d4354] tabular-nums">
+                    {formatMs(effectiveTotalMs)}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          </div>
+
+          {/* 2. Standalone Query & Tracked Slots */}
+          {diagnostics?.standalone_query || slotEntries.length > 0 ? (
+            <div className="grid gap-1.5 rounded-lg border border-slate-200/80 bg-slate-50/70 p-2.5">
+              {diagnostics?.standalone_query ? (
+                <div>
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    standalone_query
+                  </span>
+                  <p className="mt-0.5 text-[12px] font-medium text-slate-900 break-words">
+                    {diagnostics.standalone_query}
+                  </p>
+                </div>
+              ) : null}
+              {slotEntries.length > 0 ? (
+                <div>
+                  <span className="text-[11px] font-semibold text-slate-500">tracked_slots</span>
+                  <div className="mt-1 flex flex-wrap gap-1.5">
+                    {slotEntries.map(([k, v]) => (
+                      <span
+                        key={k}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px]"
+                      >
+                        <span className="font-mono text-slate-500">{k}:</span>
+                        <span className="font-semibold text-slate-900">{String(v)}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {/* 3. Top-k 검색 후보 테이블 */}
+          {diagnostics?.candidates && diagnostics.candidates.length > 0 ? (
+            <div className="grid gap-1.5">
+              <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
+                <Layers className="size-3" aria-hidden="true" />
+                <span>Top-k 검색 후보 ({diagnostics.candidates.length}건)</span>
+              </p>
+              <div className="max-w-full overflow-x-auto rounded-lg border border-slate-200">
+                <table className="w-full min-w-[420px] border-collapse text-left text-[11px]">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50 font-semibold text-slate-600">
+                      <th className="px-2.5 py-1.5 tabular-nums">#</th>
+                      <th className="px-2.5 py-1.5">기업 · 공시</th>
+                      <th className="px-2.5 py-1.5 font-mono">doc_id</th>
+                      <th className="px-2.5 py-1.5 text-right tabular-nums">RRF</th>
+                      <th className="px-2.5 py-1.5 text-right tabular-nums">BM25</th>
+                      <th className="px-2.5 py-1.5 text-right tabular-nums">Dense</th>
+                      <th className="px-2.5 py-1.5 text-center">채택</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {diagnostics.candidates.map((cand) => (
+                      <tr
+                        key={`${cand.rank}-${cand.document_id}`}
+                        className={`border-b border-slate-100 last:border-b-0 ${
+                          cand.selected ? "bg-[#e9f2f6]/50" : "bg-white"
+                        }`}
+                      >
+                        <td className="px-2.5 py-1.5 font-mono font-semibold text-slate-700 tabular-nums">
+                          {cand.rank}
+                        </td>
+                        <td className="px-2.5 py-1.5 text-slate-800">
+                          <span className="font-semibold">{cand.company || "—"}</span>
+                          {cand.doc_type ? (
+                            <span className="ml-1 text-slate-500">· {cand.doc_type}</span>
+                          ) : null}
+                        </td>
+                        <td
+                          title={cand.document_id}
+                          className="px-2.5 py-1.5 font-mono text-slate-500 tabular-nums"
+                        >
+                          {cand.document_id.slice(0, 8)}
+                        </td>
+                        <td className="px-2.5 py-1.5 text-right font-mono text-slate-800 tabular-nums">
+                          {formatScore(cand.rrf_score)}
+                        </td>
+                        <td className="px-2.5 py-1.5 text-right font-mono text-slate-600 tabular-nums">
+                          {cand.bm25_rank ?? "—"}
+                        </td>
+                        <td className="px-2.5 py-1.5 text-right font-mono text-slate-600 tabular-nums">
+                          {cand.dense_rank ?? "—"}
+                        </td>
+                        <td className="px-2.5 py-1.5 text-center">
+                          {cand.selected ? (
+                            <span className="inline-flex rounded bg-[#f0fdf4] px-1.5 py-0.5 text-[10px] font-bold text-[#15803d]">
+                              선정
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : null}
+
+          {/* 4. 접이식 <think> 추론 텍스트 */}
+          {effectiveThinking ? (
+            <div className="rounded-lg border border-slate-200/90 bg-slate-50/70">
+              <button
+                type="button"
+                aria-expanded={thinkingOpen}
+                onClick={() => setThinkingOpen((prev) => !prev)}
+                className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-[11px] font-semibold text-slate-700 hover:bg-slate-100/80"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Brain className="size-3.5 text-[#1d4354]" aria-hidden="true" />
+                  <span>모델 추론 과정 (&lt;think&gt;)</span>
+                </span>
+                {thinkingOpen ? (
+                  <ChevronDown className="size-3.5 text-slate-500" aria-hidden="true" />
+                ) : (
+                  <ChevronRight className="size-3.5 text-slate-500" aria-hidden="true" />
+                )}
+              </button>
+              {thinkingOpen ? (
+                <pre className="max-h-60 overflow-auto whitespace-pre-wrap border-t border-slate-200 bg-white px-3 py-2.5 font-mono text-[11px] leading-relaxed text-slate-700">
+                  {effectiveThinking}
+                </pre>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}

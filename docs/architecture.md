@@ -8,10 +8,13 @@ FinDart 공시 질의응답에 적용할 코드·모듈·인터페이스 규약�
 
 | 경로 | 현재 구현 상태 | 역할과 승격 대상 |
 | --- | --- | --- |
-| `src/` | `evaluation/` 패키지, `corpus.py`, `baseline.py`, `rag.py`, `postthink.py`, `evaluation_reports.py` 구현 | 팀 공통 모듈. 평가 패키지(`io`, `constants`, `catalog`, `packet`, `numeric`, `grading`, `calibration`, `reporting`)와 데이터 격리·기준선·표·헤더 보존형 공용 BM25 RAG 조립기(`top1_p0`/`top3_multidoc`)·팀 합의 2단계 Post-Think 추론기(`b512g`/`p0lock`)를 배치하며, **서비스 API·RAG 그래프**를 기능별로 추가한다. |
-| `scripts/` | `prepare_findart.py`, `prepare_rag_eval.py`, `evaluate.py` 구현 | 팀 공용 데이터 준비, 무누수 RAG Dev 추출·고정 RAG 입력 조립, 배치 평가·보정(`hybrid`/`pure_llm`, `calibrate`) CLI 진입점 |
-| `configs/` | `evaluation/v1/`, `sft-baseline/v1.json` 구현 | 평가 기준(`judge.md`·`pure_judge.md`·`calibration-anchors.json`·`calibration-policy.json`), 공식 고정 세트(`test*.json`·`calibration.json`)·후보 풀(`train-dev.json`), SFT 기준선 고정 설정 |
+| `src/` | `evaluation/` 패키지, `corpus.py`, `baseline.py`, `rag.py`, `postthink.py`, `evaluation_reports.py`, `rag_crag/` 패키지, `service/` 패키지 구현 | 팀 공통 모듈. 평가 패키지, 데이터 격리·기준선·공용 BM25 RAG 조립기(`top1_p0`/`top3_multidoc`)·2단계 Post-Think 추론기(`b512g`/`p0lock`), 승격된 Bounded H3 Adaptive-CRAG 코어(`src/rag_crag/`, 교체형 `DenseEncoder` 포함), FastAPI HTTP/SSE·SQLite·PII 마스킹·Langfuse 트레이서 백엔드(`src/service/`) |
+| `scripts/` | `prepare_findart.py`, `prepare_rag_eval.py`, `evaluate.py`, `verify_live_hf_endpoint.py` 구현 | 팀 공용 데이터 준비, 무누수 RAG Dev 추출·고정 RAG 입력 조립, 배치 평가·보정(`hybrid`/`pure_llm`, `calibrate`), 확정 HF vLLM 14B 엔드포인트 4대 검증 CLI |
+| `configs/` | `evaluation/v1/`, `service/{base,local,production,test}.yaml`, `sft-baseline/v1.json`, `sft-postthink/v14.json` 구현 | 평가 기준(`judge.md`·`pure_judge.md`·`calibration-anchors.json`·`calibration-policy.json`), 공식 고정 세트(`test*.json`·`calibration.json`)·후보 풀(`train-dev.json`), 2계층 서비스 YAML 프로파일(`configs/service/`), SFT 기준선 및 팀 합의 Post-Think 설정 |
 | `tests/` | `test_evaluation.py`, `test_evaluation_modules.py`, `test_pure_judge_calibration.py`, `test_rag_assembly.py`, `test_rag_eval_cli.py`, `test_postthink.py`, `test_common_test.py`, `test_shared_utils.py`, `test_repo_conventions.py` 구현 | 채택한 공통 동작·데이터 분할·평가·순수 LLM Judge 보정·공용 RAG 조립·CLI·Post-Think 추론·저장소 규약 회귀 검사 |
+| `tests_service/` | `test_config_separation.py`, `test_rag_crag_promotion.py`, `test_service_core.py`, `test_orchestrator_stream.py`, `test_fastapi_endpoints.py`, `test_resumable_runs.py`, `test_e2e_demo_smoke.py`, `test_hf_endpoint_client.py`, `test_live_hf_verifier.py` 구현 | 2계층 YAML·비밀 분리 및 배포 계약, `src/rag_crag/`·`src/service/`·HF 8192 클램핑/2-Stage Post-Think 클라이언트·실시간 SSE·재개 가능 Runs API(`ChatRunManager`)·FastAPI 보안 가드·실엔드포인트 검증 CLI·빌드된 SPA 포함 풀스택 E2E 스모크 회귀 검사 |
+| `web/` | Vite + React 19 + TypeScript + Tailwind v4 SPA 구현 | 공시 챗봇 UI, 재개 가능 백그라운드 SSE 스트리밍(`resumableStream.ts`·`threadStorage.ts`·SQLite 폴백 복구), 근거 원문 트리(`RagCitationTree`), 즉시 원문 하이라이트 스크롤·형제 발췌 점프 칩 뷰어(`FindartSourcePanel`), 디버그 인스펙터(추론 모드 전환 포함) 및 Langfuse 딥링크 |
+| `deployment/` | `Dockerfile.api`, `compose.production.yaml`, `Caddyfile.findart.snippet`, `.env.example`, `deploy_my_cloud.sh`, `README.md` 구현 | `my-cloud` ARM64 단일 컨테이너 프로덕션 패키징, Caddy SSE 무버퍼링 역방향 프록시, 안전한 원격 배포 스크립트 및 HF 14B 실연동 체크리스트 |
 | `AGENTS.md` / `CLAUDE.md` | 루트 규칙 진입점 구현 | 에이전트 자동 인지용 디렉터리 경계·승격·누수 방지 요약 규약 |
 | `experimentals/` | 팀원별 개인 실험 코드 | `experimentals/<github-id>/<track>/` 아래 개인 실험 ([협업 규약](team-rules.md#개인-실험과-공통-반영) 준수) |
 
@@ -86,6 +89,37 @@ SFT 학습 결과를 RAG 비교(STEP 5)나 FastAPI 시연(STEP 6)에 연결할 �
 - **비공개 Hugging Face Hub 제출 & 새 Colab 복원**:
   - 저장소 주소, **40자리 커밋 SHA**, 기본 모델 ID·리비전(`46105e245750aad3be7fd1d81c21cb03a0e438ed`), 어댑터 설정(`r`, `lora_alpha`), 새 코랩 복원 설정과 **실제 답변 1건 재현 결과**를 남긴다.
   - 튜터 배포 요청 시 **팀·요청 종류 / 저장소·브랜치 / 40자리 커밋 SHA 링크 / 모델 ID·버전(LoRA `r`·학습 방식) / 버전 선택 이유 1줄 / 새 코랩 재현 결과** 6요소를 함께 전달한다.
-- **FastAPI 서비스 응답 & 오류 구분 계약**:
-  - 응답 페이로드에는 **답변(`answer`), 근거 출처(`sources`: `document_id`, 회사·공시 유형·발췌), 모델·어댑터 버전(`model_version`), 처리 시간(`latency_ms`), Langfuse `trace_id`, 상태(`status`)** 를 포함한다.
-  - 입력 검증 실패·검색 근거 없음(`evidence_insufficient`)과 모델 엔드포인트 호출 실패(`model_call_failed`)를 명확히 구분해 반환하고, 동일 `trace_id`로 Langfuse에서 실제 입력·응답·오류를 추적한다.
+- **FastAPI 서비스 응답 & 오류 구분 계약 (`src/service/app.py`)**:
+  - **엔드포인트**:
+    - `GET /api/health/ready`: 코퍼스·검색기 준비 완료 시 `200 ready`, 백그라운드 초기화 진행 중·초기화 실패/미준비 시 fail-closed `503 not_ready` (실서버 진입점 `src.service.app:app`은 `background_initialize=True`로 HTTP 포트를 즉시 열고 초기화 중에도 `503 not_ready`를 반환하며 프론트엔드가 준비 완료까지 자동 재조회)
+    - `POST /api/v1/chat`: 단건 JSON 응답 (`ChatResponse`)
+    - `POST /api/v1/chat/stream`: 실시간 SSE(`Cache-Control: no-cache`, `X-Accel-Buffering: no`), 이벤트 순서 `status -> sources -> [thinking_delta] -> delta -> [diagnostics] -> done` (실패 시 `error`)
+    - `POST /api/v1/chat/runs`: 재개 가능 백그라운드 Run 시작 (`202 Accepted`, `run_id`·`run_token`·`thread_id`·`status`·`created_at` 반환; PIN·레이트리밋·일일 예산 가드를 시작 시 1회만 검증)
+    - `GET /api/v1/chat/runs/{run_id}/stream`: `X-Run-Token` 검증 후(`403` 불일치, `404` 만료·미존재) `after` 쿼리 또는 `Last-Event-ID` 헤더 기준으로 단조 증가 1-based `id: <seq>` 프레임 재생 및 실시간 구독(`: ping` 하트비트 포함; 재연결 시 예산·레이트리밋·PIN 재차감 없음)
+    - `POST /api/v1/chat/runs/{run_id}/cancel`: `X-Run-Token` 검증 후 백그라운드 실행을 멱등 취소하고 `cancelled` 터미널 이벤트(누적 부분 답변·출처 포함) 발행 및 `max_concurrency` 세마포어·Langfuse 트레이스(`status="cancelled"`) 즉시 정리
+    - `GET /api/v1/docs/{document_id}`: 온디맨드 공시 원문 마크다운·메타데이터·섹션 목차 (`404` 미존재)
+    - `GET /api/v1/companies`: 색인된 발행사 및 공시 유형별 건수 목록
+    - `POST /api/v1/feedback`: 👍/👎 피드백 SQLite 저장 및 Langfuse 점수 내보내기
+    - `GET / DELETE /api/v1/threads/{thread_id}`: 멀티턴 스레드 슬롯·이력 조회 및 삭제 (24h TTL)
+    - `POST /api/v1/debug/verify`: `DEBUG_PIN` 설정 시 디버그 모드 PIN 검증 (`200` / `403`)
+  - **응답 페이로드**: **답변(`answer`), 근거 출처(`sources`: `document_id`, `company`, `doc_type`, `title`, `excerpt`, `line_span`, `score`, 선택 필드 `excerpt_index`·`excerpt_label`), 모델·어댑터 버전(`model_version`), 처리 시간(`latency_ms`), Langfuse `trace_id`, 상태(`status`: `sufficient | clarify | evidence_insufficient | model_call_failed | blocked`)** 를 포함한다.
+  - **재개 가능 백그라운드 스트리밍 & SQLite 폴백 복구 (`src/service/run_manager.py`, `web/src/components/FindartChatPortal.tsx`)**:
+    - `ChatRunManager`가 `orchestrator.stream_chat()`을 HTTP 연결과 분리된 독립 `asyncio.Task`로 실행해 브라우저 새로고침·스레드 전환 시에도 14B 생성과 SQLite 영속화를 중단하지 않는다.
+    - 프론트엔드는 `POST /api/v1/chat/runs` 직후 `runId`·`runToken`·`lastEventSeq`를 `localStorage`(`threadStorage.ts`)에 저장하고 스레드별 `AbortController` 맵으로 백그라운드 구독을 유지한다. 새로고침 시 `running + runId + runToken` 턴을 `after=lastEventSeq`로 자동 재개하고, 종료 상태 도달 즉시 `runToken`을 제거한다.
+    - 인메모리 버퍼 만료·서버 재기동 등으로 `GET /api/v1/chat/runs/{run_id}/stream`이 `404`/`410`을 반환하면 프론트엔드가 자동으로 `GET /api/v1/threads/{thread_id}`를 조회해 SQLite에 영속화된 완료 답변을 복구한다.
+    - 버퍼 수명과 하트비트는 [`configs/service/base.yaml`](../configs/service/base.yaml)의 `service` 섹션(`run_ttl_sec=600`, `max_buffered_runs=200`, `stream_heartbeat_sec=15.0`)으로 제어한다.
+  - **비연속 다중 발췌 분리 및 원문 트리 UX**:
+    - 백엔드(`src/service/orchestrator.py`)는 단일 공시 문서 내에서 `gap > 5`행 이상 떨어진 비연속 `full_source_lines` 구간을 개별 `SourceCitation`(`S1`, `S2`..., 선택 필드 `excerpt_index`, `excerpt_label`)으로 분리해 반환하며, 단일 연속 구간은 기존 단일 인용 계약을 100% 유지한다.
+    - 프론트엔드(`web/src/components/rag/RagCitationTree.tsx`, `web/src/components/FindartChatPortal.tsx`)는 `citationGroupBy="docTitle"`·`citationNumbering="hierarchical"` 기준으로 동일 공시의 복수 발췌를 접이식 계층 번호 트리(`1-1`, `1-2`)로 묶고 단일 발췌 문서는 1클릭 행으로 유지하며, 본문 `[1]`/`[S2]` 클릭 시 해당 부모 그룹을 자동 전개한다.
+    - 원문 뷰어(`web/src/components/FindartSourcePanel.tsx`)는 기본 `공시 원문` 탭(`근거 발췌` 탭 토글 유지)으로 열려 활성 발췌(`[data-active-highlight="true"]`) 위치로 즉시 스크롤하며, 동일 문서의 형제 발췌를 `highlightTargets` 보조 하이라이트와 상단 점프 칩(`[1-1] 42~68행`, `[1-2] 180~215행`)으로 표시해 캐시된 원문 내에서 0ms로 이동할 수 있다.
+  - **오류 구분 및 보안 가드**:
+    - 검색 근거 부족(`evidence_insufficient`)·질의 모호(`clarify`)는 14B 호출 전 단락 반환하고, 모델 엔드포인트 호출 실패(`model_call_failed`)와 명확히 분리한다.
+    - `DEBUG_PIN` 설정 시 `include_diagnostics`·`include_thinking`, 비기본 RAG 프로필 또는 비기본 `thinking_mode` 전환은 `X-Debug-Pin` 불일치 시 `403`으로 차단한다.
+    - **설정(YAML) · 비밀(`.env`) 완전 분리 및 기동 시 Fail-Fast 계약 (`src/service/config.py`)**:
+      - 비민감 구조 설정은 2계층 YAML 프로파일([`configs/service/base.yaml`](../configs/service/base.yaml) + `local.yaml` / `production.yaml` / `test.yaml`)에서 `extra="forbid"`·`frozen=True`로 버전 관리하며, 평면 환경변수로 덮어쓰지 않는다.
+      - `.env`([`.env.example`](../.env.example), [`deployment/.env.example`](../deployment/.env.example))는 `FINDART_ENV`와 5개 표준 `SecretStr` 비밀(`HF_CALL_TOKEN`, `OPENAI_API_KEY`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `DEBUG_PIN`) 총 6키만 허용하며, 레거시 별칭·`model="auto"`·더미 토큰 폴백을 전면 금지한다.
+      - `ServiceSettings.load()`는 활성 프로파일에 필요한 비밀 누락, YAML 오타, 공백/`auto` 모델명, `require_debug_pin=true` 시 4자 미만 PIN 등을 기동 시점에 `ConfigValidationError`로 즉시 차단(Fail-Fast)하며, 오류·로그·`repr()`에 비밀 평문을 노출하지 않는다.
+    - IP 슬라이딩 레이트리밋(`chat` 기본 20/분, `debug_pin` 5/분, `feedback` 30/분) 및 일일 채팅 예산 초과 시 `429`를 반환하며, `service.docs_enabled=false`(`base.yaml`·`production.yaml` 기본값)에서는 `/docs`·`/openapi.json`을 비활성화한다.
+    - 정적 SPA 서빙은 `service.serve_static`으로 제어한다: `local.yaml`에서는 `false`(FastAPI는 API·`/docs` 전용, `make dev`로 Vite HMR `:5173`과 동시 실행해 구버전 `web/dist` 오인 방지), `production.yaml`·`test.yaml`에서는 `true`(단일 컨테이너 FastAPI가 `web/dist` 정적 자산과 SPA 폴백을 통합 서빙).
+    - 확정 HF vLLM 엔드포인트(`https://6b1793659790a466df7a5b9d.endpoints.huggingface.cloud/v1`, `max_model_len=8192`) 연동 시 [`configs/service/base.yaml`](../configs/service/base.yaml)의 기본 추론 모드는 `adaptive_postthink`(명시 모델 `v14_a1_postthink_dual`, Stage-1 `qwen3-14b-base` + Stage-2 LoRA `continue_final_message=true`)이며 Base 모델 미노출 시 단일 모델 `b512g_fallback`으로 자동 폴백한다. 선제 문맥 상한(`llm.max_context_chars=7200`), HTTP 400 `max_tokens` 자동 클램핑, Cold-Start 재시도(`warming_up` 상태)를 내장하며 [`scripts/verify_live_hf_endpoint.py`](../scripts/verify_live_hf_endpoint.py)와 [`deployment/deploy_my_cloud.sh`](../deployment/deploy_my_cloud.sh)로 검증·배포한다.
+    - 동일 `trace_id`로 Langfuse에서 라우팅·검색·CRAG·14B 생성(`effective_thinking_mode`·`max_tokens_clamped`·`cold_start_retries` 메타데이터 포함)·오류·피드백을 연결 추적하고, 기동 검증 통과 후 런타임 Langfuse 네트워크 장애 시에는 fail-open으로 서비스 응답을 유지한다.

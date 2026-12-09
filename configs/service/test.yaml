@@ -1,0 +1,20 @@
+# FinDart QA 오프라인 단위·CI 테스트 환경 오버레이 (FINDART_ENV=test)
+
+service:
+  docs_enabled: false
+
+llm:
+  provider: "mock"
+  model: "mock-grounded-v1"
+  model_version: "mock-grounded-v1"
+
+rag:
+  default_profile: "bm25_top3"
+  dense_backend: "none"
+
+observability:
+  langfuse_enabled: false
+  langfuse_environment: "test"
+
+security:
+  require_debug_pin: false

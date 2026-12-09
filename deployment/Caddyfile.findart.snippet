@@ -1,0 +1,18 @@
+# my-cloud Caddyfile에 import 또는 병합할 FinDart QA 시연 서비스 스니펫
+# 실시간 SSE 토큰 스트리밍을 위해 flush_interval -1을 반드시 유지한다.
+
+findart.29232923.xyz {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	reverse_proxy findart-api:8000 {
+		header_up X-Real-IP {remote_host}
+		flush_interval -1
+	}
+}

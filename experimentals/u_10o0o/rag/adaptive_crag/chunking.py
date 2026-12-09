@@ -9,7 +9,7 @@ from experimentals.u_10o0o.rag.adaptive_crag.structure_db import (
     FilingStructure,
     is_table_divider,
 )
-from src.rag import _is_table_line
+from src.rag import is_table_line
 
 
 @dataclass(frozen=True)
@@ -287,7 +287,7 @@ def build_contextual_atomic_chunks(
             narrative_buf: list[int] = []
             for li in range(sec.start_line, sec.end_line):
                 tbl = filing.line_to_table.get(li)
-                if tbl is not None or _is_table_line(filing.raw_lines[li]):
+                if tbl is not None or is_table_line(filing.raw_lines[li]):
                     if narrative_buf:
                         _pack_narrative_runs(
                             filing, doc_idx, narrative_buf, sec.section_id, section_max_chars, chunks

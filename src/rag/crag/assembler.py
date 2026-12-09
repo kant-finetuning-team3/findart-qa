@@ -5,9 +5,9 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from src.rag_crag.chunking import Chunk
-from src.rag_crag.hybrid_retriever import DocCandidate
-from src.rag_crag.structure_db import (
+from src.rag.crag.chunking import Chunk
+from src.rag.crag.hybrid_retriever import DocCandidate
+from src.rag.crag.structure_db import (
     FilingStructure,
     StructureCatalog,
     is_table_divider,
@@ -16,7 +16,7 @@ from src.rag_crag.structure_db import (
 from src.baseline import load_baseline
 from src.evaluation.io import text_hash
 from src.evaluation.reporting import is_stripped_header_artifact
-from src.rag import _allocate_char_budgets
+from src.rag.parsing import allocate_char_budgets
 
 _MULTIDOC_GUIDE = (
     "다음은 질문과 관련해 검색된 상위 후보 공시 문서들입니다. "
@@ -449,7 +449,7 @@ def assemble_multidoc_payload(
     baseline: dict[str, Any] | None = None,
     retrieved_document_ids: list[str] | None = None,
 ) -> dict[str, Any]:
-    """선택된 후보 문서들을 src/rag.py 호환 [후보 문서 k] 포맷과 메시지로 조립한다."""
+    """선택된 후보 문서들을 src/rag/bm25.py 호환 [후보 문서 k] 포맷과 메시지로 조립한다."""
     selected = candidates[: max(top_n, 1)]
     if not selected:
         return {
@@ -468,7 +468,7 @@ def assemble_multidoc_payload(
     else:
         budgets = [
             min(b, max_doc_chars)
-            for b in _allocate_char_budgets(raw_lengths, total_budget, shares)
+            for b in allocate_char_budgets(raw_lengths, total_budget, shares)
         ]
 
     contexts: list[dict[str, Any]] = []

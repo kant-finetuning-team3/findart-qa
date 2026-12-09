@@ -5,12 +5,12 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from src.rag_crag.structure_db import (
-    _ACRONYM_RE,
-    _VERIFIED_ALIASES,
+from src.rag.crag.structure_db import (
+    ACRONYM_RE,
+    VERIFIED_ALIASES,
     StructureCatalog,
 )
-from src.rag import detect_filter_company
+from src.rag.parsing import detect_filter_company
 
 _FOLLOWUP_RE = re.compile(
     r"^(?:그럼|그러면|거기|그\s*회사|이\s*회사|전기[는도]|전년[은도]|같은\s*(?:기준|사업부문|공시)|제\d+기)"
@@ -236,7 +236,7 @@ def route_query(
         )
 
     # 7. 검증된 한국어 약칭("한전" -> "한국전력") 확인
-    for alias, mapped in _VERIFIED_ALIASES.items():
+    for alias, mapped in VERIFIED_ALIASES.items():
         if alias in q and mapped in catalog.companies:
             doc_type = _detect_explicit_doc_type(
                 q, catalog, None if mapped != active_company else prev_doc_type
@@ -252,7 +252,7 @@ def route_query(
             )
 
     # 8. 접두어 경합 약칭("SK") 및 본문 약어("HMMA", "HMGMA") 판별
-    acronyms = _ACRONYM_RE.findall(q)
+    acronyms = ACRONYM_RE.findall(q)
     for tok in acronyms:
         prefix_matches = [c for c in catalog.companies if c.startswith(tok)]
         if len(prefix_matches) > 1:

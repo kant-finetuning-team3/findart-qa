@@ -2,28 +2,28 @@
 
 from __future__ import annotations
 
-from src.rag_crag.assembler import (
+from src.rag.crag.assembler import (
     assemble_multidoc_payload,
     assemble_sections_or_tables_excerpt,
     assemble_small_to_big_excerpt,
     expand_document_context,
 )
-from src.rag_crag.chunking import Chunk, build_chunks
-from src.rag_crag.encoders import (
+from src.rag.crag.chunking import Chunk, build_chunks
+from src.rag.crag.encoders import (
     DenseEncoder,
     KureEncoder,
     OpenAIDenseEncoder,
     build_dense_encoder,
 )
-from src.rag_crag.graph import AdaptiveCRAGWorkflow, RAGGraphState
-from src.rag_crag.hybrid_retriever import (
+from src.rag.crag.graph import AdaptiveCRAGWorkflow, RAGGraphState
+from src.rag.crag.hybrid_retriever import (
     DenseChunkStore,
     DocCandidate,
     HybridContextualRetriever,
 )
-from src.rag_crag.luna_client import LunaClient
-from src.rag_crag.routing_v2 import route_query
-from src.rag_crag.structure_db import (
+from src.rag.crag.luna_client import LunaClient
+from src.rag.crag.routing_v2 import route_query
+from src.rag.crag.structure_db import (
     FilingStructure,
     StructureCatalog,
     normalize_line_for_search,

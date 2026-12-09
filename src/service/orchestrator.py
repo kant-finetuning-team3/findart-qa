@@ -19,11 +19,11 @@ from typing import Any, Literal
 from src.baseline import load_baseline
 from src.evaluation.io import require, rows, text_hash, unique
 from src.rag import BM25RetrieverAssembler
-from src.rag_crag.encoders import DenseEncoder
-from src.rag_crag.graph import AdaptiveCRAGWorkflow
-from src.rag_crag.hybrid_retriever import DocCandidate, HybridContextualRetriever
-from src.rag_crag.luna_client import LunaClient
-from src.rag_crag.structure_db import FilingStructure, StructureCatalog
+from src.rag.crag.encoders import DenseEncoder
+from src.rag.crag.graph import AdaptiveCRAGWorkflow
+from src.rag.crag.hybrid_retriever import DocCandidate, HybridContextualRetriever
+from src.rag.crag.luna_client import LunaClient
+from src.rag.crag.structure_db import FilingStructure, StructureCatalog
 from src.service.config import ServiceSettings
 from src.service.llm_client import ModelCallError, TutorLLMClient, build_tutor_llm
 from src.service.schemas import (
@@ -868,7 +868,7 @@ class FinDartChatOrchestrator:
         question: str,
         stored_thread: dict[str, Any] | None,
     ) -> _RetrievalStageResult:
-        """src/rag.py BM25RetrieverAssembler.assemble_top3_multidoc 프로필을 동기 실행한다."""
+        """src/rag/bm25.py BM25RetrieverAssembler.assemble_top3_multidoc 프로필을 동기 실행한다."""
         assert self.bm25_assembler is not None
         assert self.catalog is not None
 

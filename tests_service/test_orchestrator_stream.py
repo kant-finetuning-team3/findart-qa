@@ -17,7 +17,7 @@ from unittest.mock import patch
 import numpy as np
 
 from src.rag import BM25RetrieverAssembler
-from src.rag_crag.luna_client import LunaClient
+from src.rag.crag.luna_client import LunaClient
 from src.service.config import ServiceSettings
 from src.service.llm_client import (
     DeterministicMockTutorLLM,

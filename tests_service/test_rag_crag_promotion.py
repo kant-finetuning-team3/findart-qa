@@ -1,4 +1,4 @@
-"""승격된 공용 src/rag_crag 패키지 및 교체형 DenseEncoder 단위 회귀 테스트."""
+"""승격된 공용 src/rag/crag 패키지 및 교체형 DenseEncoder 단위 회귀 테스트."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 
-from src.rag_crag import (
+from src.rag.crag import (
     AdaptiveCRAGWorkflow,
     DenseEncoder,
     FilingStructure,
@@ -113,7 +113,7 @@ class _MockDenseEncoder:
 
 
 class RagCragPromotionTest(unittest.TestCase):
-    """src/rag_crag 승격 핵심 모듈 및 교체형 DenseEncoder 동작을 검증한다."""
+    """src/rag/crag 승격 핵심 모듈 및 교체형 DenseEncoder 동작을 검증한다."""
 
     def _make_cfg(self, *, backend: str = "kure") -> dict:
         return {
@@ -159,8 +159,8 @@ class RagCragPromotionTest(unittest.TestCase):
         }
 
     def test_src_rag_crag_has_zero_experimentals_imports(self):
-        """src/rag_crag 하위 모든 파이썬 모듈은 experimentals를 import하지 않아야 한다."""
-        pkg_dir = Path(__file__).resolve().parents[1] / "src" / "rag_crag"
+        """src/rag/crag 하위 모든 파이썬 모듈은 experimentals를 import하지 않아야 한다."""
+        pkg_dir = Path(__file__).resolve().parents[1] / "src" / "rag" / "crag"
         py_files = sorted(pkg_dir.glob("*.py"))
         self.assertGreaterEqual(len(py_files), 9)
         for py_file in py_files:

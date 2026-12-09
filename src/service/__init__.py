@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 from src.service.app import app, create_app
-from src.service.config import ServiceSettings
+from src.service.config import ServiceSettings, ThinkingModeLiteral
 from src.service.llm_client import (
+    ContextOverflowInfo,
     DeterministicMockTutorLLM,
     LLMStreamChunk,
     ModelCallError,
+    ModelDiscoveryResult,
     OpenAICompatTutorLLM,
     SplitDelta,
     ThinkStreamSplitter,
     TutorLLMClient,
     build_tutor_llm,
+    parse_vllm_context_overflow,
 )
 from src.service.masking import contains_pii, mask_pii, mask_pii_payload
 from src.service.orchestrator import (
@@ -69,6 +72,7 @@ __all__ = [
     "ChatStatus",
     "CompaniesResponse",
     "CompanySummary",
+    "ContextOverflowInfo",
     "DebugPinVerifyRequest",
     "DebugPinVerifyResponse",
     "DeterministicMockTutorLLM",
@@ -82,6 +86,7 @@ __all__ = [
     "LLMStreamChunk",
     "LatencyBreakdown",
     "ModelCallError",
+    "ModelDiscoveryResult",
     "OpenAICompatTutorLLM",
     "RagProfile",
     "RateLimitDecision",
@@ -94,6 +99,7 @@ __all__ = [
     "SpanHandle",
     "SplitDelta",
     "ThinkStreamSplitter",
+    "ThinkingModeLiteral",
     "ThreadDeleteResponse",
     "ThreadResponse",
     "ThreadTurnRecord",
@@ -107,4 +113,5 @@ __all__ = [
     "extract_client_ip",
     "mask_pii",
     "mask_pii_payload",
+    "parse_vllm_context_overflow",
 ]

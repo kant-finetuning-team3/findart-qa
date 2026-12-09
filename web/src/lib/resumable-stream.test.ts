@@ -5,6 +5,7 @@ import {
   parseSseFrame,
   subscribeRagRun,
 } from "@/components/rag/resumableStream";
+import { shouldFinalizeUnterminatedStream } from "@/lib/rag-api";
 import {
   loadActiveRagThreadId,
   loadStoredRagThreads,
@@ -253,4 +254,57 @@ test("threadStorage scrubs runToken on terminal turns while preserving running+r
   assert.equal(loadActiveRagThreadId("findart:active", storage), "thread-1");
   saveActiveRagThreadId("findart:active", null, storage);
   assert.equal(loadActiveRagThreadId("findart:active", storage), null);
+});
+
+test("aborting subscribeRagRun during unmount/StrictMode must not finalize turn as failed", async () => {
+  const controller = new AbortController();
+
+  const fetchImpl: typeof fetch = async (_input, init) => {
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      start(streamController) {
+        streamController.enqueue(
+          encoder.encode('id: 1\nevent: status\ndata: {"stage":"retrieving"}\n\n'),
+        );
+        init?.signal?.addEventListener(
+          "abort",
+          () => {
+            streamController.error(new DOMException("Aborted", "AbortError"));
+          },
+          { once: true },
+        );
+      },
+    });
+    return new Response(stream, {
+      status: 200,
+      headers: { "Content-Type": "text/event-stream" },
+    });
+  };
+
+  const result = await subscribeRagRun({
+    runsEndpoint: "/api/v1/chat/runs",
+    runId: "run_reload_test",
+    runToken: "tok_reload_test",
+    signal: controller.signal,
+    fetchImpl,
+    onFrame: () => {
+      // Simulate React StrictMode / page-unload cleanup aborting the reader mid-stream
+      controller.abort();
+    },
+  });
+
+  assert.equal(result.terminated, false);
+  assert.equal(controller.signal.aborted, true);
+  assert.equal(shouldFinalizeUnterminatedStream(result, controller.signal), false);
+
+  // Genuine unexpected EOF without abort should still finalize
+  const activeController = new AbortController();
+  assert.equal(
+    shouldFinalizeUnterminatedStream({ terminated: false }, activeController.signal),
+    true,
+  );
+  assert.equal(
+    shouldFinalizeUnterminatedStream({ terminated: true }, activeController.signal),
+    false,
+  );
 });

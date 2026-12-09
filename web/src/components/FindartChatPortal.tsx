@@ -27,6 +27,7 @@ import {
   findRecoveredThreadTurn,
   mapSourcesToCitations,
   sendFeedback,
+  shouldFinalizeUnterminatedStream,
   startChatRun,
   subscribeChatRun,
   type ChatDiagnostics,
@@ -243,6 +244,7 @@ export function FindartChatPortal() {
     });
     if (activeThreadIdRef.current === oldId) {
       activeThreadIdRef.current = newId;
+      saveActiveRagThreadId(STORAGE_KEY_ACTIVE_THREAD, newId);
     }
     setActiveThreadId((prev) => (prev === oldId ? newId : prev));
   }, []);
@@ -506,8 +508,8 @@ export function FindartChatPortal() {
           },
         });
 
-        // 스트림이 종료 이벤트 없이 닫힌 경우 안전하게 마감한다.
-        if (!result.terminated) {
+        // 언마운트·StrictMode abort가 아닌 실제 비정상 종료인 경우에만 턴을 마감한다.
+        if (shouldFinalizeUnterminatedStream(result, controller.signal)) {
           updateTurn(
             currentThreadId,
             turnId,
@@ -529,7 +531,10 @@ export function FindartChatPortal() {
           );
         }
       } catch (err) {
-        if (err instanceof DOMException && err.name === "AbortError") {
+        if (
+          controller.signal.aborted ||
+          (err instanceof DOMException && err.name === "AbortError")
+        ) {
           // 언마운트 또는 명시적 중단으로 구독이 해제된 경우 상태를 덮어쓰지 않는다.
           return;
         }
@@ -648,6 +653,8 @@ export function FindartChatPortal() {
           turns: [pendingTurn],
         };
         setThreads((prev) => [newThread, ...prev].slice(0, MAX_STORED_THREADS));
+        activeThreadIdRef.current = currentThreadId;
+        saveActiveRagThreadId(STORAGE_KEY_ACTIVE_THREAD, currentThreadId);
         setActiveThreadId(currentThreadId);
       } else {
         const targetId = currentThreadId;

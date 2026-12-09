@@ -635,6 +635,15 @@ export async function subscribeChatRun({
   };
 }
 
+/** 구독이 종료 이벤트 없이 반환됐을 때 언마운트·StrictMode abort가 아닌 실제 비정상 종료인지 판정한다. */
+export function shouldFinalizeUnterminatedStream(
+  result: { terminated: boolean },
+  signal?: AbortSignal,
+): boolean {
+  if (signal?.aborted) return false;
+  return !result.terminated;
+}
+
 export interface CancelChatRunParams {
   runId: string;
   runToken: string;

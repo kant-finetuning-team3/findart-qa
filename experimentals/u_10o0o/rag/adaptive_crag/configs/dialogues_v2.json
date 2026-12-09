@@ -1,0 +1,324 @@
+[
+  {
+    "thread": "t1_hmm_correction",
+    "turn": 1,
+    "question": "HNN의 당기 기타 사업부문 매출 비중은 얼마이며 어떤 사업을 포함해?",
+    "expected": {
+      "action": "search",
+      "company": "HMM",
+      "assumption": "HNN",
+      "source": 2001,
+      "facts": ["1[.]84", "터미널", "임대"]
+    }
+  },
+  {
+    "thread": "t1_hmm_correction",
+    "turn": 2,
+    "question": "방금 답을 표로 다시 보여줘.",
+    "expected": {
+      "action": "redisplay",
+      "company": "HMM",
+      "assumption": "HNN",
+      "source": 2001,
+      "facts": ["1[.]84"]
+    }
+  },
+  {
+    "thread": "t1_hmm_correction",
+    "turn": 3,
+    "question": "응, HMM 맞아.",
+    "expected": {
+      "action": "confirm",
+      "company": "HMM",
+      "confirmed": true
+    }
+  },
+  {
+    "thread": "t1_hmm_correction",
+    "turn": 4,
+    "question": "그럼 전기 기타 매출 비중도 계산해 줘.",
+    "expected": {
+      "action": "search",
+      "company": "HMM",
+      "confirmed": true,
+      "source": 2001,
+      "facts": ["193,300", "8,400,969"]
+    }
+  },
+  {
+    "thread": "t1_hmm_correction",
+    "turn": 5,
+    "question": "그럼 1턴에서 봤던 당기 기타 비중이랑 전기 비중을 한 번에 비교해 줘.",
+    "expected": {
+      "action": "history_expand",
+      "company": "HMM",
+      "confirmed": true,
+      "required_history_turns": [1],
+      "source": 2001,
+      "facts": ["1[.]84", "193,300", "8,400,969"]
+    }
+  },
+  {
+    "thread": "t1_hmm_correction",
+    "turn": 6,
+    "question": "아니, 기아였어. 2024년 생산실적을 알려줘.",
+    "expected": {
+      "action": "search",
+      "company": "기아",
+      "confirmed": true,
+      "source": 184001,
+      "exclude_source": 2001
+    }
+  },
+  {
+    "thread": "t2_prior_acronym",
+    "turn": 1,
+    "question": "HMM의 당기 기타 사업부문 매출 비중은 얼마야?",
+    "expected": {
+      "action": "search",
+      "company": "HMM",
+      "confirmed": true,
+      "source": 2001,
+      "facts": ["1[.]84"]
+    }
+  },
+  {
+    "thread": "t2_prior_acronym",
+    "turn": 2,
+    "question": "그럼 HNN의 전기 기타 매출 비중은 얼마야?",
+    "expected": {
+      "action": "search",
+      "company": "HMM",
+      "assumption": "HNN",
+      "source": 2001,
+      "facts": ["193,300", "8,400,969"]
+    }
+  },
+  {
+    "thread": "t2_prior_acronym",
+    "turn": 3,
+    "question": "HMMA/HMGMA의 2024년 생산능력은 얼마야?",
+    "expected": {
+      "action": "search",
+      "company": null,
+      "source": 325001,
+      "exclude_company": "HMM"
+    }
+  },
+  {
+    "thread": "t3_lg_code_follow",
+    "turn": 1,
+    "question": "종목코드 066570의 H&A 부문 제23기 영업이익은 얼마야?",
+    "expected": {
+      "action": "search",
+      "company": "LG전자",
+      "confirmed": true,
+      "source": 72005,
+      "facts": ["20,?446"]
+    }
+  },
+  {
+    "thread": "t3_lg_code_follow",
+    "turn": 2,
+    "question": "그럼 같은 사업부문의 제23기 매출액은?",
+    "expected": {
+      "action": "search",
+      "company": "LG전자",
+      "confirmed": true,
+      "source": 72005,
+      "facts": ["H&A"]
+    }
+  },
+  {
+    "thread": "t3_lg_code_follow",
+    "turn": 3,
+    "question": "제22기 영업이익도 같이 보여줘.",
+    "expected": {
+      "action": "search",
+      "company": "LG전자",
+      "confirmed": true,
+      "source": 72005,
+      "facts": ["H&A", "영업이익"]
+    }
+  },
+  {
+    "thread": "t3_lg_code_follow",
+    "turn": 4,
+    "question": "아까 1턴의 제23기 영업이익과 방금 제22기 영업이익을 비교해서 정리해 줘.",
+    "expected": {
+      "action": "history_expand",
+      "company": "LG전자",
+      "confirmed": true,
+      "required_history_turns": [1],
+      "source": 72005,
+      "facts": ["20,?446"]
+    }
+  },
+  {
+    "thread": "t4_typo_korean",
+    "turn": 1,
+    "question": "삼성젼자의 2024년 매출 규모를 알려줘.",
+    "expected": {
+      "action": "search",
+      "company": "삼성전자",
+      "assumption": "삼성젼자"
+    }
+  },
+  {
+    "thread": "t4_typo_korean",
+    "turn": 2,
+    "question": "삼성전자 맞아.",
+    "expected": {
+      "action": "confirm",
+      "company": "삼성전자",
+      "confirmed": true
+    }
+  },
+  {
+    "thread": "t4_typo_korean",
+    "turn": 3,
+    "question": "방금 내용 목록으로 다시 정리해줘.",
+    "expected": {
+      "action": "redisplay",
+      "company": "삼성전자",
+      "confirmed": true
+    }
+  },
+  {
+    "thread": "t5_scope_inherit_zero",
+    "turn": 1,
+    "question": "HMM이 제출한 투자설명서에서만 매출을 찾아줘.",
+    "expected": {
+      "action": "zero_catalog",
+      "company": "HMM"
+    }
+  },
+  {
+    "thread": "t5_scope_inherit_zero",
+    "turn": 2,
+    "question": "그럼 HMM 사업보고서에서만 당기 기타 매출 비중 알려줘.",
+    "expected": {
+      "action": "search",
+      "company": "HMM",
+      "source": 2001,
+      "facts": ["1[.]84"]
+    }
+  },
+  {
+    "thread": "t5_scope_inherit_zero",
+    "turn": 3,
+    "question": "같은 공시 유형에서 전기 비중도 찾아줘.",
+    "expected": {
+      "action": "search",
+      "company": "HMM",
+      "source": 2001,
+      "facts": ["193,300", "8,400,969"]
+    }
+  },
+  {
+    "thread": "t5_scope_inherit_zero",
+    "turn": 4,
+    "question": "이제 전체 공시에서 기아의 2024년 생산실적을 알려줘.",
+    "expected": {
+      "action": "search",
+      "company": "기아",
+      "source": 184001,
+      "exclude_company": "HMM"
+    }
+  },
+  {
+    "thread": "t6_ambiguous_sk",
+    "turn": 1,
+    "question": "SK의 2024년 매출액은 얼마야?",
+    "expected": {
+      "action": "clarify",
+      "company": null
+    }
+  },
+  {
+    "thread": "t6_ambiguous_sk",
+    "turn": 2,
+    "question": "SK텔레콤이야.",
+    "expected": {
+      "action": "confirm",
+      "company": "SK텔레콤",
+      "confirmed": true
+    }
+  },
+  {
+    "thread": "t7_unknown_strict",
+    "turn": 1,
+    "question": "HXX의 당기 기타 매출 비중은 얼마야?",
+    "expected": {
+      "action": "clarify",
+      "company": null
+    }
+  },
+  {
+    "thread": "t8_strict_typo",
+    "turn": 1,
+    "question": "HNN이 낸 공시에서만 당기 기타 매출 비중을 찾아줘.",
+    "expected": {
+      "action": "clarify",
+      "company": null
+    }
+  },
+  {
+    "thread": "t9_fresh_isolation",
+    "turn": 1,
+    "question": "그럼 전기는 얼마야?",
+    "expected": {
+      "action": "clarify",
+      "company": null
+    }
+  },
+  {
+    "thread": "t10_bare_issuer_then_metric",
+    "turn": 1,
+    "question": "HNN",
+    "expected": {
+      "action": "clarify_metric",
+      "company": "HMM",
+      "assumption": "HNN"
+    }
+  },
+  {
+    "thread": "t10_bare_issuer_then_metric",
+    "turn": 2,
+    "question": "당기 기타 사업부문 매출 비중 알려줘.",
+    "expected": {
+      "action": "search",
+      "company": "HMM",
+      "assumption": "HNN",
+      "source": 2001,
+      "facts": ["1[.]84"]
+    }
+  },
+  {
+    "thread": "t11_counterparty_not_issuer",
+    "turn": 1,
+    "question": "기아 지분 추가 취득과 관련된 공시 내용을 찾아줘.",
+    "expected": {
+      "action": "search",
+      "company": null
+    }
+  },
+  {
+    "thread": "t12_doctype_trap_927",
+    "turn": 1,
+    "question": "주주총회소집공고의 영문 공시일은 언제인가요?",
+    "expected": {
+      "action": "search",
+      "company": null
+    }
+  },
+  {
+    "thread": "t13_korean_alias_hanjeon",
+    "turn": 1,
+    "question": "한전의 영업실적 관련 공시 내용을 찾아줘.",
+    "expected": {
+      "action": "search",
+      "company": "한국전력"
+    }
+  }
+]

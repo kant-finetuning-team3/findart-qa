@@ -1,0 +1,421 @@
+"""FinDart 공시 챗봇 FastAPI HTTP/SSE 서버, 온디맨드 공시 원문 API, 디버그 PIN 가드 및 정적 SPA 서빙 모듈."""
+
+from __future__ import annotations
+
+import hmac
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, HTTPException, Request, status
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+
+from src.service.config import ServiceSettings
+from src.service.orchestrator import AVAILABLE_PROFILES, FinDartChatOrchestrator
+from src.service.schemas import (
+    ChatRequest,
+    ChatResponse,
+    CompaniesResponse,
+    DebugPinVerifyRequest,
+    DebugPinVerifyResponse,
+    DocumentResponse,
+    FeedbackRequest,
+    FeedbackResponse,
+    HealthResponse,
+    ThreadDeleteResponse,
+    ThreadResponse,
+)
+from src.service.storage import extract_client_ip
+
+logger = logging.getLogger(__name__)
+
+_RESERVED_SPA_PREFIXES = ("api", "docs", "redoc", "openapi.json")
+
+
+def _verify_pin(provided: str | None, expected: str) -> bool:
+    """상수 시간 비교로 디버그 PIN 일치 여부를 판정한다."""
+    return hmac.compare_digest((provided or "").strip(), expected)
+
+
+def _sanitize_endpoint_host(base_url: str | None) -> str | None:
+    """엔드포인트 URL에서 인증정보·경로·쿼리를 제거하고 scheme+host만 안전하게 반환한다."""
+    if not base_url or not base_url.strip():
+        return None
+    parsed = urlsplit(base_url.strip())
+    if not parsed.scheme or not parsed.hostname:
+        return None
+    host = f"{parsed.hostname}:{parsed.port}" if parsed.port is not None else parsed.hostname
+    return f"{parsed.scheme}://{host}"
+
+
+def _requires_debug_pin(payload: ChatRequest, settings: ServiceSettings) -> bool:
+    """요청이 디버그 진단·사고과정 노출 또는 비기본 RAG 프로필·추론 모드 전환을 요구하는지 판정한다."""
+    if payload.include_diagnostics or payload.include_thinking:
+        return True
+    if payload.profile is not None and payload.profile != settings.default_profile:
+        return True
+    return (
+        payload.thinking_mode is not None
+        and payload.thinking_mode != settings.tutor_llm_thinking_mode
+    )
+
+
+def _resolve_safe_file(base_dir: Path, relative_path: str) -> Path | None:
+    """경로 순회 공격을 차단하며 base_dir 내부의 실제 파일 경로만 반환한다."""
+    cleaned = relative_path.lstrip("/")
+    if not cleaned:
+        return None
+    parts = Path(cleaned).parts
+    if any(part in {"", ".", ".."} for part in parts):
+        return None
+    base_resolved = base_dir.resolve()
+    candidate = (base_resolved / cleaned).resolve()
+    if not candidate.is_relative_to(base_resolved):
+        return None
+    if not candidate.is_file():
+        return None
+    return candidate
+
+
+def _is_reserved_path(path_value: str) -> bool:
+    """SPA 폴백으로 가로채면 안 되는 API·문서 경로인지 검사한다."""
+    normalized = path_value.strip("/")
+    if not normalized:
+        return False
+    first_segment = normalized.split("/", 1)[0]
+    return first_segment in _RESERVED_SPA_PREFIXES
+
+
+def create_app(
+    settings: ServiceSettings | None = None,
+    orchestrator: FinDartChatOrchestrator | None = None,
+    auto_initialize: bool = True,
+) -> FastAPI:
+    """FinDart 챗봇 FastAPI 애플리케이션 인스턴스를 생성한다."""
+    resolved_settings = settings or ServiceSettings.from_env(load_dotenv_file=True)
+
+    @asynccontextmanager
+    async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+        """서버 시작 시 코퍼스·검색기를 초기화하고 종료 시 리소스를 안전하게 해제한다."""
+        orch: FinDartChatOrchestrator | None = application.state.orchestrator
+        if orch is None:
+            orch = FinDartChatOrchestrator(resolved_settings)
+            application.state.orchestrator = orch
+        if auto_initialize and not orch.is_ready:
+            try:
+                await orch.initialize_async()
+            except Exception as exc:  # noqa: BLE001
+                logger.error("서비스 코퍼스 초기화 실패(fail-closed 유지): %s", exc)
+        try:
+            yield
+        finally:
+            current_orch: FinDartChatOrchestrator | None = application.state.orchestrator
+            if current_orch is not None:
+                await current_orch.shutdown()
+
+    application = FastAPI(
+        title="FinDart QA API",
+        version=resolved_settings.service_version,
+        docs_url="/docs" if resolved_settings.docs_enabled else None,
+        redoc_url="/redoc" if resolved_settings.docs_enabled else None,
+        openapi_url="/openapi.json" if resolved_settings.docs_enabled else None,
+        lifespan=lifespan,
+    )
+    application.state.settings = resolved_settings
+    application.state.orchestrator = orchestrator
+
+    def _get_ready_orchestrator() -> FinDartChatOrchestrator:
+        """초기화가 완료된 오케스트레이터를 반환하고 미준비 시 503 오류를 발생시킨다."""
+        orch: FinDartChatOrchestrator | None = application.state.orchestrator
+        if orch is None or not orch.is_ready:
+            reason = (
+                orch.init_error
+                if orch is not None and orch.init_error
+                else "서비스가 아직 준비되지 않았습니다."
+            )
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=reason,
+            )
+        return orch
+
+    def _enforce_chat_guards(
+        request: Request,
+        payload: ChatRequest,
+        orch: FinDartChatOrchestrator,
+    ) -> None:
+        """디버그 PIN(오입력 레이트리밋 포함), IP 슬라이딩 레이트리밋, 일일 채팅 예산을 순차 검증한다."""
+        client_host = request.client.host if request.client is not None else None
+        client_ip = extract_client_ip(request.headers, client_host)
+
+        if resolved_settings.debug_pin and _requires_debug_pin(payload, resolved_settings):
+            pin_lock = orch.storage.check_rate_limit(client_ip, scope="debug_pin")
+            if not pin_lock.allowed:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="디버그 PIN 시도 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+                    headers={"Retry-After": str(pin_lock.retry_after_seconds)},
+                )
+            provided_pin = request.headers.get("x-debug-pin")
+            if not _verify_pin(provided_pin, resolved_settings.debug_pin):
+                pin_rl = orch.storage.check_and_record_rate_limit(
+                    client_ip, scope="debug_pin"
+                )
+                if not pin_rl.allowed:
+                    raise HTTPException(
+                        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                        detail="디버그 PIN 시도 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+                        headers={"Retry-After": str(pin_rl.retry_after_seconds)},
+                    )
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="디버그 모드 PIN 인증이 필요합니다.",
+                )
+
+        rl_decision = orch.storage.check_and_record_rate_limit(client_ip, scope="chat")
+        if not rl_decision.allowed:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+                headers={"Retry-After": str(rl_decision.retry_after_seconds)},
+            )
+
+        budget_decision = orch.storage.check_and_consume_daily_budget()
+        if not budget_decision.allowed:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="오늘의 시연 질문 한도에 도달했습니다. 내일 다시 이용해 주세요.",
+            )
+
+    @application.get("/api/health/ready", response_model=HealthResponse)
+    async def health_ready() -> JSONResponse:
+        """코퍼스·검색기 준비 상태를 점검하여 200 ready 또는 503 not_ready를 반환한다."""
+        orch: FinDartChatOrchestrator | None = application.state.orchestrator
+        is_ready = bool(orch is not None and orch.is_ready)
+        daily_used = (
+            orch.storage.get_daily_budget_usage() if orch is not None else 0
+        )
+        reason: str | None = None
+        if not is_ready:
+            reason = (
+                orch.init_error
+                if orch is not None and orch.init_error
+                else "서비스가 아직 초기화되지 않았습니다."
+            )
+        body = HealthResponse(
+            status="ready" if is_ready else "not_ready",
+            ready=is_ready,
+            default_profile=resolved_settings.default_profile,
+            available_profiles=(
+                orch.available_profiles
+                if orch is not None
+                else list(AVAILABLE_PROFILES)
+            ),
+            document_count=orch.document_count if orch is not None else 0,
+            model_version=(
+                orch.llm_client.model_version
+                if orch is not None
+                else resolved_settings.tutor_llm_model_version
+            ),
+            llm_provider=resolved_settings.tutor_llm_provider,
+            default_thinking_mode=resolved_settings.tutor_llm_thinking_mode,
+            tutor_endpoint_host=_sanitize_endpoint_host(
+                resolved_settings.tutor_llm_base_url
+            ),
+            langfuse_enabled=(
+                bool(orch.tracer.enabled)
+                if orch is not None
+                else resolved_settings.langfuse_configured
+            ),
+            pin_required=resolved_settings.pin_required,
+            daily_chat_used=daily_used,
+            daily_chat_limit=resolved_settings.daily_chat_limit,
+            reason=reason,
+        )
+        return JSONResponse(
+            status_code=(
+                status.HTTP_200_OK
+                if is_ready
+                else status.HTTP_503_SERVICE_UNAVAILABLE
+            ),
+            content=body.model_dump(),
+        )
+
+    @application.post("/api/v1/chat", response_model=ChatResponse)
+    async def chat_once(
+        payload: ChatRequest,
+        request: Request,
+    ) -> ChatResponse:
+        """단건 비스트리밍 공시 질의응답을 처리한다."""
+        orch = _get_ready_orchestrator()
+        _enforce_chat_guards(request, payload, orch)
+        return await orch.chat(payload)
+
+    @application.post("/api/v1/chat/stream")
+    async def chat_stream(
+        payload: ChatRequest,
+        request: Request,
+    ) -> StreamingResponse:
+        """실시간 SSE(text/event-stream) 공시 질의응답 스트림을 반환한다."""
+        orch = _get_ready_orchestrator()
+        _enforce_chat_guards(request, payload, orch)
+
+        async def _event_generator() -> AsyncIterator[str]:
+            async for event in orch.stream_chat(payload):
+                yield event.to_sse_wire()
+
+        return StreamingResponse(
+            _event_generator(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    @application.get("/api/v1/docs/{document_id}", response_model=DocumentResponse)
+    async def get_document(document_id: str) -> DocumentResponse:
+        """온디맨드 공시 원문 마크다운·메타데이터·섹션 목차를 조회한다."""
+        orch = _get_ready_orchestrator()
+        doc = orch.get_document(document_id)
+        if doc is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="공시 문서를 찾을 수 없습니다.",
+            )
+        return doc
+
+    @application.get("/api/v1/companies", response_model=CompaniesResponse)
+    async def list_companies() -> CompaniesResponse:
+        """색인된 발행사 목록과 공시 유형별 건수를 반환한다."""
+        orch = _get_ready_orchestrator()
+        return orch.list_companies()
+
+    @application.post("/api/v1/feedback", response_model=FeedbackResponse)
+    async def submit_feedback(
+        payload: FeedbackRequest,
+        request: Request,
+    ) -> FeedbackResponse:
+        """사용자 👍/👎 피드백을 IP 레이트리밋 검증 후 저장하고 Langfuse 점수로 내보낸다."""
+        orch = _get_ready_orchestrator()
+        client_host = request.client.host if request.client is not None else None
+        client_ip = extract_client_ip(request.headers, client_host)
+        rl_decision = orch.storage.check_and_record_rate_limit(
+            client_ip, scope="feedback"
+        )
+        if not rl_decision.allowed:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="피드백 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+                headers={"Retry-After": str(rl_decision.retry_after_seconds)},
+            )
+        return orch.record_feedback(payload)
+
+    @application.get("/api/v1/threads/{thread_id}", response_model=ThreadResponse)
+    async def get_thread(thread_id: str) -> ThreadResponse:
+        """지정 스레드의 슬롯 상태와 멀티턴 이력을 조회한다."""
+        orch = _get_ready_orchestrator()
+        thread = orch.get_thread(thread_id)
+        if thread is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="대화 스레드를 찾을 수 없습니다.",
+            )
+        return thread
+
+    @application.delete(
+        "/api/v1/threads/{thread_id}",
+        response_model=ThreadDeleteResponse,
+    )
+    async def delete_thread(thread_id: str) -> ThreadDeleteResponse:
+        """지정 스레드의 서버 측 대화 이력을 삭제한다."""
+        orch = _get_ready_orchestrator()
+        deleted = orch.delete_thread(thread_id)
+        return ThreadDeleteResponse(deleted=deleted, thread_id=thread_id)
+
+    @application.post(
+        "/api/v1/debug/verify",
+        response_model=DebugPinVerifyResponse,
+    )
+    async def verify_debug_pin(
+        payload: DebugPinVerifyRequest,
+        request: Request,
+    ) -> JSONResponse:
+        """디버그 모드 PIN 유효성을 검증한다."""
+        if not resolved_settings.pin_required or resolved_settings.debug_pin is None:
+            body = DebugPinVerifyResponse(ok=True, pin_required=False)
+            return JSONResponse(status_code=status.HTTP_200_OK, content=body.model_dump())
+
+        orch: FinDartChatOrchestrator | None = application.state.orchestrator
+        if orch is not None:
+            client_host = request.client.host if request.client is not None else None
+            client_ip = extract_client_ip(request.headers, client_host)
+            pin_rl = orch.storage.check_and_record_rate_limit(
+                client_ip, scope="debug_pin"
+            )
+            if not pin_rl.allowed:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="디버그 PIN 시도 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+                    headers={"Retry-After": str(pin_rl.retry_after_seconds)},
+                )
+
+        candidate_pin = payload.pin or request.headers.get("x-debug-pin", "")
+        if _verify_pin(candidate_pin, resolved_settings.debug_pin):
+            body = DebugPinVerifyResponse(ok=True, pin_required=True)
+            return JSONResponse(status_code=status.HTTP_200_OK, content=body.model_dump())
+
+        body = DebugPinVerifyResponse(ok=False, pin_required=True)
+        return JSONResponse(
+            status_code=status.HTTP_403_FORBIDDEN,
+            content=body.model_dump(),
+        )
+
+    # STATIC_DIR(web/dist)이 존재할 때만 정적 해시 자산 및 SPA index.html 폴백을 등록한다.
+    static_dir = Path(resolved_settings.static_dir)
+    index_html = static_dir / "index.html"
+    assets_dir = static_dir / "assets"
+    if static_dir.is_dir() and index_html.is_file():
+
+        @application.get("/assets/{asset_path:path}", include_in_schema=False)
+        async def serve_static_asset(asset_path: str) -> FileResponse:
+            """Vite 빌드 해시 자산을 장기 immutable 캐시 헤더와 함께 서빙한다."""
+            target = _resolve_safe_file(assets_dir, asset_path)
+            if target is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="정적 자산을 찾을 수 없습니다.",
+                )
+            return FileResponse(
+                target,
+                headers={"Cache-Control": "public, max-age=31536000, immutable"},
+            )
+
+        @application.get("/{full_path:path}", include_in_schema=False)
+        async def serve_spa(full_path: str) -> Any:
+            """정적 파일 또는 SPA 진입점(index.html)을 서빙하되 API·문서 예약 경로는 404로 차단한다."""
+            if _is_reserved_path(full_path):
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="요청한 경로를 찾을 수 없습니다.",
+                )
+            if full_path:
+                static_file = _resolve_safe_file(static_dir, full_path)
+                if static_file is not None:
+                    return FileResponse(
+                        static_file,
+                        headers={"Cache-Control": "public, max-age=3600"},
+                    )
+            return FileResponse(
+                index_html,
+                headers={"Cache-Control": "no-cache"},
+            )
+
+    return application
+
+
+app = create_app()

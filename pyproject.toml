@@ -12,6 +12,20 @@ dependencies = []
 
 [project.optional-dependencies]
 experiments = ["pyyaml>=6.0"]
+service = [
+    "fastapi",
+    "uvicorn[standard]",
+    "pydantic",
+    "PyYAML",
+    "numpy",
+    "httpx",
+    "python-dotenv",
+    "langgraph",
+    "langchain-core",
+    "openai",
+    "langfuse",
+]
+dense-local = ["sentence-transformers"]
 
 [tool.setuptools.packages.find]
 include = ["src*"]

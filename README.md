@@ -14,6 +14,7 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 | [SFT 공식 베이스라인](docs/sft-baseline.md) · [`v1.json`](configs/sft-baseline/v1.json) · [Post-Think `v14.json`](configs/sft-postthink/v14.json) | 고정 기준선(`P0 + greedy`) 스펙, 팀 합의 Post-Think(`v14`) 설정, 4대 약점 표적 | SFT 기준선과 팀 합의 Post-Think 설정을 확인할 때 |
 | [SFT 팀 확정 기준 및 실험 가이드](docs/sft-experiment-guide.md) | `Lock`/`Free` 경계, L4 스모크 실측, SFT Test 200 절차, 일정 | SFT 학습·개인 Dev 선정·최종 평가를 진행할 때 |
 | [공통 Test 결과표와 `init` 기준선](reports/test-results.md) | 팀 공통 200문항 비교 결과 및 Release 파일 링크 | 팀 기준선 점수와 산출물을 내려받을 때 |
+| [프로덕션 배포 가이드](deployment/README.md) | `my-cloud` ARM64 단일 컨테이너 빌드, Caddy SSE 프록시, 튜터 14B 전환 체크리스트 | 시연 서버를 배포하거나 14B 엔드포인트를 연결할 때 |
 
 첫 실험을 시작할 때는 [개인 실험 폴더 규약](docs/team-rules.md#개인-실험-폴더와-src-승격-기준)에서 작업 위치와 템플릿을 확인하고, [공통 기준선과 실험 비교](docs/evaluation.md#공통-기준선과-실험-비교)에서 비교 조건을 맞춥니다.
 
@@ -40,11 +41,13 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 │   ├── evaluation/v1/
 │   ├── sft-baseline/v1.json
 │   └── sft-postthink/v14.json
+├── deployment/                  # my-cloud ARM64 단일 컨테이너 배포 자산 (Dockerfile.api, compose, Caddyfile, .env.example, deploy_my_cloud.sh)
 ├── reports/test-results.md
 ├── scripts/
 │   ├── evaluate.py
 │   ├── prepare_findart.py
-│   └── prepare_rag_eval.py
+│   ├── prepare_rag_eval.py
+│   └── verify_live_hf_endpoint.py # HF vLLM 14B 엔드포인트 4대 검증 CLI (모델 탐색·p0lock·postthink_b512g·8192 클램핑)
 ├── src/
 │   ├── AGENTS.md
 │   ├── __init__.py
@@ -52,18 +55,22 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 │   ├── corpus.py
 │   ├── postthink.py
 │   ├── rag.py
+│   ├── rag_crag/                # 승격된 Bounded H3 Adaptive-CRAG 코어 및 교체형 DenseEncoder
+│   ├── service/                 # FastAPI HTTP/SSE 서버, SQLite 스레드/예산/레이트리밋, PII 마스킹, Langfuse 트레이서
 │   ├── evaluation/              # 계층형 평가 패키지 (io, constants, catalog, packet, numeric, grading, calibration, reporting)
 │   └── evaluation_reports.py    # 하위 호환 리포팅 파사드
-└── tests/
-    ├── test_common_test.py
-    ├── test_evaluation.py
-    ├── test_evaluation_modules.py
-    ├── test_postthink.py
-    ├── test_pure_judge_calibration.py
-    ├── test_rag_assembly.py
-    ├── test_rag_eval_cli.py
-    ├── test_repo_conventions.py
-    └── test_shared_utils.py
+├── tests/
+│   ├── test_common_test.py
+│   ├── test_evaluation.py
+│   ├── test_evaluation_modules.py
+│   ├── test_postthink.py
+│   ├── test_pure_judge_calibration.py
+│   ├── test_rag_assembly.py
+│   ├── test_rag_eval_cli.py
+│   ├── test_repo_conventions.py
+│   └── test_shared_utils.py
+├── tests_service/               # 서비스·Adaptive-CRAG 승격·SSE·FastAPI·E2E 스모크 테스트
+└── web/                         # Vite + React 19 + TypeScript + Tailwind v4 공시 챗봇 SPA
 ```
 
 공통 모듈(`src.*`)은 루트에서 `pip install -e .`로 편집 가능 설치를 하면 경로 조작(`sys.path`) 없이 어디서든 import할 수 있습니다. 데이터 준비 과정에서 각자 환경에 `data/`가 생성됩니다.
@@ -99,3 +106,28 @@ SFT 최종 비교는 [SFT 전용 200개 ID](configs/evaluation/v1/sets/sft-test-
 QA의 `question_id`는 원본 질문 `id`이며, `expected_document_ids`로 근거 문서를 찾습니다. `reference_answers`에는 참고 답변 후보와 모델명을 보존합니다. 실제 학습·개발 자료와 최종 평가 문항을 확정할 때는 [데이터와 평가 규약](docs/evaluation.md#데이터-분할과-근거)을 따릅니다.
 
 `data/`는 Git에서 제외합니다. 원본 데이터는 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)입니다.
+
+## 로컬 공시 챗봇 시연 실행
+
+데이터 준비(`data/prepared/rag_documents.jsonl`)가 끝난 뒤 서비스 의존성을 설치해 FastAPI 백엔드와 Vite 프론트엔드를 로컬에서 바로 시연할 수 있습니다.
+
+```bash
+# 1) 서비스 의존성 설치 (로컬 KURE 임베딩 포함 시 .[service,dense-local])
+pip install -e ".[service]"
+
+# 2) 환경변수 템플릿 복사 (튜터 14B 미연결 시 TUTOR_LLM_PROVIDER=mock 으로 즉시 시연 가능)
+cp deployment/.env.example .env
+
+# 3) FastAPI 백엔드 실행 (포트 8000)
+uvicorn src.service.app:app --host 127.0.0.1 --port 8000 --reload
+
+# 4) 별도 터미널에서 Vite SPA 개발 서버 실행 (/api -> 127.0.0.1:8000 자동 프록시)
+npm --prefix web install
+npm --prefix web run dev
+
+# 5) 확정 HF vLLM 14B 엔드포인트(6b1793659790a466df7a5b9d.endpoints.huggingface.cloud/v1) 4대 검증
+python3 scripts/verify_live_hf_endpoint.py --mock-local
+python3 scripts/verify_live_hf_endpoint.py --env-file .env
+```
+
+기본 실연동 모드는 팀 합의 2-Stage Post-Think(`postthink_b512g`, `qwen3-14b-base` 미존재 시 단일 모델 `b512g_fallback` 자동 폴백)이며 vLLM `8192` 컨텍스트 가드·HTTP 400 자동 클램핑과 Cold-Start 재시도를 내장합니다. 프로덕션 단일 컨테이너 빌드(`web/dist` 통합 서빙) 및 `my-cloud` ARM64 원격 배포([`deployment/deploy_my_cloud.sh`](deployment/deploy_my_cloud.sh)) 절차는 [프로덕션 배포 가이드](deployment/README.md)를 참고합니다.

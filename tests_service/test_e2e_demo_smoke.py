@@ -650,6 +650,124 @@ class E2EDemoSmokeTests(unittest.TestCase):
                 server.should_exit = True
                 server_thread.join(timeout=5.0)
 
+    def test_normal_mode_chat_then_pin_authenticated_ondemand_diagnostics_e2e(
+        self,
+    ) -> None:
+        """일반 모드 질문 후 비인증 격리를 유지한 채 X-Debug-Pin으로 온디맨드 진단을 조회할 수 있어야 한다."""
+        with TemporaryDirectory() as tmp_raw, _LocalMockTutorServer() as mock_tutor:
+            app = self._build_app(Path(tmp_raw), mock_tutor.base_url)
+            with TestClient(app) as client:
+                thread_id = "e2e-normal-diag-thread"
+                # 1. 일반 모드(PIN 없음, include_diagnostics=False)로 질문 실행
+                chat_res = client.post(
+                    "/api/v1/chat",
+                    json={
+                        "question": "HMM의 당기 컨테이너 매출액은 얼마인가요?",
+                        "thread_id": thread_id,
+                        "include_diagnostics": False,
+                        "include_thinking": False,
+                    },
+                )
+                self.assertEqual(chat_res.status_code, 200)
+                body = chat_res.json()
+                self.assertEqual(body["status"], "sufficient")
+                self.assertIsNone(body["diagnostics"])
+                self.assertIsNone(body["thinking"])
+                trace_id = body["trace_id"]
+
+                # 2. 비인증 스레드 조회에는 진단 데이터가 노출되지 않아야 한다.
+                pub_thread = client.get(f"/api/v1/threads/{thread_id}")
+                self.assertEqual(pub_thread.status_code, 200)
+                self.assertNotIn("diagnostics_by_trace", pub_thread.json())
+                self.assertNotIn("turn_diagnostics", pub_thread.json())
+
+                # 3. PIN 없이 진단 조회 시 403 차단
+                denied = client.get(f"/api/v1/threads/{thread_id}/diagnostics")
+                self.assertEqual(denied.status_code, 403)
+
+                # 4. 올바른 X-Debug-Pin으로 조회 시 200 + Cache-Control: no-store + 전체 진단·<think> 반환
+                allowed = client.get(
+                    f"/api/v1/threads/{thread_id}/diagnostics",
+                    headers={"X-Debug-Pin": "2026"},
+                )
+                self.assertEqual(allowed.status_code, 200)
+                self.assertEqual(allowed.headers.get("cache-control"), "no-store")
+                diag_map = allowed.json()["diagnostics_by_trace"]
+                self.assertIn(trace_id, diag_map)
+                diag = diag_map[trace_id]
+                self.assertEqual(diag["routing_action"], "search")
+                self.assertIsNotNone(diag["latency_breakdown"]["retrieval_ms"])
+                self.assertIsNotNone(diag["latency_breakdown"]["ttft_ms"])
+                self.assertGreater(len(diag["candidates"]), 0)
+                self.assertTrue(bool(diag.get("thinking_text")))
+
+    @unittest.skipUnless(_playwright_available(), "Playwright 파이썬 패키지가 설치되지 않아 점검 모드 온디맨드 Hydration 브라우저 스모크를 건너뜁니다.")
+    def test_playwright_normal_mode_then_debug_mode_hydrates_diagnostics_smoke(
+        self,
+    ) -> None:
+        """Playwright로 일반 모드 질문 완료 후 점검 모드 PIN 인증 시 과거 턴 진단이 자동 채워지는지 검증한다."""
+        from playwright.sync_api import sync_playwright  # type: ignore[import-not-found]
+
+        with TemporaryDirectory() as tmp_raw, _LocalMockTutorServer() as mock_tutor:
+            app = self._build_app(Path(tmp_raw), mock_tutor.base_url)
+            port = _pick_free_port()
+            config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
+            server = uvicorn.Server(config)
+            server_thread = threading.Thread(target=server.run, daemon=True)
+            server_thread.start()
+            try:
+                deadline = time.time() + 10.0
+                while not server.started and time.time() < deadline:
+                    time.sleep(0.05)
+                self.assertTrue(server.started, "uvicorn 테스트 서버 기동 시간 초과")
+
+                with sync_playwright() as p:
+                    browser = p.chromium.launch(headless=True)
+                    try:
+                        page = browser.new_page(viewport={"width": 1440, "height": 900})
+                        console_errors: list[str] = []
+                        page_errors: list[str] = []
+                        page.on(
+                            "console",
+                            lambda msg: console_errors.append(msg.text)
+                            if msg.type == "error"
+                            else None,
+                        )
+                        page.on("pageerror", lambda err: page_errors.append(str(err)))
+                        page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
+
+                        # 1. 일반 모드(점검 모드 OFF)에서 질문 전송 및 완료 대기
+                        textarea = page.locator("textarea").first
+                        textarea.fill("HMM의 당기 컨테이너 매출액은 얼마인가요?")
+                        textarea.press("Enter")
+                        page.wait_for_function(
+                            "() => document.body.innerText.includes('10,147,727')",
+                            timeout=10000,
+                        )
+
+                        # 2. 점검 모드 클릭 → PIN(2026) 입력 후 활성화
+                        page.get_by_role("button", name="점검 모드").click()
+                        page.locator("#findart-debug-pin").fill("2026")
+                        page.get_by_role("button", name="활성화").click()
+
+                        # 3. 진단 정보 패널을 펼치고 온디맨드 Hydration 결과를 확인한다.
+                        page.get_by_role("button", name=re.compile("진단 정보")).first.click()
+                        page.wait_for_function(
+                            """() => {
+                                const text = document.body.innerText;
+                                return text.includes('search') && text.includes('Top-k 검색 후보');
+                            }""",
+                            timeout=10000,
+                        )
+                        self.assertEqual(console_errors, [], f"콘솔 오류 발생: {console_errors}")
+                        self.assertEqual(page_errors, [], f"페이지 예외 발생: {page_errors}")
+                        page.close()
+                    finally:
+                        browser.close()
+            finally:
+                server.should_exit = True
+                server_thread.join(timeout=5.0)
+
 
 if __name__ == "__main__":
     unittest.main()

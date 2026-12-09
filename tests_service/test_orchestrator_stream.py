@@ -513,8 +513,13 @@ class OrchestratorProfilesAndMultiturnTest(unittest.TestCase):
                 _assert_strict_sse_order(self, ev_clarify)
                 done_clarify = ChatResponse.model_validate(ev_clarify[-1].data)
                 self.assertEqual(done_clarify.status, "clarify")
+                self.assertIsNone(done_clarify.diagnostics)
                 self.assertEqual(done_clarify.sources, [])
                 self.assertEqual(spy_llm.call_count, calls_before)
+                clarify_diags = orch2.get_thread_diagnostics("thread-clarify")
+                self.assertIsNotNone(clarify_diags)
+                assert clarify_diags is not None
+                self.assertIn(done_clarify.trace_id, clarify_diags.diagnostics_by_trace)
 
                 # 색인에 0건인 공시유형 한정 요청은 14B 호출 없이 evidence_insufficient 단락 분기해야 한다.
                 ev_insuff = asyncio.run(
@@ -530,8 +535,13 @@ class OrchestratorProfilesAndMultiturnTest(unittest.TestCase):
                 _assert_strict_sse_order(self, ev_insuff)
                 done_insuff = ChatResponse.model_validate(ev_insuff[-1].data)
                 self.assertEqual(done_insuff.status, "evidence_insufficient")
+                self.assertIsNone(done_insuff.diagnostics)
                 self.assertEqual(done_insuff.sources, [])
                 self.assertEqual(spy_llm.call_count, calls_before)
+                insuff_diags = orch2.get_thread_diagnostics("thread-insuff")
+                self.assertIsNotNone(insuff_diags)
+                assert insuff_diags is not None
+                self.assertIn(done_insuff.trace_id, insuff_diags.diagnostics_by_trace)
 
                 # bm25_top3에서도 어휘 일치 점수가 0이면 14B 호출 없이 evidence_insufficient를 반환해야 한다.
                 ev_bm25_insuff = asyncio.run(
@@ -547,7 +557,29 @@ class OrchestratorProfilesAndMultiturnTest(unittest.TestCase):
                 _assert_strict_sse_order(self, ev_bm25_insuff)
                 done_bm25_insuff = ChatResponse.model_validate(ev_bm25_insuff[-1].data)
                 self.assertEqual(done_bm25_insuff.status, "evidence_insufficient")
+                self.assertIsNone(done_bm25_insuff.diagnostics)
                 self.assertEqual(spy_llm.call_count, calls_before)
+                bm25_insuff_diags = orch2.get_thread_diagnostics("thread-bm25-insuff")
+                self.assertIsNotNone(bm25_insuff_diags)
+                assert bm25_insuff_diags is not None
+                self.assertIn(
+                    done_bm25_insuff.trace_id, bm25_insuff_diags.diagnostics_by_trace
+                )
+
+                # 저장된 진단 맵에 손상된 항목이 섞여 있어도 유효한 항목은 fail-open으로 반환해야 한다.
+                orch2.storage.save_thread(
+                    "thread-bm25-insuff",
+                    slot_state={},
+                    turn_history=[],
+                    turn_diagnostics={"corrupt-trace": {"profile": "invalid_profile"}},
+                )
+                recovered_diags = orch2.get_thread_diagnostics("thread-bm25-insuff")
+                self.assertIsNotNone(recovered_diags)
+                assert recovered_diags is not None
+                self.assertIn(
+                    done_bm25_insuff.trace_id, recovered_diags.diagnostics_by_trace
+                )
+                self.assertNotIn("corrupt-trace", recovered_diags.diagnostics_by_trace)
             finally:
                 asyncio.run(orch2.shutdown())
 
@@ -818,6 +850,7 @@ class LiveMockOpenAICompatServerTest(unittest.TestCase):
                         orch,
                         ChatRequest(
                             question="HMM 기타 부문 당기 매출액은?",
+                            thread_id="thr-normal-persist",
                             profile="hybrid_no_luna",
                             include_diagnostics=False,
                             include_thinking=False,
@@ -832,7 +865,25 @@ class LiveMockOpenAICompatServerTest(unittest.TestCase):
                     normal_done.answer, "HMM 기타 매출액은 215,063백만원입니다."
                 )
                 self.assertIsNone(normal_done.thinking)
+                self.assertIsNone(normal_done.diagnostics)
                 self.assertNotIn("<think>", normal_done.answer)
+
+                # 일반 모드 응답에는 비노출이지만 SQLite에는 전체 진단과 <think> 원문이 저장되어야 한다.
+                persisted = orch.get_thread_diagnostics("thr-normal-persist")
+                self.assertIsNotNone(persisted)
+                assert persisted is not None
+                self.assertIn(normal_done.trace_id, persisted.diagnostics_by_trace)
+                saved_diag = persisted.diagnostics_by_trace[normal_done.trace_id]
+                self.assertEqual(saved_diag.profile, "hybrid_no_luna")
+                self.assertEqual(saved_diag.routing_action, "search")
+                self.assertIsNotNone(saved_diag.latency_breakdown.retrieval_ms)
+                self.assertIsNotNone(saved_diag.latency_breakdown.ttft_ms)
+                self.assertGreater(len(saved_diag.candidates), 0)
+                self.assertEqual(saved_diag.thinking_text, "표 단위는 백만원")
+                self.assertEqual(
+                    saved_diag.effective_thinking_mode,
+                    done.diagnostics.effective_thinking_mode,
+                )
             finally:
                 asyncio.run(orch.shutdown())
 
@@ -940,12 +991,26 @@ class LiveMockOpenAICompatServerTest(unittest.TestCase):
                     orch.chat(
                         ChatRequest(
                             question="HMM 기타 부문 당기 매출액은?",
+                            thread_id="thr-normal-error-persist",
                             profile="hybrid_no_luna",
+                            include_diagnostics=False,
+                            include_thinking=False,
                         )
                     )
                 )
                 self.assertEqual(resp.status, "model_call_failed")
+                self.assertIsNone(resp.diagnostics)
                 self.assertEqual(resp.sources[0].document_id, "doc_hmm_1")
+
+                # 일반 모드 오류 턴도 응답에는 diagnostics가 없지만 SQLite에는 저장되어야 한다.
+                err_persisted = orch.get_thread_diagnostics("thr-normal-error-persist")
+                self.assertIsNotNone(err_persisted)
+                assert err_persisted is not None
+                self.assertIn(resp.trace_id, err_persisted.diagnostics_by_trace)
+                self.assertEqual(
+                    err_persisted.diagnostics_by_trace[resp.trace_id].routing_action,
+                    "search",
+                )
             finally:
                 asyncio.run(orch.shutdown())
 

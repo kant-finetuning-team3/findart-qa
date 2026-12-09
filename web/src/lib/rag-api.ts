@@ -8,7 +8,7 @@ import {
   isLineRangeOverlapping,
   normalizeLineSpan,
 } from "@/components/rag/markdownParser";
-import type { RagCitation } from "@/components/rag/types";
+import type { RagChatTurn, RagCitation } from "@/components/rag/types";
 
 export { isLineRangeOverlapping, normalizeLineSpan };
 
@@ -254,6 +254,14 @@ export const ThreadResponseSchema = z.object({
   expires_at: z.string(),
 });
 export type ThreadResponse = z.infer<typeof ThreadResponseSchema>;
+
+export const ThreadDiagnosticsResponseSchema = z.object({
+  thread_id: z.string(),
+  diagnostics_by_trace: z.record(z.string(), ChatDiagnosticsSchema).default({}),
+  updated_at: z.string(),
+  expires_at: z.string(),
+});
+export type ThreadDiagnosticsResponse = z.infer<typeof ThreadDiagnosticsResponseSchema>;
 
 // SSE 이벤트 스키마
 export const SSEStatusPayloadSchema = z.object({
@@ -765,6 +773,83 @@ export async function fetchThread(
   }
   const data: unknown = await res.json();
   return ThreadResponseSchema.parse(data);
+}
+
+/** GET /api/v1/threads/{thread_id}/diagnostics 점검 모드용 저장 진단 맵을 조회한다(404 시 null 반환). */
+export async function fetchThreadDiagnostics(
+  threadId: string,
+  options?: { debugPin?: string; signal?: AbortSignal; fetchImpl?: typeof fetch },
+): Promise<ThreadDiagnosticsResponse | null> {
+  const fetchFn = options?.fetchImpl ?? fetch;
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (options?.debugPin) {
+    headers["X-Debug-Pin"] = options.debugPin;
+  }
+  const res = await fetchFn(
+    `/api/v1/threads/${encodeURIComponent(threadId)}/diagnostics`,
+    {
+      method: "GET",
+      headers,
+      signal: options?.signal,
+    },
+  );
+  if (res.status === 404) {
+    return null;
+  }
+  if (!res.ok) {
+    const detail = await extractErrorDetail(res);
+    throw buildFriendlyHttpError(res.status, detail);
+  }
+  const data: unknown = await res.json();
+  return ThreadDiagnosticsResponseSchema.parse(data);
+}
+
+export interface MergeThreadDiagnosticsResult {
+  turns: RagChatTurn[];
+  updatedCount: number;
+  hydratedTraceIds: string[];
+  missingTraceIds: string[];
+}
+
+/** 서버에서 조회한 trace_id별 진단 정보를 완료된 미충족 턴 목록에 순수 병합한다. */
+export function mergeThreadDiagnosticsIntoTurns(
+  turns: RagChatTurn[],
+  diagnosticsByTrace: Record<string, ChatDiagnostics>,
+): MergeThreadDiagnosticsResult {
+  let updatedCount = 0;
+  const hydratedTraceIds: string[] = [];
+  const missingTraceIds: string[] = [];
+
+  const nextTurns = turns.map((turn) => {
+    if (turn.running || turn.diagnostics || !turn.traceId) {
+      return turn;
+    }
+    const diag = diagnosticsByTrace[turn.traceId];
+    if (!diag) {
+      missingTraceIds.push(turn.traceId);
+      return turn;
+    }
+    updatedCount += 1;
+    hydratedTraceIds.push(turn.traceId);
+    const totalMs = diag.latency_breakdown?.total_ms;
+    return {
+      ...turn,
+      diagnostics: diag as unknown as Record<string, unknown>,
+      thinking: turn.thinking || diag.thinking_text || undefined,
+      langfuseTraceUrl: turn.langfuseTraceUrl ?? diag.langfuse_trace_url ?? undefined,
+      modelVersion: turn.modelVersion ?? diag.model_version ?? undefined,
+      latencyMs:
+        turn.latencyMs ?? (typeof totalMs === "number" && totalMs > 0 ? totalMs : undefined),
+      profile: turn.profile ?? diag.profile,
+    };
+  });
+
+  return {
+    turns: nextTurns,
+    updatedCount,
+    hydratedTraceIds,
+    missingTraceIds,
+  };
 }
 
 /** 만료된 스트림 복구 시 SQLite 스레드 턴에서 traceId 또는 동일 질문의 최신 완료 턴을 매칭한다. */

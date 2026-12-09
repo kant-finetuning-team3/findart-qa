@@ -17,6 +17,29 @@ from typing import Any, Self
 from src.service.masking import mask_pii, mask_pii_payload
 
 _KST = timezone(timedelta(hours=9))
+_DIAGNOSTICS_PRESERVED_KEYS: frozenset[str] = frozenset(
+    {"trace_id", "langfuse_trace_url", "document_id"}
+)
+
+
+def _mask_diagnostics_payload(obj: Any) -> Any:
+    """식별자 키(trace_id·langfuse_trace_url·document_id)를 보존하며 진단 페이로드의 PII를 마스킹한다."""
+    if isinstance(obj, str):
+        return mask_pii(obj)
+    if isinstance(obj, dict):
+        return {
+            key: (
+                value
+                if key in _DIAGNOSTICS_PRESERVED_KEYS
+                else _mask_diagnostics_payload(value)
+            )
+            for key, value in obj.items()
+        }
+    if isinstance(obj, list):
+        return [_mask_diagnostics_payload(item) for item in obj]
+    if isinstance(obj, tuple):
+        return tuple(_mask_diagnostics_payload(item) for item in obj)
+    return obj
 
 
 @dataclass(frozen=True)
@@ -128,6 +151,7 @@ class ServiceStorage:
                     turn_history_json TEXT NOT NULL DEFAULT '[]',
                     turn_summaries_json TEXT NOT NULL DEFAULT '[]',
                     turns_json TEXT NOT NULL DEFAULT '[]',
+                    turn_diagnostics_json TEXT NOT NULL DEFAULT '{}',
                     created_at REAL NOT NULL,
                     updated_at REAL NOT NULL,
                     expires_at REAL NOT NULL
@@ -163,6 +187,15 @@ class ServiceStorage:
                     ON feedback (trace_id);
                 """
             )
+            # 기존 SQLite DB와의 하위 호환을 위해 threads.turn_diagnostics_json 컬럼 누락 시 마이그레이션한다.
+            thread_cols = {
+                str(r["name"])
+                for r in self._conn.execute("PRAGMA table_info(threads)").fetchall()
+            }
+            if "turn_diagnostics_json" not in thread_cols:
+                self._conn.execute(
+                    "ALTER TABLE threads ADD COLUMN turn_diagnostics_json TEXT NOT NULL DEFAULT '{}'"
+                )
             # 기존 SQLite DB와의 하위 호환을 위해 rate_limits.scope 컬럼 누락 시 마이그레이션한다.
             cols = {
                 str(r["name"])
@@ -239,6 +272,36 @@ class ServiceStorage:
                 "expires_at": _iso_utc(float(row["expires_at"])),
             }
 
+    def get_thread_diagnostics(self, thread_id: str) -> dict[str, Any] | None:
+        """지정 스레드에 저장된 trace_id별 진단 맵을 TTL 확인 후 반환한다."""
+        now = self._clock()
+        with self._lock:
+            row = self._conn.execute(
+                """
+                SELECT thread_id, turn_diagnostics_json, updated_at, expires_at
+                FROM threads
+                WHERE thread_id = ?
+                """,
+                (thread_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            if float(row["expires_at"]) <= now:
+                self._conn.execute(
+                    "DELETE FROM threads WHERE thread_id = ?",
+                    (thread_id,),
+                )
+                self._conn.commit()
+                return None
+            raw_map = json.loads(row["turn_diagnostics_json"] or "{}")
+            diagnostics_by_trace = raw_map if isinstance(raw_map, dict) else {}
+            return {
+                "thread_id": str(row["thread_id"]),
+                "diagnostics_by_trace": diagnostics_by_trace,
+                "updated_at": _iso_utc(float(row["updated_at"])),
+                "expires_at": _iso_utc(float(row["expires_at"])),
+            }
+
     def save_thread(
         self,
         thread_id: str,
@@ -247,14 +310,19 @@ class ServiceStorage:
         turn_history: list[dict[str, Any]],
         turn_summaries: list[dict[str, Any]] | None = None,
         turns: list[dict[str, Any]] | None = None,
+        turn_diagnostics: Mapping[str, dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        """스레드 상태와 턴 이력을 저장하고 만료 시각을 TTL만큼 연장한다."""
+        """스레드 상태·턴 이력·진단 정보를 저장하고 만료 시각을 TTL만큼 연장한다."""
         now = self._clock()
         expires_at = now + self.thread_ttl_seconds
         with self._lock:
             self._conn.execute("DELETE FROM threads WHERE expires_at <= ?", (now,))
             existing = self._conn.execute(
-                "SELECT created_at, turn_summaries_json, turns_json FROM threads WHERE thread_id = ?",
+                """
+                SELECT created_at, turn_summaries_json, turns_json, turn_diagnostics_json
+                FROM threads
+                WHERE thread_id = ?
+                """,
                 (thread_id,),
             ).fetchone()
             created_at = float(existing["created_at"]) if existing else now
@@ -268,20 +336,35 @@ class ServiceStorage:
                 if turns is not None
                 else (json.loads(existing["turns_json"]) if existing else [])
             )
+            existing_diag_raw = (
+                json.loads(existing["turn_diagnostics_json"] or "{}")
+                if existing
+                else {}
+            )
+            merged_diagnostics: dict[str, Any] = (
+                dict(existing_diag_raw) if isinstance(existing_diag_raw, dict) else {}
+            )
+            if turn_diagnostics is not None:
+                for trace_key, diag_payload in turn_diagnostics.items():
+                    if trace_key and isinstance(diag_payload, Mapping):
+                        merged_diagnostics[str(trace_key)] = _mask_diagnostics_payload(
+                            dict(diag_payload)
+                        )
 
             self._conn.execute(
                 """
                 INSERT INTO threads (
                     thread_id, slot_state_json, turn_history_json,
-                    turn_summaries_json, turns_json,
+                    turn_summaries_json, turns_json, turn_diagnostics_json,
                     created_at, updated_at, expires_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(thread_id) DO UPDATE SET
                     slot_state_json = excluded.slot_state_json,
                     turn_history_json = excluded.turn_history_json,
                     turn_summaries_json = excluded.turn_summaries_json,
                     turns_json = excluded.turns_json,
+                    turn_diagnostics_json = excluded.turn_diagnostics_json,
                     updated_at = excluded.updated_at,
                     expires_at = excluded.expires_at
                 """,
@@ -291,6 +374,7 @@ class ServiceStorage:
                     json.dumps(turn_history, ensure_ascii=False),
                     json.dumps(summaries_val, ensure_ascii=False),
                     json.dumps(turns_val, ensure_ascii=False),
+                    json.dumps(merged_diagnostics, ensure_ascii=False),
                     created_at,
                     now,
                     expires_at,

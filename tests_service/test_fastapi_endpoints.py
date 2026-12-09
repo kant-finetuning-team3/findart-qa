@@ -751,6 +751,110 @@ class FastAPIEndpointsTests(unittest.TestCase):
                 )
                 self.assertEqual(other.status_code, 200)
 
+    def test_thread_diagnostics_endpoint_pin_guard_rate_limit_and_no_store(
+        self,
+    ) -> None:
+        """GET /api/v1/threads/{thread_id}/diagnostics는 X-Debug-Pin·레이트리밋·Cache-Control: no-store·예산 미차감을 준수해야 한다."""
+        with TemporaryDirectory() as tmp:
+            settings = self._build_settings(
+                Path(tmp) / "with-pin",
+                debug_pin="secret-2026",
+                daily_chat_limit=5,
+                debug_pin_rate_limit_per_min=5,
+                rate_limit_per_min=50,
+            )
+            orch = self._build_orchestrator(settings)
+            app = create_app(settings=settings, orchestrator=orch, auto_initialize=True)
+            with TestClient(app) as client:
+                # 1) 일반 모드 질문 1건(PIN 없음, include_diagnostics=False) 실행
+                normal_res = client.post(
+                    "/api/v1/chat",
+                    json={
+                        "question": "HMM 기타 부문 매출액은?",
+                        "thread_id": "thr-ondemand-1",
+                        "include_diagnostics": False,
+                    },
+                    headers={"X-Real-IP": "198.51.100.20"},
+                )
+                self.assertEqual(normal_res.status_code, 200)
+                normal_body = normal_res.json()
+                self.assertIsNone(normal_body["diagnostics"])
+                trace_id = normal_body["trace_id"]
+
+                # 2) 비인증 GET /api/v1/threads/{thread_id}에는 진단 데이터가 노출되지 않아야 한다.
+                public_thread = client.get("/api/v1/threads/thr-ondemand-1")
+                self.assertEqual(public_thread.status_code, 200)
+                self.assertNotIn("diagnostics_by_trace", public_thread.json())
+                self.assertNotIn("turn_diagnostics", public_thread.json())
+
+                # 3) PIN 누락·오입력 시 403, 5회 초과 오입력 시 429 + Retry-After
+                no_pin = client.get(
+                    "/api/v1/threads/thr-ondemand-1/diagnostics",
+                    headers={"X-Real-IP": "198.51.100.21"},
+                )
+                self.assertEqual(no_pin.status_code, 403)
+
+                attacker_ip = {"X-Real-IP": "198.51.100.22", "X-Debug-Pin": "wrong"}
+                for _ in range(5):
+                    bad = client.get(
+                        "/api/v1/threads/thr-ondemand-1/diagnostics",
+                        headers=attacker_ip,
+                    )
+                    self.assertEqual(bad.status_code, 403)
+                throttled = client.get(
+                    "/api/v1/threads/thr-ondemand-1/diagnostics",
+                    headers={"X-Real-IP": "198.51.100.22", "X-Debug-Pin": "secret-2026"},
+                )
+                self.assertEqual(throttled.status_code, 429)
+                self.assertIn("retry-after", throttled.headers)
+
+                # 4) 유효한 X-Debug-Pin 시 200 + Cache-Control: no-store + 저장된 진단 반환 및 예산 미차감
+                ok_diag = client.get(
+                    "/api/v1/threads/thr-ondemand-1/diagnostics",
+                    headers={"X-Real-IP": "198.51.100.23", "X-Debug-Pin": "secret-2026"},
+                )
+                self.assertEqual(ok_diag.status_code, 200)
+                self.assertEqual(ok_diag.headers.get("cache-control"), "no-store")
+                diag_body = ok_diag.json()
+                self.assertEqual(diag_body["thread_id"], "thr-ondemand-1")
+                self.assertIn(trace_id, diag_body["diagnostics_by_trace"])
+                saved_diag = diag_body["diagnostics_by_trace"][trace_id]
+                self.assertEqual(saved_diag["routing_action"], "search")
+                self.assertIsNotNone(saved_diag["latency_breakdown"]["retrieval_ms"])
+                self.assertEqual(orch.storage.get_daily_budget_usage(), 1)
+
+                # 5) 미존재 또는 삭제된 스레드는 404 반환
+                missing = client.get(
+                    "/api/v1/threads/non-existent/diagnostics",
+                    headers={"X-Real-IP": "198.51.100.23", "X-Debug-Pin": "secret-2026"},
+                )
+                self.assertEqual(missing.status_code, 404)
+
+                client.delete("/api/v1/threads/thr-ondemand-1")
+                after_del = client.get(
+                    "/api/v1/threads/thr-ondemand-1/diagnostics",
+                    headers={"X-Real-IP": "198.51.100.23", "X-Debug-Pin": "secret-2026"},
+                )
+                self.assertEqual(after_del.status_code, 404)
+
+            # 6) DEBUG_PIN 미설정 환경에서는 헤더 없이도 200을 반환해야 한다.
+            settings_no_pin = self._build_settings(Path(tmp) / "no-pin", debug_pin=None)
+            orch_no_pin = self._build_orchestrator(settings_no_pin)
+            app_no_pin = create_app(
+                settings=settings_no_pin, orchestrator=orch_no_pin, auto_initialize=True
+            )
+            with TestClient(app_no_pin) as client_no_pin:
+                chat_res = client_no_pin.post(
+                    "/api/v1/chat",
+                    json={"question": "HMM 매출액", "thread_id": "thr-nopin-1"},
+                )
+                self.assertEqual(chat_res.status_code, 200)
+                t_id = chat_res.json()["trace_id"]
+                diag_res = client_no_pin.get("/api/v1/threads/thr-nopin-1/diagnostics")
+                self.assertEqual(diag_res.status_code, 200)
+                self.assertEqual(diag_res.headers.get("cache-control"), "no-store")
+                self.assertIn(t_id, diag_res.json()["diagnostics_by_trace"])
+
 
 if __name__ == "__main__":
     unittest.main()

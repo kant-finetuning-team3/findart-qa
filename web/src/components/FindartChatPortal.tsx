@@ -2,7 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Loader2, SlidersHorizontal } from "lucide-react";
 import { DebugPinDialog } from "@/components/DebugPinDialog";
-import { DiagnosticsDrawer } from "@/components/DiagnosticsDrawer";
+import {
+  DiagnosticsDrawer,
+  type DiagnosticsFetchStatus,
+} from "@/components/DiagnosticsDrawer";
 import { FindartSourcePanel } from "@/components/FindartSourcePanel";
 import {
   RAG_THEME_PRESETS,
@@ -25,10 +28,12 @@ import {
   deriveServiceReadiness,
   fetchHealth,
   fetchThread,
+  fetchThreadDiagnostics,
   findRecoveredThreadTurn,
   formatUserFacingStreamError,
   getHealthRefetchInterval,
   mapSourcesToCitations,
+  mergeThreadDiagnosticsIntoTurns,
   sendFeedback,
   shouldFinalizeUnterminatedStream,
   startChatRun,
@@ -106,6 +111,10 @@ function summarizeThreadTitle(question: string): string {
   return `${cleaned.slice(0, 28)}…`;
 }
 
+function makeDiagnosticsTraceKey(threadId: string, traceId: string): string {
+  return `${threadId}:${traceId}`;
+}
+
 function mapChatStatus(status: ChatStatus): { status: RagAnswerStatus; label: string } {
   switch (status) {
     case "sufficient":
@@ -149,6 +158,11 @@ export function FindartChatPortal() {
   const [selectedThinkingMode, setSelectedThinkingMode] =
     useState<ThinkingMode>("postthink_b512g");
   const thinkingModeEditedRef = useRef(false);
+  const hydratedTraceKeysRef = useRef<Set<string>>(new Set());
+  const [diagnosticsFetchState, setDiagnosticsFetchState] = useState<
+    Record<string, "loading" | "unavailable" | "error">
+  >({});
+  const [diagnosticsRetryTick, setDiagnosticsRetryTick] = useState(0);
 
   const healthQuery = useQuery({
     queryKey: ["findart-health"],
@@ -513,6 +527,11 @@ export function FindartChatPortal() {
                   statusLabel: mapped.label,
                   traceId: ev.data.trace_id,
                   profile: ev.data.profile,
+                  thinking: ev.data.thinking ?? turn.thinking,
+                  langfuseTraceUrl: ev.data.langfuse_trace_url ?? turn.langfuseTraceUrl,
+                  diagnostics:
+                    (ev.data.diagnostics as unknown as Record<string, unknown> | null) ??
+                    turn.diagnostics,
                   latencyMs: ev.data.latency_ms,
                   modelVersion: ev.data.model_version,
                   errorCode: ev.data.error_code ?? "model_call_failed",
@@ -661,6 +680,163 @@ export function FindartChatPortal() {
       subs.clear();
     };
   }, [attachToRun]);
+
+  // 점검 모드 진입·스레드 전환·턴 완료 시 활성 스레드의 누락된 진단을 서버에서 1회 일괄 조회한다.
+  // 스트리밍 delta 등 무관한 activeThread 참조 변경에 의해 진행 중인 조회가 abort되지 않도록 문자열 시그니처로 안정화한다.
+  const pendingDiagnosticsSignature = useMemo(() => {
+    if (!debugMode || !activeThread) return "";
+    const pinRequired = Boolean(healthQuery.data?.pin_required);
+    if (pinRequired && !debugPin) return "";
+    const ids: string[] = [];
+    for (const turn of activeThread.turns) {
+      if (turn.running || turn.cancelled || turn.diagnostics || !turn.traceId) continue;
+      const key = makeDiagnosticsTraceKey(activeThread.id, turn.traceId);
+      if (hydratedTraceKeysRef.current.has(key)) continue;
+      ids.push(turn.traceId);
+    }
+    return ids.length > 0 ? `${activeThread.id}|${ids.join(",")}` : "";
+  }, [
+    activeThread,
+    debugMode,
+    debugPin,
+    diagnosticsRetryTick,
+    healthQuery.data?.pin_required,
+  ]);
+
+  useEffect(() => {
+    if (!pendingDiagnosticsSignature) return;
+    const sepIdx = pendingDiagnosticsSignature.indexOf("|");
+    if (sepIdx <= 0) return;
+    const targetThreadId = pendingDiagnosticsSignature.slice(0, sepIdx);
+    const pendingTraceIds = pendingDiagnosticsSignature
+      .slice(sepIdx + 1)
+      .split(",")
+      .filter(Boolean);
+    if (pendingTraceIds.length === 0) return;
+
+    const pendingKeys = pendingTraceIds.map((traceId) =>
+      makeDiagnosticsTraceKey(targetThreadId, traceId),
+    );
+    const controller = new AbortController();
+
+    setDiagnosticsFetchState((prev) => {
+      const next = { ...prev };
+      for (const key of pendingKeys) {
+        next[key] = "loading";
+      }
+      return next;
+    });
+
+    void (async () => {
+      try {
+        const res = await fetchThreadDiagnostics(targetThreadId, {
+          debugPin: debugPin || undefined,
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+
+        if (!res) {
+          for (const key of pendingKeys) {
+            hydratedTraceKeysRef.current.add(key);
+          }
+          setDiagnosticsFetchState((prev) => {
+            const next = { ...prev };
+            for (const key of pendingKeys) {
+              next[key] = "unavailable";
+            }
+            return next;
+          });
+          return;
+        }
+
+        const matchedSet = new Set<string>();
+        const missingSet = new Set<string>();
+        for (const traceId of pendingTraceIds) {
+          if (res.diagnostics_by_trace[traceId]) {
+            matchedSet.add(traceId);
+          } else {
+            missingSet.add(traceId);
+          }
+        }
+        for (const key of pendingKeys) {
+          hydratedTraceKeysRef.current.add(key);
+        }
+
+        if (matchedSet.size > 0) {
+          setThreads((prev) => {
+            let changed = false;
+            const next = prev.map((thread) => {
+              if (thread.id !== targetThreadId) return thread;
+              const merged = mergeThreadDiagnosticsIntoTurns(
+                thread.turns,
+                res.diagnostics_by_trace,
+              );
+              if (merged.updatedCount === 0) return thread;
+              changed = true;
+              return { ...thread, turns: merged.turns };
+            });
+            return changed ? next : prev;
+          });
+        }
+
+        setDiagnosticsFetchState((prev) => {
+          const next = { ...prev };
+          for (const traceId of matchedSet) {
+            delete next[makeDiagnosticsTraceKey(targetThreadId, traceId)];
+          }
+          for (const traceId of missingSet) {
+            next[makeDiagnosticsTraceKey(targetThreadId, traceId)] = "unavailable";
+          }
+          return next;
+        });
+      } catch (err) {
+        if (
+          controller.signal.aborted ||
+          (err instanceof DOMException && err.name === "AbortError")
+        ) {
+          return;
+        }
+        if (err instanceof RagApiError && err.status === 403) {
+          setDiagnosticsFetchState((prev) => {
+            const next = { ...prev };
+            for (const key of pendingKeys) {
+              delete next[key];
+            }
+            return next;
+          });
+          setDebugPin("");
+          setDebugMode(false);
+          setShowPinDialog(true);
+          return;
+        }
+        for (const key of pendingKeys) {
+          hydratedTraceKeysRef.current.add(key);
+        }
+        setDiagnosticsFetchState((prev) => {
+          const next = { ...prev };
+          for (const key of pendingKeys) {
+            next[key] = "error";
+          }
+          return next;
+        });
+      }
+    })();
+
+    return () => {
+      controller.abort();
+      setDiagnosticsFetchState((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        for (const key of pendingKeys) {
+          if (next[key] === "loading") {
+            delete next[key];
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    };
+  }, [debugPin, pendingDiagnosticsSignature]);
 
   const executeQuestion = useCallback(
     async (question: string, options?: { existingThreadId?: string; retryTurnId?: string }) => {
@@ -938,6 +1114,24 @@ export function FindartChatPortal() {
       subscriptionsRef.current.delete(threadId);
     }
 
+    const prefix = `${threadId}:`;
+    for (const key of Array.from(hydratedTraceKeysRef.current)) {
+      if (key.startsWith(prefix)) {
+        hydratedTraceKeysRef.current.delete(key);
+      }
+    }
+    setDiagnosticsFetchState((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const key of Object.keys(next)) {
+        if (key.startsWith(prefix)) {
+          delete next[key];
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+
     setThreads((prev) => {
       const remaining = prev.filter((t) => t.id !== threadId);
       if (activeThreadIdRef.current === threadId) {
@@ -1015,6 +1209,18 @@ export function FindartChatPortal() {
     },
     [activeThread, updateTurn],
   );
+
+  const handleRetryDiagnosticsFetch = useCallback((threadId: string, traceId: string) => {
+    const key = makeDiagnosticsTraceKey(threadId, traceId);
+    hydratedTraceKeysRef.current.delete(key);
+    setDiagnosticsFetchState((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+    setDiagnosticsRetryTick((tick) => tick + 1);
+  }, []);
 
   const handleToggleDebugMode = useCallback(() => {
     if (debugMode) {
@@ -1150,10 +1356,33 @@ export function FindartChatPortal() {
         )}
         renderTurnFooter={
           debugMode
-            ? (turn) =>
-                !turn.running ? (
+            ? (turn) => {
+                if (turn.running) return null;
+                const currentThreadId = activeThread?.id ?? null;
+                const traceKey =
+                  currentThreadId && turn.traceId
+                    ? makeDiagnosticsTraceKey(currentThreadId, turn.traceId)
+                    : null;
+                const pinReady = !healthQuery.data?.pin_required || Boolean(debugPin);
+                const status: DiagnosticsFetchStatus = turn.diagnostics
+                  ? "ready"
+                  : traceKey && diagnosticsFetchState[traceKey]
+                    ? diagnosticsFetchState[traceKey]
+                    : traceKey &&
+                        !turn.cancelled &&
+                        pinReady &&
+                        !hydratedTraceKeysRef.current.has(traceKey)
+                      ? "loading"
+                      : "unavailable";
+                return (
                   <DiagnosticsDrawer
                     diagnostics={(turn.diagnostics as ChatDiagnostics | null) ?? null}
+                    diagnosticsStatus={status}
+                    onRetryFetch={
+                      currentThreadId && turn.traceId
+                        ? () => handleRetryDiagnosticsFetch(currentThreadId, turn.traceId!)
+                        : undefined
+                    }
                     thinkingText={turn.thinking}
                     traceId={turn.traceId}
                     langfuseTraceUrl={turn.langfuseTraceUrl}
@@ -1162,7 +1391,8 @@ export function FindartChatPortal() {
                     latencyMs={turn.latencyMs}
                     errorCode={turn.errorCode}
                   />
-                ) : null
+                );
+              }
             : undefined
         }
       />

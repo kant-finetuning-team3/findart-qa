@@ -10,6 +10,7 @@ import {
   RunStatusSchema,
   SSECancelledPayloadSchema,
   ThinkingModeSchema,
+  ThreadDiagnosticsResponseSchema,
   ThreadResponseSchema,
   ThreadTurnRecordSchema,
   applyStreamEvent,
@@ -20,11 +21,13 @@ import {
   decodeSseEvent,
   deriveServiceReadiness,
   fetchThread,
+  fetchThreadDiagnostics,
   findRecoveredThreadTurn,
   formatUserFacingStreamError,
   getHealthRefetchInterval,
   isLineRangeOverlapping,
   mapSourcesToCitations,
+  mergeThreadDiagnosticsIntoTurns,
   normalizeLineSpan,
   parseSseFrame,
   startChatRun,
@@ -35,6 +38,7 @@ import {
   type ThinkingMode,
 } from "./rag-api";
 import { RagRunStreamError } from "@/components/rag/resumableStream";
+import type { RagChatTurn } from "@/components/rag/types";
 
 test("parseSseFrame parses multi-line data and ignores comments", () => {
   const frame = [
@@ -803,4 +807,196 @@ test("buildFriendlyHttpError and formatUserFacingStreamError hide internal detai
   const msgLeakyFallback = formatUserFacingStreamError(null, "Traceback: /home/jake/secret");
   assert.doesNotMatch(msgLeakyFallback, /Traceback|\/home\//);
   assert.match(msgLeakyFallback, /다시 답변/);
+});
+
+test("fetchThreadDiagnostics decodes 200 with X-Debug-Pin, returns null on 404, and throws RagApiError on 403/429", async () => {
+  let capturedUrl = "";
+  let capturedPin: string | null = null;
+  const payload = {
+    thread_id: "thread_diag_1",
+    diagnostics_by_trace: {
+      tr_norm_1: {
+        profile: "adaptive_crag",
+        routing_action: "search",
+        tracked_slots: { company: "삼성전자" },
+        standalone_query: "삼성전자 배당 정책",
+        candidates: [
+          {
+            rank: 1,
+            document_id: "doc_sec_1",
+            company: "삼성전자",
+            doc_type: "사업보고서",
+            title: "삼성전자 사업보고서",
+            rrf_score: 0.016,
+            bm25_rank: 1,
+            dense_rank: 2,
+            selected: true,
+          },
+        ],
+        margin_gap: 0.021,
+        adaptive_skip: true,
+        crag_action: "accept",
+        model_version: "qwen3-14b-postthink-v14",
+        effective_thinking_mode: "postthink_b512g",
+        effective_max_tokens: 768,
+        latency_breakdown: {
+          total_ms: 1400,
+          retrieval_ms: 120,
+          luna_ms: 40,
+          ttft_ms: 300,
+          generation_ms: 940,
+        },
+        thinking_text: "배당 공시 원문 확인",
+        trace_id: "tr_norm_1",
+        langfuse_trace_url: "https://us.cloud.langfuse.com/trace/tr_norm_1",
+      },
+    },
+    updated_at: "2026-12-09T10:00:00+00:00",
+    expires_at: "2026-12-10T10:00:00+00:00",
+  };
+
+  assert.equal(ThreadDiagnosticsResponseSchema.parse(payload).thread_id, "thread_diag_1");
+
+  const okRes = await fetchThreadDiagnostics("thread_diag_1", {
+    debugPin: "9988",
+    fetchImpl: async (input, init) => {
+      capturedUrl = String(input);
+      capturedPin = new Headers(init?.headers).get("X-Debug-Pin");
+      return new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+      });
+    },
+  });
+  assert.equal(capturedUrl, "/api/v1/threads/thread_diag_1/diagnostics");
+  assert.equal(capturedPin, "9988");
+  assert.equal(okRes?.diagnostics_by_trace.tr_norm_1?.routing_action, "search");
+  assert.equal(okRes?.diagnostics_by_trace.tr_norm_1?.thinking_text, "배당 공시 원문 확인");
+
+  const missing = await fetchThreadDiagnostics("thread_expired", {
+    fetchImpl: async () => new Response(null, { status: 404 }),
+  });
+  assert.equal(missing, null);
+
+  await assert.rejects(
+    () =>
+      fetchThreadDiagnostics("thread_diag_1", {
+        fetchImpl: async () =>
+          new Response(JSON.stringify({ detail: "점검 모드 비밀번호 인증이 필요합니다." }), {
+            status: 403,
+            headers: { "Content-Type": "application/json" },
+          }),
+      }),
+    (err: unknown) => err instanceof Error && "status" in err && (err as { status: number }).status === 403,
+  );
+
+  await assert.rejects(
+    () =>
+      fetchThreadDiagnostics("thread_diag_1", {
+        fetchImpl: async () =>
+          new Response(JSON.stringify({ detail: "시도 횟수 초과" }), {
+            status: 429,
+            headers: { "Content-Type": "application/json" },
+          }),
+      }),
+    (err: unknown) => err instanceof Error && "status" in err && (err as { status: number }).status === 429,
+  );
+});
+
+test("mergeThreadDiagnosticsIntoTurns hydrates missing finished turns while preserving existing and skipping running turns", () => {
+  const existingDiag = ChatDiagnosticsSchema.parse({
+    profile: "bm25_top3",
+    routing_action: "existing_keep",
+    trace_id: "tr_existing",
+  });
+  const fetchedDiag = ChatDiagnosticsSchema.parse({
+    profile: "adaptive_crag",
+    routing_action: "search",
+    model_version: "qwen3-14b-postthink-v14",
+    latency_breakdown: { total_ms: 910, retrieval_ms: 42, ttft_ms: 120, generation_ms: 748 },
+    thinking_text: "배당 기준일 검산",
+    trace_id: "tr_normal",
+    langfuse_trace_url: "https://us.cloud.langfuse.com/trace/tr_normal",
+  });
+
+  const turns: RagChatTurn[] = [
+    {
+      id: "turn-1",
+      question: "일반 모드 완료 턴",
+      answer: "답변 1",
+      status: "answered",
+      statusLabel: "근거 충족",
+      running: false,
+      citations: [],
+      escalation: null,
+      traceId: "tr_normal",
+    },
+    {
+      id: "turn-2",
+      question: "이미 진단이 있는 턴",
+      answer: "답변 2",
+      status: "answered",
+      statusLabel: "근거 충족",
+      running: false,
+      citations: [],
+      escalation: null,
+      traceId: "tr_existing",
+      diagnostics: existingDiag as unknown as Record<string, unknown>,
+    },
+    {
+      id: "turn-3",
+      question: "서버에 없는 과거 턴",
+      answer: "답변 3",
+      status: "answered",
+      statusLabel: "근거 충족",
+      running: false,
+      citations: [],
+      escalation: null,
+      traceId: "tr_missing",
+    },
+    {
+      id: "turn-4",
+      question: "아직 실행 중인 턴",
+      answer: "",
+      status: "answered",
+      statusLabel: "검색 중",
+      running: true,
+      citations: [],
+      escalation: null,
+      traceId: "tr_running",
+    },
+  ];
+
+  const merged = mergeThreadDiagnosticsIntoTurns(turns, {
+    tr_normal: fetchedDiag,
+    tr_existing: fetchedDiag,
+    tr_running: fetchedDiag,
+  });
+
+  assert.equal(merged.updatedCount, 1);
+  assert.deepEqual(merged.hydratedTraceIds, ["tr_normal"]);
+  assert.deepEqual(merged.missingTraceIds, ["tr_missing"]);
+
+  const hydratedTurn = merged.turns[0];
+  assert.equal(
+    (hydratedTurn?.diagnostics as { routing_action?: string } | null)?.routing_action,
+    "search",
+  );
+  assert.equal(hydratedTurn?.thinking, "배당 기준일 검산");
+  assert.equal(
+    hydratedTurn?.langfuseTraceUrl,
+    "https://us.cloud.langfuse.com/trace/tr_normal",
+  );
+  assert.equal(hydratedTurn?.modelVersion, "qwen3-14b-postthink-v14");
+  assert.equal(hydratedTurn?.latencyMs, 910);
+  assert.equal(hydratedTurn?.profile, "adaptive_crag");
+
+  // 기존 진단이 있는 턴은 덮어쓰지 않는다.
+  assert.equal(
+    (merged.turns[1]?.diagnostics as { routing_action?: string } | null)?.routing_action,
+    "existing_keep",
+  );
+  // 미존재 턴과 실행 중인 턴은 변경되지 않는다.
+  assert.equal(merged.turns[2]?.diagnostics, undefined);
+  assert.equal(merged.turns[3]?.diagnostics, undefined);
 });

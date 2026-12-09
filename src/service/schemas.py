@@ -256,6 +256,15 @@ class ThreadDeleteResponse(BaseModel):
     thread_id: str
 
 
+class ThreadDiagnosticsResponse(BaseModel):
+    """스레드별 저장된 턴 진단 정보 조회(GET /api/v1/threads/{thread_id}/diagnostics) 응답 스키마."""
+
+    thread_id: str
+    diagnostics_by_trace: dict[str, ChatDiagnostics] = Field(default_factory=dict)
+    updated_at: str
+    expires_at: str
+
+
 class DebugPinVerifyRequest(BaseModel):
     """디버그 모드 PIN 확인 요청 스키마."""
 

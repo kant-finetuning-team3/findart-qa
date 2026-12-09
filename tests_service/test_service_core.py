@@ -420,6 +420,123 @@ class ServiceStorageTest(unittest.TestCase):
             finally:
                 storage.close()
 
+    def test_thread_diagnostics_migration_merge_pii_masking_and_ttl(self) -> None:
+        """구버전 threads 테이블 자동 마이그레이션, 병합 저장, 식별자 보존 PII 마스킹, 비인증 격리 및 TTL 만료를 검증한다."""
+        clock = _FakeClock()
+        with TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "legacy.sqlite3"
+            # turn_diagnostics_json 컬럼이 없는 구버전 threads 스키마를 먼저 생성한다.
+            with sqlite3.connect(db_path) as conn:
+                conn.executescript(
+                    """
+                    CREATE TABLE threads (
+                        thread_id TEXT PRIMARY KEY,
+                        slot_state_json TEXT NOT NULL DEFAULT '{}',
+                        turn_history_json TEXT NOT NULL DEFAULT '[]',
+                        turn_summaries_json TEXT NOT NULL DEFAULT '[]',
+                        turns_json TEXT NOT NULL DEFAULT '[]',
+                        created_at REAL NOT NULL,
+                        updated_at REAL NOT NULL,
+                        expires_at REAL NOT NULL
+                    );
+                    """
+                )
+
+            storage = ServiceStorage(db_path, thread_ttl_hours=24, clock=clock)
+            try:
+                # 1) 자동 마이그레이션으로 컬럼이 추가되었는지 확인한다.
+                with sqlite3.connect(db_path) as conn:
+                    cols = {
+                        str(r[1])
+                        for r in conn.execute("PRAGMA table_info(threads)").fetchall()
+                    }
+                self.assertIn("turn_diagnostics_json", cols)
+
+                trace_id_1 = "1234567890123456abcdef1234567890"
+                doc_id_1 = "9876543210987654fedcba9876543210"
+                trace_url_1 = f"https://us.cloud.langfuse.com/trace/{trace_id_1}"
+                diag_1 = {
+                    "profile": "adaptive_crag",
+                    "routing_action": "search",
+                    "standalone_query": "연락처 010-1234-5678로 HMM 매출액 알려줘",
+                    "tracked_slots": {
+                        "company": "HMM",
+                        "last_query": "user@example.com에서 질문",
+                    },
+                    "candidates": [
+                        {
+                            "rank": 1,
+                            "document_id": doc_id_1,
+                            "company": "HMM",
+                            "doc_type": "사업보고서",
+                            "title": "HMM 사업보고서",
+                            "rrf_score": 0.016,
+                            "bm25_rank": 1,
+                            "dense_rank": None,
+                            "selected": True,
+                        }
+                    ],
+                    "thinking_text": "주민번호 900101-1234567는 제외하고 매출액만 확인",
+                    "trace_id": trace_id_1,
+                    "langfuse_trace_url": trace_url_1,
+                }
+                storage.save_thread(
+                    "thr-diag-1",
+                    slot_state={"company": "HMM"},
+                    turn_history=[{"turn": 1}],
+                    turn_diagnostics={trace_id_1: diag_1},
+                )
+
+                # 2) 비인증 get_thread()에는 진단 데이터가 노출되지 않아야 한다.
+                public_thread = storage.get_thread("thr-diag-1")
+                self.assertIsNotNone(public_thread)
+                assert public_thread is not None
+                self.assertNotIn("turn_diagnostics", public_thread)
+                self.assertNotIn("diagnostics_by_trace", public_thread)
+
+                # 3) 전용 조회 메서드는 식별자를 보존하고 자유 텍스트 PII만 마스킹해 반환한다.
+                loaded_1 = storage.get_thread_diagnostics("thr-diag-1")
+                self.assertIsNotNone(loaded_1)
+                assert loaded_1 is not None
+                saved_1 = loaded_1["diagnostics_by_trace"][trace_id_1]
+                self.assertEqual(saved_1["trace_id"], trace_id_1)
+                self.assertEqual(saved_1["langfuse_trace_url"], trace_url_1)
+                self.assertEqual(saved_1["candidates"][0]["document_id"], doc_id_1)
+                self.assertIn("[PHONE]로", saved_1["standalone_query"])
+                self.assertNotIn("010-1234-5678", saved_1["standalone_query"])
+                self.assertIn("[EMAIL]에서", saved_1["tracked_slots"]["last_query"])
+                self.assertIn("[RRN]는", saved_1["thinking_text"])
+
+                # 4) 후속 턴 병합 및 turn_diagnostics=None 저장 시 기존 진단이 보존되어야 한다.
+                trace_id_2 = "b" * 32
+                storage.save_thread(
+                    "thr-diag-1",
+                    slot_state={"company": "HMM"},
+                    turn_history=[{"turn": 1}, {"turn": 2}],
+                    turn_diagnostics={
+                        trace_id_2: {"profile": "bm25_top3", "trace_id": trace_id_2}
+                    },
+                )
+                storage.save_thread(
+                    "thr-diag-1",
+                    slot_state={"company": "HMM"},
+                    turn_history=[{"turn": 1}, {"turn": 2}],
+                )
+                loaded_2 = storage.get_thread_diagnostics("thr-diag-1")
+                self.assertIsNotNone(loaded_2)
+                assert loaded_2 is not None
+                self.assertEqual(
+                    set(loaded_2["diagnostics_by_trace"].keys()),
+                    {trace_id_1, trace_id_2},
+                )
+
+                # 5) 24시간 TTL 만료 시 None 반환 및 레코드가 삭제되어야 한다.
+                clock.advance(24 * 3600 + 10)
+                self.assertIsNone(storage.get_thread_diagnostics("thr-diag-1"))
+                self.assertIsNone(storage.get_thread("thr-diag-1"))
+            finally:
+                storage.close()
+
 
 class ServiceTracerTest(unittest.TestCase):
     """Fail-open 중첩 Langfuse 트레이서·딥링크·점수 기록·PII 스크러빙 검증."""

@@ -36,6 +36,7 @@ from src.service.schemas import (
     FeedbackResponse,
     HealthResponse,
     ThreadDeleteResponse,
+    ThreadDiagnosticsResponse,
     ThreadResponse,
 )
 from src.service.storage import extract_client_ip
@@ -224,6 +225,39 @@ def create_app(
             )
         return orch
 
+    def _enforce_debug_pin_guard(
+        request: Request,
+        orch: FinDartChatOrchestrator,
+    ) -> None:
+        """DEBUG_PIN이 설정된 경우 IP별 debug_pin 레이트리밋과 X-Debug-Pin 헤더 일치를 검증한다."""
+        expected_pin = resolved_settings.secrets.get_debug_pin()
+        if not expected_pin:
+            return
+        client_host = request.client.host if request.client is not None else None
+        client_ip = extract_client_ip(request.headers, client_host)
+        pin_lock = orch.storage.check_rate_limit(client_ip, scope="debug_pin")
+        if not pin_lock.allowed:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="점검 모드 비밀번호 시도 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+                headers={"Retry-After": str(pin_lock.retry_after_seconds)},
+            )
+        provided_pin = request.headers.get("x-debug-pin")
+        if not _verify_pin(provided_pin, expected_pin):
+            pin_rl = orch.storage.check_and_record_rate_limit(
+                client_ip, scope="debug_pin"
+            )
+            if not pin_rl.allowed:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="점검 모드 비밀번호 시도 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+                    headers={"Retry-After": str(pin_rl.retry_after_seconds)},
+                )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="점검 모드 비밀번호 인증이 필요합니다.",
+            )
+
     def _enforce_chat_guards(
         request: Request,
         payload: ChatRequest,
@@ -233,30 +267,8 @@ def create_app(
         client_host = request.client.host if request.client is not None else None
         client_ip = extract_client_ip(request.headers, client_host)
 
-        expected_pin = resolved_settings.secrets.get_debug_pin()
-        if expected_pin and _requires_debug_pin(payload, resolved_settings):
-            pin_lock = orch.storage.check_rate_limit(client_ip, scope="debug_pin")
-            if not pin_lock.allowed:
-                raise HTTPException(
-                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                    detail="점검 모드 비밀번호 시도 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요.",
-                    headers={"Retry-After": str(pin_lock.retry_after_seconds)},
-                )
-            provided_pin = request.headers.get("x-debug-pin")
-            if not _verify_pin(provided_pin, expected_pin):
-                pin_rl = orch.storage.check_and_record_rate_limit(
-                    client_ip, scope="debug_pin"
-                )
-                if not pin_rl.allowed:
-                    raise HTTPException(
-                        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                        detail="점검 모드 비밀번호 시도 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요.",
-                        headers={"Retry-After": str(pin_rl.retry_after_seconds)},
-                    )
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="점검 모드 비밀번호 인증이 필요합니다.",
-                )
+        if _requires_debug_pin(payload, resolved_settings):
+            _enforce_debug_pin_guard(request, orch)
 
         rl_decision = orch.storage.check_and_record_rate_limit(client_ip, scope="chat")
         if not rl_decision.allowed:
@@ -498,6 +510,29 @@ def create_app(
                 detail="대화 스레드를 찾을 수 없습니다.",
             )
         return thread
+
+    @application.get(
+        "/api/v1/threads/{thread_id}/diagnostics",
+        response_model=ThreadDiagnosticsResponse,
+    )
+    async def get_thread_diagnostics(
+        thread_id: str,
+        request: Request,
+    ) -> JSONResponse:
+        """점검 모드 인증 후 스레드별 저장된 턴 진단 정보를 온디맨드 일괄 조회한다."""
+        orch = _get_ready_orchestrator()
+        _enforce_debug_pin_guard(request, orch)
+        diagnostics = orch.get_thread_diagnostics(thread_id)
+        if diagnostics is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="대화 스레드를 찾을 수 없습니다.",
+            )
+        return JSONResponse(
+            status_code=status.HTTP_200_OK,
+            content=diagnostics.model_dump(),
+            headers={"Cache-Control": "no-store"},
+        )
 
     @application.delete(
         "/api/v1/threads/{thread_id}",

@@ -41,6 +41,7 @@ from src.service.schemas import (
     LatencyBreakdown,
     RagProfile,
     SourceCitation,
+    ThreadDiagnosticsResponse,
     ThreadResponse,
     ThreadTurnRecord,
 )
@@ -1096,8 +1097,9 @@ class FinDartChatOrchestrator:
         trace_id: str,
         latency_ms: float,
         error_code: str | None = None,
+        diagnostics: ChatDiagnostics | None = None,
     ) -> None:
-        """SQLite 스레드 상태·턴 기록을 저장하고 로컬 runs.jsonl 폴백 로그를 남긴다."""
+        """SQLite 스레드 상태·턴 기록·진단 정보를 저장하고 로컬 runs.jsonl 폴백 로그를 남긴다."""
         prev_turns = list((stored_thread or {}).get("turns") or [])
         turn_record = ThreadTurnRecord(
             turn_index=len(prev_turns) + 1,
@@ -1110,12 +1112,16 @@ class FinDartChatOrchestrator:
             created_at=_utc_now_iso(),
         )
         prev_turns.append(turn_record.model_dump())
+        turn_diagnostics_patch = (
+            {trace_id: diagnostics.model_dump()} if diagnostics is not None else None
+        )
         self.storage.save_thread(
             thread_id,
             slot_state=stage.updated_slot_state,
             turn_history=stage.updated_turn_history,
             turn_summaries=stage.updated_turn_summaries,
             turns=prev_turns,
+            turn_diagnostics=turn_diagnostics_patch,
         )
         self.storage.append_run_log(
             {
@@ -1252,20 +1258,19 @@ class FinDartChatOrchestrator:
                 yield SSEEvent(event="delta", data={"delta": answer_text})
 
                 total_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
+                persisted_diagnostics = self._build_diagnostics(
+                    stage=stage,
+                    total_ms=total_ms,
+                    ttft_ms=None,
+                    generation_ms=0.0,
+                    thinking_text=None,
+                    usage={},
+                    trace_id=trace_id,
+                    langfuse_trace_url=trace_url,
+                    thinking_mode_requested=requested_thinking_mode,
+                )
                 diagnostics = (
-                    self._build_diagnostics(
-                        stage=stage,
-                        total_ms=total_ms,
-                        ttft_ms=None,
-                        generation_ms=0.0,
-                        thinking_text=None,
-                        usage={},
-                        trace_id=trace_id,
-                        langfuse_trace_url=trace_url,
-                        thinking_mode_requested=requested_thinking_mode,
-                    )
-                    if request.include_diagnostics
-                    else None
+                    persisted_diagnostics if request.include_diagnostics else None
                 )
                 if diagnostics is not None:
                     yield SSEEvent(
@@ -1295,6 +1300,7 @@ class FinDartChatOrchestrator:
                     status=final_status,
                     trace_id=trace_id,
                     latency_ms=total_ms,
+                    diagnostics=persisted_diagnostics,
                 )
                 trace.finish(
                     output={"answer": answer_text},
@@ -1426,21 +1432,20 @@ class FinDartChatOrchestrator:
                             "answer_tokens": int(llm_meta.get("answer_tokens", 0)),
                         },
                     )
+                    persisted_diagnostics = self._build_diagnostics(
+                        stage=stage,
+                        total_ms=total_ms,
+                        ttft_ms=ttft_ms,
+                        generation_ms=generation_ms,
+                        thinking_text="".join(thinking_parts) or None,
+                        usage=usage,
+                        trace_id=trace_id,
+                        langfuse_trace_url=trace_url,
+                        llm_meta=llm_meta,
+                        thinking_mode_requested=requested_thinking_mode,
+                    )
                     diagnostics = (
-                        self._build_diagnostics(
-                            stage=stage,
-                            total_ms=total_ms,
-                            ttft_ms=ttft_ms,
-                            generation_ms=generation_ms,
-                            thinking_text="".join(thinking_parts) or None,
-                            usage=usage,
-                            trace_id=trace_id,
-                            langfuse_trace_url=trace_url,
-                            llm_meta=llm_meta,
-                            thinking_mode_requested=requested_thinking_mode,
-                        )
-                        if request.include_diagnostics
-                        else None
+                        persisted_diagnostics if request.include_diagnostics else None
                     )
                     await asyncio.to_thread(
                         self._persist_turn_and_log,
@@ -1453,6 +1458,7 @@ class FinDartChatOrchestrator:
                         trace_id=trace_id,
                         latency_ms=total_ms,
                         error_code=err.code,
+                        diagnostics=persisted_diagnostics,
                     )
                     trace.finish(
                         output={"error": err.message, "error_code": err.code},
@@ -1525,22 +1531,19 @@ class FinDartChatOrchestrator:
                 )
 
             total_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
-            diagnostics = (
-                self._build_diagnostics(
-                    stage=stage,
-                    total_ms=total_ms,
-                    ttft_ms=ttft_ms,
-                    generation_ms=generation_ms,
-                    thinking_text=full_thinking or None,
-                    usage=usage,
-                    trace_id=trace_id,
-                    langfuse_trace_url=trace_url,
-                    llm_meta=llm_meta,
-                    thinking_mode_requested=requested_thinking_mode,
-                )
-                if request.include_diagnostics
-                else None
+            persisted_diagnostics = self._build_diagnostics(
+                stage=stage,
+                total_ms=total_ms,
+                ttft_ms=ttft_ms,
+                generation_ms=generation_ms,
+                thinking_text=full_thinking or None,
+                usage=usage,
+                trace_id=trace_id,
+                langfuse_trace_url=trace_url,
+                llm_meta=llm_meta,
+                thinking_mode_requested=requested_thinking_mode,
             )
+            diagnostics = persisted_diagnostics if request.include_diagnostics else None
             if diagnostics is not None:
                 yield SSEEvent(
                     event="diagnostics",
@@ -1570,6 +1573,7 @@ class FinDartChatOrchestrator:
                 status="sufficient",
                 trace_id=trace_id,
                 latency_ms=total_ms,
+                diagnostics=persisted_diagnostics,
             )
             trace.finish(
                 output={"answer": full_answer},
@@ -1677,6 +1681,33 @@ class FinDartChatOrchestrator:
         if data is None:
             return None
         return ThreadResponse.model_validate(data)
+
+    def get_thread_diagnostics(
+        self, thread_id: str
+    ) -> ThreadDiagnosticsResponse | None:
+        """SQLite에서 지정 스레드의 trace_id별 진단 정보를 안전하게 검증해 반환한다."""
+        data = self.storage.get_thread_diagnostics(thread_id)
+        if data is None:
+            return None
+        validated: dict[str, ChatDiagnostics] = {}
+        raw_map = data.get("diagnostics_by_trace") or {}
+        if isinstance(raw_map, dict):
+            for trace_key, raw_diag in raw_map.items():
+                try:
+                    validated[str(trace_key)] = ChatDiagnostics.model_validate(raw_diag)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning(
+                        "저장된 턴 진단 검증 실패로 항목을 건너뜁니다 (thread_id=%s, trace_id=%s): %s",
+                        thread_id,
+                        trace_key,
+                        exc,
+                    )
+        return ThreadDiagnosticsResponse(
+            thread_id=str(data["thread_id"]),
+            diagnostics_by_trace=validated,
+            updated_at=str(data["updated_at"]),
+            expires_at=str(data["expires_at"]),
+        )
 
     def delete_thread(self, thread_id: str) -> bool:
         """SQLite에서 지정 스레드를 삭제한다."""

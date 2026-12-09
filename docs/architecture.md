@@ -100,13 +100,17 @@ SFT 학습 결과를 RAG 비교(STEP 5)나 FastAPI 시연(STEP 6)에 연결할 �
     - `GET /api/v1/docs/{document_id}`: 온디맨드 공시 원문 마크다운·메타데이터·섹션 목차 (`404` 미존재)
     - `GET /api/v1/companies`: 색인된 발행사 및 공시 유형별 건수 목록
     - `POST /api/v1/feedback`: 👍/👎 피드백 SQLite 저장 및 Langfuse 점수 내보내기
-    - `GET / DELETE /api/v1/threads/{thread_id}`: 멀티턴 스레드 슬롯·이력 조회 및 삭제 (24h TTL)
+    - `GET / DELETE /api/v1/threads/{thread_id}`: 멀티턴 스레드 슬롯·이력 조회 및 삭제 (24h TTL; 비인증 경로이므로 진단·`<think>` 미노출)
+    - `GET /api/v1/threads/{thread_id}/diagnostics`: `DEBUG_PIN` 설정 시 `X-Debug-Pin` 인증(`403`) 및 `debug_pin` 레이트리밋(`429`) 검증 후 해당 스레드에 저장된 `trace_id`별 `ChatDiagnostics`(PII 마스킹 + `<think>` 포함)를 `Cache-Control: no-store`로 일괄 조회 (`404` 미존재·만료, 일일 채팅 예산 미차감)
     - `POST /api/v1/debug/verify`: `DEBUG_PIN` 설정 시 디버그 모드 PIN 검증 (`200` / `403`)
   - **응답 페이로드**: **답변(`answer`), 근거 출처(`sources`: `document_id`, `company`, `doc_type`, `title`, `excerpt`, `line_span`, `score`, 선택 필드 `excerpt_index`·`excerpt_label`), 모델·어댑터 버전(`model_version`), 처리 시간(`latency_ms`), Langfuse `trace_id`, 상태(`status`: `sufficient | clarify | evidence_insufficient | model_call_failed | blocked`)** 를 포함한다.
   - **재개 가능 백그라운드 스트리밍 & SQLite 폴백 복구 (`src/service/run_manager.py`, `web/src/components/FindartChatPortal.tsx`)**:
     - `ChatRunManager`가 `orchestrator.stream_chat()`을 HTTP 연결과 분리된 독립 `asyncio.Task`로 실행해 브라우저 새로고침·스레드 전환 시에도 14B 생성과 SQLite 영속화를 중단하지 않는다.
     - 프론트엔드는 `POST /api/v1/chat/runs` 직후 `runId`·`runToken`·`lastEventSeq`를 `localStorage`(`threadStorage.ts`)에 저장하고 스레드별 `AbortController` 맵으로 백그라운드 구독을 유지한다. 새로고침 시 `running + runId + runToken` 턴을 `after=lastEventSeq`로 자동 재개하고, 종료 상태 도달 즉시 `runToken`을 제거한다.
     - 인메모리 버퍼 만료·서버 재기동 등으로 `GET /api/v1/chat/runs/{run_id}/stream`이 `404`/`410`을 반환하면 프론트엔드가 자동으로 `GET /api/v1/threads/{thread_id}`를 조회해 SQLite에 영속화된 완료 답변을 복구한다.
+    - **일반 모드 턴 진단 영속화 및 점검 모드 온디맨드 Hydration (`src/service/storage.py`, `src/service/orchestrator.py`, `web/src/components/FindartChatPortal.tsx`, `DiagnosticsDrawer.tsx`)**:
+      - 백엔드는 일반 모드(`include_diagnostics=false`)에서도 모든 완료·오류 턴(`sufficient`, `clarify`, `evidence_insufficient`, `model_call_failed`)의 `ChatDiagnostics`와 `<think>` 원문을 생성해 식별자(`trace_id`, `langfuse_trace_url`, `document_id`)를 보존한 PII 마스킹 후 SQLite `threads.turn_diagnostics_json`에 스레드 TTL(24h)과 동기화하여 저장한다(취소 턴 미저장, 일반 응답과 비인증 `GET /api/v1/threads/{thread_id}`에는 절대 미노출).
+      - 프론트엔드는 `점검 모드` ON 전환·스레드 전환·턴 완료 시 활성 스레드에 진단이 비어 있는 완료 턴이 있으면 `GET /api/v1/threads/{thread_id}/diagnostics`를 스레드당 1회 일괄 호출해 `diagnostics`·`thinking`·`langfuseTraceUrl`을 병합한다. `404`/취소/도입 이전 기록처럼 서버에 진단이 없는 턴은 무한 재조회하지 않고 `DiagnosticsDrawer`에서 빈 `—` 표 대신 안내 카드와 확보된 기본 요약 메타(`model_version`, `total`, `Trace ID`, `Langfuse에서 열기`)를 표시한다.
     - 버퍼 수명과 하트비트는 [`configs/service/base.yaml`](../configs/service/base.yaml)의 `service` 섹션(`run_ttl_sec=600`, `max_buffered_runs=200`, `stream_heartbeat_sec=15.0`)으로 제어한다.
   - **비연속 다중 발췌 분리 및 원문 트리 UX**:
     - 백엔드(`src/service/orchestrator.py`)는 단일 공시 문서 내에서 `gap > 5`행 이상 떨어진 비연속 `full_source_lines` 구간을 개별 `SourceCitation`(`S1`, `S2`..., 선택 필드 `excerpt_index`, `excerpt_label`)으로 분리해 반환하며, 단일 연속 구간은 기존 단일 인용 계약을 100% 유지한다.
@@ -118,7 +122,7 @@ SFT 학습 결과를 RAG 비교(STEP 5)나 FastAPI 시연(STEP 6)에 연결할 �
       - 데스크톱(`lg` 이상)에서는 `RagChatWorkspace.tsx`가 `clampSourcePanelWidth`(`380px`~`780px`, 기본 `540px`, 채팅 최소 여백 `360px`) 범위로 3-dot 그립 핸들(`select-none`) 기반 우측 원문 패널 드래그 리사이즈를 제공하며, `FindartSourcePanel`은 `w-full`로 패널 너비 변화에 맞춰 자연스럽게 추종한다. 또한 `FindartChatPortal.tsx`는 `headerExtra`에 `점검 모드` 토글 버튼만 유지하고 디버그 프로필·`thinkingMode` 선택 드롭다운은 `RagChatWorkspace`의 `headerSubBar` 보조 바로 분리해 중간 폭 헤더 찌그러짐을 방지한다.
   - **오류 구분 및 보안 가드**:
     - 검색 근거 부족(`evidence_insufficient`)·질의 모호(`clarify`)는 14B 호출 전 단락 반환하고, 모델 엔드포인트 호출 실패(`model_call_failed`)와 명확히 분리한다.
-    - `DEBUG_PIN` 설정 시 `include_diagnostics`·`include_thinking`, 비기본 RAG 프로필 또는 비기본 `thinking_mode` 전환은 `X-Debug-Pin` 불일치 시 `403`으로 차단한다.
+    - `DEBUG_PIN` 설정 시 `include_diagnostics`·`include_thinking`, 비기본 RAG 프로필, 비기본 `thinking_mode` 전환 및 `GET /api/v1/threads/{thread_id}/diagnostics` 조회는 `X-Debug-Pin` 불일치 시 `403`으로 차단한다.
     - **설정(YAML) · 비밀(`.env`) 완전 분리 및 기동 시 Fail-Fast 계약 (`src/service/config.py`)**:
       - 비민감 구조 설정은 2계층 YAML 프로파일([`configs/service/base.yaml`](../configs/service/base.yaml) + `local.yaml` / `production.yaml` / `test.yaml`)에서 `extra="forbid"`·`frozen=True`로 버전 관리하며, 평면 환경변수로 덮어쓰지 않는다.
       - `.env`([`.env.example`](../.env.example), [`deployment/.env.example`](../deployment/.env.example))는 `FINDART_ENV`와 5개 표준 `SecretStr` 비밀(`HF_CALL_TOKEN`, `OPENAI_API_KEY`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `DEBUG_PIN`) 총 6키만 허용하며, 레거시 별칭·`model="auto"`·더미 토큰 폴백을 전면 금지한다.

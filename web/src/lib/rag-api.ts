@@ -1,5 +1,12 @@
 import { z } from "zod";
+import {
+  RagRunStreamError,
+  parseSseFrame as parseResumableSseFrame,
+  subscribeRagRun,
+} from "@/components/rag/resumableStream";
 import type { RagCitation } from "@/components/rag/types";
+
+export { RagRunStreamError };
 
 export const ChatStatusSchema = z.enum([
   "sufficient",
@@ -199,6 +206,49 @@ export const DebugPinVerifyResponseSchema = z.object({
 });
 export type DebugPinVerifyResponse = z.infer<typeof DebugPinVerifyResponseSchema>;
 
+export const RunStatusSchema = z.enum(["running", "completed", "failed", "cancelled"]);
+export type RunStatus = z.infer<typeof RunStatusSchema>;
+
+export const ChatRunCreateResponseSchema = z.object({
+  run_id: z.string(),
+  run_token: z.string(),
+  thread_id: z.string(),
+  status: RunStatusSchema,
+  created_at: z.string(),
+});
+export type ChatRunCreateResponse = z.infer<typeof ChatRunCreateResponseSchema>;
+
+export const ChatRunCancelResponseSchema = z.object({
+  run_id: z.string(),
+  status: RunStatusSchema,
+  cancelled: z.boolean(),
+});
+export type ChatRunCancelResponse = z.infer<typeof ChatRunCancelResponseSchema>;
+
+export const ThreadTurnRecordSchema = z.object({
+  turn_index: z.number().int(),
+  question: z.string(),
+  answer: z.string(),
+  status: ChatStatusSchema,
+  trace_id: z.string(),
+  profile: RagProfileSchema.default("adaptive_crag"),
+  sources: z.array(SourceCitationSchema).default([]),
+  created_at: z.string(),
+});
+export type ThreadTurnRecord = z.infer<typeof ThreadTurnRecordSchema>;
+
+export const ThreadResponseSchema = z.object({
+  thread_id: z.string(),
+  slot_state: z.record(z.string(), z.unknown()).default({}),
+  turn_history: z.array(z.record(z.string(), z.unknown())).default([]),
+  turn_summaries: z.array(z.record(z.string(), z.unknown())).default([]),
+  turns: z.array(ThreadTurnRecordSchema).default([]),
+  created_at: z.string(),
+  updated_at: z.string(),
+  expires_at: z.string(),
+});
+export type ThreadResponse = z.infer<typeof ThreadResponseSchema>;
+
 // SSE 이벤트 스키마
 export const SSEStatusPayloadSchema = z.object({
   stage: z.string().default("retrieving"),
@@ -216,12 +266,23 @@ export const SSEDeltaPayloadSchema = z.object({
   delta: z.string(),
 });
 
+export const SSECancelledPayloadSchema = z.object({
+  run_id: z.string().optional(),
+  thread_id: z.string().optional(),
+  trace_id: z.string().nullable().optional(),
+  status: z.literal("cancelled").default("cancelled"),
+  answer: z.string().default(""),
+  sources: z.array(SourceCitationSchema).default([]),
+});
+export type SSECancelledPayload = z.infer<typeof SSECancelledPayloadSchema>;
+
 export type ChatStreamEvent =
   | { event: "status"; data: z.infer<typeof SSEStatusPayloadSchema> }
   | { event: "sources"; data: z.infer<typeof SSESourcesPayloadSchema> }
   | { event: "thinking_delta"; data: z.infer<typeof SSEDeltaPayloadSchema> }
   | { event: "delta"; data: z.infer<typeof SSEDeltaPayloadSchema> }
   | { event: "diagnostics"; data: ChatDiagnostics }
+  | { event: "cancelled"; data: SSECancelledPayload }
   | { event: "done"; data: ChatResponse }
   | { event: "error"; data: ChatResponse };
 
@@ -282,30 +343,9 @@ export function buildChatStreamRequest({
 
 /** 단일 SSE 프레임(빈 줄로 구분된 블록)을 이벤트명과 원시 데이터 문자열로 파싱한다. */
 export function parseSseFrame(frame: string): { event: string; data: string } | null {
-  const lines = frame.replace(/\r\n/g, "\n").split("\n");
-  let eventName = "message";
-  const dataLines: string[] = [];
-
-  for (const rawLine of lines) {
-    if (!rawLine || rawLine.startsWith(":")) continue;
-    const colonIdx = rawLine.indexOf(":");
-    const field = colonIdx === -1 ? rawLine : rawLine.slice(0, colonIdx);
-    const value =
-      colonIdx === -1
-        ? ""
-        : rawLine[colonIdx + 1] === " "
-          ? rawLine.slice(colonIdx + 2)
-          : rawLine.slice(colonIdx + 1);
-
-    if (field === "event") {
-      eventName = value.trim();
-    } else if (field === "data") {
-      dataLines.push(value);
-    }
-  }
-
-  if (dataLines.length === 0) return null;
-  return { event: eventName, data: dataLines.join("\n") };
+  const parsed = parseResumableSseFrame(frame);
+  if (!parsed || parsed.data.length === 0) return null;
+  return { event: parsed.event, data: parsed.data };
 }
 
 /** 파싱된 SSE 프레임을 Zod 스키마로 검증해 타입 안전한 ChatStreamEvent로 변환한다. */
@@ -337,6 +377,10 @@ export function decodeSseEvent(eventName: string, rawData: string): ChatStreamEv
     case "diagnostics": {
       const res = ChatDiagnosticsSchema.safeParse(parsedJson);
       return res.success ? { event: "diagnostics", data: res.data } : null;
+    }
+    case "cancelled": {
+      const res = SSECancelledPayloadSchema.safeParse(parsedJson);
+      return res.success ? { event: "cancelled", data: res.data } : null;
     }
     case "done": {
       const res = ChatResponseSchema.safeParse(parsedJson);
@@ -475,6 +519,176 @@ export async function streamChat({
   }
 
   return finalResponse;
+}
+
+export interface StartChatRunParams
+  extends Omit<StreamChatParams, "onEvent"> {
+  fetchImpl?: typeof fetch;
+}
+
+/** POST /api/v1/chat/runs 백그라운드 실행을 시작하고 run_id·run_token을 발급받는다. */
+export async function startChatRun({
+  question,
+  threadId,
+  profile,
+  thinkingMode,
+  includeDiagnostics = false,
+  includeThinking = false,
+  debugPin,
+  signal,
+  fetchImpl,
+}: StartChatRunParams): Promise<ChatRunCreateResponse> {
+  const fetchFn = fetchImpl ?? fetch;
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+  if (debugPin) {
+    headers["X-Debug-Pin"] = debugPin;
+  }
+
+  const payload = buildChatStreamRequest({
+    question,
+    threadId,
+    profile,
+    thinkingMode,
+    includeDiagnostics,
+    includeThinking,
+  });
+
+  const res = await fetchFn("/api/v1/chat/runs", {
+    method: "POST",
+    headers,
+    body: JSON.stringify(payload),
+    signal,
+  });
+
+  if (!res.ok) {
+    const detail = await extractErrorDetail(res);
+    throw buildFriendlyHttpError(res.status, detail);
+  }
+
+  const data: unknown = await res.json();
+  return ChatRunCreateResponseSchema.parse(data);
+}
+
+export interface SubscribeChatRunParams {
+  runId: string;
+  runToken: string;
+  afterSeq?: number;
+  signal?: AbortSignal;
+  maxReconnectAttempts?: number;
+  baseRetryDelayMs?: number;
+  fetchImpl?: typeof fetch;
+  onEvent: (event: ChatStreamEvent, seq: number | null) => void;
+  onReconnecting?: (attempt: number, maxAttempts: number, lastSeq: number) => void;
+  onReconnected?: (attempt: number, lastSeq: number) => void;
+}
+
+export interface SubscribeChatRunResult {
+  lastSeq: number;
+  terminated: boolean;
+  terminalEvent: string | null;
+  finalResponse: ChatResponse | null;
+}
+
+/** GET /api/v1/chat/runs/{run_id}/stream 재개 가능한 SSE 스트림을 구독하고 Zod 검증 이벤트를 전달한다. */
+export async function subscribeChatRun({
+  runId,
+  runToken,
+  afterSeq = 0,
+  signal,
+  maxReconnectAttempts,
+  baseRetryDelayMs,
+  fetchImpl,
+  onEvent,
+  onReconnecting,
+  onReconnected,
+}: SubscribeChatRunParams): Promise<SubscribeChatRunResult> {
+  let finalResponse: ChatResponse | null = null;
+
+  const result = await subscribeRagRun({
+    runsEndpoint: "/api/v1/chat/runs",
+    runId,
+    runToken,
+    afterSeq,
+    signal,
+    maxReconnectAttempts,
+    baseRetryDelayMs,
+    terminalEvents: ["done", "error", "cancelled"],
+    fetchImpl,
+    onFrame: (frame, seq) => {
+      const decoded = decodeSseEvent(frame.event, frame.data);
+      if (!decoded) return;
+      if (decoded.event === "done" || decoded.event === "error") {
+        finalResponse = decoded.data;
+      }
+      onEvent(decoded, seq);
+    },
+    onReconnecting,
+    onReconnected,
+  });
+
+  return {
+    ...result,
+    finalResponse,
+  };
+}
+
+export interface CancelChatRunParams {
+  runId: string;
+  runToken: string;
+  signal?: AbortSignal;
+  fetchImpl?: typeof fetch;
+}
+
+/** POST /api/v1/chat/runs/{run_id}/cancel 실행 중인 백그라운드 Run을 명시적으로 중단한다. */
+export async function cancelChatRun({
+  runId,
+  runToken,
+  signal,
+  fetchImpl,
+}: CancelChatRunParams): Promise<ChatRunCancelResponse> {
+  const fetchFn = fetchImpl ?? fetch;
+  const res = await fetchFn(
+    `/api/v1/chat/runs/${encodeURIComponent(runId)}/cancel`,
+    {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "X-Run-Token": runToken,
+      },
+      signal,
+    },
+  );
+  if (!res.ok) {
+    const detail = await extractErrorDetail(res);
+    throw buildFriendlyHttpError(res.status, detail);
+  }
+  const data: unknown = await res.json();
+  return ChatRunCancelResponseSchema.parse(data);
+}
+
+/** GET /api/v1/threads/{thread_id} SQLite 영속 스레드 턴을 조회한다(404 시 null 반환). */
+export async function fetchThread(
+  threadId: string,
+  options?: { signal?: AbortSignal; fetchImpl?: typeof fetch },
+): Promise<ThreadResponse | null> {
+  const fetchFn = options?.fetchImpl ?? fetch;
+  const res = await fetchFn(`/api/v1/threads/${encodeURIComponent(threadId)}`, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+    signal: options?.signal,
+  });
+  if (res.status === 404) {
+    return null;
+  }
+  if (!res.ok) {
+    const detail = await extractErrorDetail(res);
+    throw buildFriendlyHttpError(res.status, detail);
+  }
+  const data: unknown = await res.json();
+  return ThreadResponseSchema.parse(data);
 }
 
 /** GET /api/v1/docs/{document_id} 온디맨드 공시 원문을 조회한다. */
@@ -626,6 +840,13 @@ export function applyStreamEvent(
         diagnostics: event.data,
         langfuseTraceUrl: event.data.langfuse_trace_url ?? state.langfuseTraceUrl,
         traceId: event.data.trace_id ?? state.traceId,
+      };
+    case "cancelled":
+      return {
+        ...state,
+        answer: event.data.answer || state.answer,
+        sources: event.data.sources.length > 0 ? event.data.sources : state.sources,
+        traceId: event.data.trace_id || state.traceId,
       };
     case "done":
     case "error":

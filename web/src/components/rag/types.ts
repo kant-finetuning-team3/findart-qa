@@ -96,6 +96,35 @@ export interface RagIndexMeta {
   lastEditedNote: string | null;
 }
 
+export type RagRunStatus = "running" | "completed" | "failed" | "cancelled";
+
+export interface RagRunStartResponse {
+  run_id: string;
+  run_token: string;
+  thread_id: string;
+  status: RagRunStatus;
+  created_at: string;
+}
+
+export interface RagRunCancelResponse {
+  run_id: string;
+  status: RagRunStatus;
+  cancelled: boolean;
+}
+
+export interface RagRawSseFrame {
+  id: number | null;
+  event: string;
+  data: string;
+}
+
+export type RagRunStreamErrorCode =
+  | "expired"
+  | "unauthorized"
+  | "network"
+  | "http"
+  | "invalid_response";
+
 export interface RagChatTurn {
   id: string;
   question: string;
@@ -117,6 +146,11 @@ export interface RagChatTurn {
   diagnostics?: Record<string, unknown> | null;
   latencyMs?: number;
   modelVersion?: string;
+  runId?: string;
+  runToken?: string;
+  lastEventSeq?: number;
+  reconnecting?: boolean;
+  cancelled?: boolean;
 }
 
 export interface RagConversationThread {

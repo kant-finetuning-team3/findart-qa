@@ -195,21 +195,23 @@ class E2EDemoSmokeTests(unittest.TestCase):
 
     def _build_app(self, tmp_dir: Path, tutor_base_url: str) -> Any:
         """로컬 모의 튜터 서버와 빌드된 web/dist에 연결된 FastAPI 앱을 생성한다."""
-        settings = ServiceSettings(
-            default_profile="adaptive_crag",
-            tutor_llm_provider="openai_compat",
-            tutor_llm_base_url=tutor_base_url,
-            tutor_llm_api_key="test-tutor-key",
-            tutor_llm_model="qwen3-14b-e2e-mock",
-            tutor_llm_model_version="qwen3-14b-e2e-mock",
-            dense_backend="none",
-            langfuse_enabled=False,
-            debug_pin="2026",
-            runtime_dir=tmp_dir / "runtime",
-            static_dir=WEB_DIST_DIR,
-            docs_enabled=False,
-            daily_chat_limit=50,
-            rate_limit_per_min=30,
+        settings = ServiceSettings.load("test", env={}).model_copy(
+            update={
+                "default_profile": "adaptive_crag",
+                "tutor_llm_provider": "openai_compat",
+                "tutor_llm_base_url": tutor_base_url,
+                "tutor_llm_api_key": "test-tutor-key",
+                "tutor_llm_model": "qwen3-14b-e2e-mock",
+                "tutor_llm_model_version": "qwen3-14b-e2e-mock",
+                "dense_backend": "none",
+                "langfuse_enabled": False,
+                "debug_pin": "2026",
+                "runtime_dir": tmp_dir / "runtime",
+                "static_dir": WEB_DIST_DIR,
+                "docs_enabled": False,
+                "daily_chat_limit": 50,
+                "rate_limit_per_min": 30,
+            }
         )
         orchestrator = FinDartChatOrchestrator(
             settings,

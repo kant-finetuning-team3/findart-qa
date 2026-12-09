@@ -281,11 +281,13 @@ class OrchestratorProfilesAndMultiturnTest(unittest.TestCase):
         luna: LunaClient | None = None,
         llm_client: Any | None = None,
     ) -> FinDartChatOrchestrator:
-        settings = ServiceSettings(
-            runtime_dir=runtime_dir,
-            tutor_llm_provider="mock",
-            tutor_llm_model_version="mock-grounded-v1",
-            langfuse_enabled=False,
+        settings = ServiceSettings.load("test", env={}).model_copy(
+            update={
+                "runtime_dir": runtime_dir,
+                "tutor_llm_provider": "mock",
+                "tutor_llm_model_version": "mock-grounded-v1",
+                "langfuse_enabled": False,
+            }
         )
         orch = FinDartChatOrchestrator(
             settings,
@@ -756,15 +758,19 @@ class LiveMockOpenAICompatServerTest(unittest.TestCase):
         runtime_dir: Path,
         base_url: str,
     ) -> FinDartChatOrchestrator:
-        settings = ServiceSettings(
-            runtime_dir=runtime_dir,
-            tutor_llm_provider="openai_compat",
-            tutor_llm_base_url=base_url,
-            tutor_llm_api_key="sk-local-test",
-            tutor_llm_model="findart-qwen3-14b",
-            tutor_llm_model_version="v14_a1_postthink_dual",
-            tutor_llm_extra_body_json='{"chat_template_kwargs": {"enable_thinking": false}}',
-            langfuse_enabled=False,
+        settings = ServiceSettings.load("test", env={}).model_copy(
+            update={
+                "runtime_dir": runtime_dir,
+                "tutor_llm_provider": "openai_compat",
+                "tutor_llm_base_url": base_url,
+                "tutor_llm_api_key": "sk-local-test",
+                "tutor_llm_model": "findart-qwen3-14b",
+                "tutor_llm_model_version": "v14_a1_postthink_dual",
+                "tutor_llm_extra_body": {
+                    "chat_template_kwargs": {"enable_thinking": False}
+                },
+                "langfuse_enabled": False,
+            }
         )
         orch = FinDartChatOrchestrator(
             settings,
@@ -1003,11 +1009,13 @@ class OrchestratorContextBudgetAndTelemetryTest(unittest.TestCase):
                     yield ch
 
         with TemporaryDirectory() as tmp:
-            settings = ServiceSettings(
-                runtime_dir=Path(tmp) / "runtime",
-                dense_backend="none",
-                langfuse_enabled=False,
-                tutor_llm_max_context_chars=1200,
+            settings = ServiceSettings.load("test", env={}).model_copy(
+                update={
+                    "runtime_dir": Path(tmp) / "runtime",
+                    "dense_backend": "none",
+                    "langfuse_enabled": False,
+                    "tutor_llm_max_context_chars": 1200,
+                }
             )
             orch = FinDartChatOrchestrator(
                 settings,
@@ -1103,13 +1111,15 @@ class OrchestratorContextBudgetAndTelemetryTest(unittest.TestCase):
 
         exporter = InMemorySpanExporter()
         with TemporaryDirectory() as tmp:
-            settings = ServiceSettings(
-                runtime_dir=Path(tmp) / "runtime",
-                dense_backend="none",
-                langfuse_enabled=True,
-                langfuse_public_key="pk-test-telemetry-us009",
-                langfuse_secret_key="sk-test-telemetry-us009",
-                langfuse_host="https://lf.example.com",
+            settings = ServiceSettings.load("test", env={}).model_copy(
+                update={
+                    "runtime_dir": Path(tmp) / "runtime",
+                    "dense_backend": "none",
+                    "langfuse_enabled": True,
+                    "langfuse_public_key": "pk-test-telemetry-us009",
+                    "langfuse_secret_key": "sk-test-telemetry-us009",
+                    "langfuse_host": "https://lf.example.com",
+                }
             )
             lf_client = Langfuse(
                 public_key="pk-test-telemetry-us009",

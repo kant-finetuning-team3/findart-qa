@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from src.service.app import app, create_app
+from typing import TYPE_CHECKING, Any
+
+from src.service.app import create_app
 from src.service.config import (
     ConfigValidationError,
     EnvNameLiteral,
@@ -144,3 +146,15 @@ __all__ = [
     "parse_vllm_context_overflow",
     "validate_runtime_contract",
 ]
+
+if TYPE_CHECKING:
+    from src.service.app import app
+
+
+def __getattr__(name: str) -> Any:
+    """패키지 수준 `app` 접근 시 `src.service.app.app`으로 지연 위임한다."""
+    if name == "app":
+        from src.service import app as app_module
+
+        return app_module.app
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

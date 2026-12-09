@@ -240,9 +240,13 @@ class LiveHFVerifierAndDeployTest(unittest.TestCase):
         extra_env: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         env = os.environ.copy()
+        for legacy_key in ("TUTOR_LLM_API_KEY", "SFT_ENDPOINT_TOKEN", "HF_TOKEN"):
+            env.pop(legacy_key, None)
         env["NO_PROXY"] = "127.0.0.1,localhost"
         env["no_proxy"] = "127.0.0.1,localhost"
-        env["TUTOR_LLM_API_KEY"] = SECRET_TOKEN
+        env["FINDART_ENV"] = "local"
+        env["HF_CALL_TOKEN"] = SECRET_TOKEN
+        env["OPENAI_API_KEY"] = "sk-test-openai-verifier-dummy"
         if extra_env:
             env.update(extra_env)
         return subprocess.run(
@@ -257,7 +261,7 @@ class LiveHFVerifierAndDeployTest(unittest.TestCase):
 
     def test_verifier_multi_lora_server_passes_all_4_checks_without_secret_leak(self) -> None:
         """Multi-LoRA 모의 서버에서 4대 점검이 모두 통과하고 토큰이 출력에 누출되지 않는다."""
-        with _MockLiveHFServer(models=["qwen3-14b-base", "findart-v14-lora"]) as server:
+        with _MockLiveHFServer(models=["qwen3-14b-base", "v14_a1_postthink_dual"]) as server:
             proc = self._run_verifier(["--base-url", server.base_url])
 
         self.assertEqual(proc.returncode, 0, msg=f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}")
@@ -288,7 +292,9 @@ class LiveHFVerifierAndDeployTest(unittest.TestCase):
     def test_verifier_single_model_server_falls_back_cleanly_without_secret_leak(self) -> None:
         """단일 모델 서버에서는 postthink_b512g가 b512g_fallback으로 자동 폴백하며 4대 점검을 통과한다."""
         with _MockLiveHFServer(models=["findart-v14-lora"]) as server:
-            proc = self._run_verifier(["--base-url", server.base_url])
+            proc = self._run_verifier(
+                ["--base-url", server.base_url, "--model", "findart-v14-lora"]
+            )
 
         self.assertEqual(proc.returncode, 0, msg=f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}")
         combined = proc.stdout + "\n" + proc.stderr

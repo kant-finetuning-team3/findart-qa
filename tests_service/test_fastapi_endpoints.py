@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import json
+import os
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
+from unittest.mock import patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from src.service.app import app as module_app
+import src.service.app as app_module
 from src.service.app import create_app
 from src.service.config import ServiceSettings
 from src.service.llm_client import DeterministicMockTutorLLM
@@ -89,7 +91,7 @@ class FastAPIEndpointsTests(unittest.TestCase):
             "rate_limit_per_min": 50,
         }
         base.update(overrides)
-        return ServiceSettings(**base)
+        return ServiceSettings.load("test", env={}).model_copy(update=base)
 
     def _build_orchestrator(
         self,
@@ -107,8 +109,14 @@ class FastAPIEndpointsTests(unittest.TestCase):
         )
 
     def test_module_app_is_fastapi_instance(self) -> None:
-        """모듈 수준 app 인스턴스가 FastAPI 타입으로 노출되어야 한다."""
-        self.assertIsInstance(module_app, FastAPI)
+        """FINDART_ENV=test 환경에서 모듈 수준 app 접근 시 FastAPI 인스턴스로 지연 생성되어야 한다."""
+        prev_app = app_module._default_app
+        app_module._default_app = None
+        try:
+            with patch.dict(os.environ, {"FINDART_ENV": "test"}, clear=False):
+                self.assertIsInstance(app_module.app, FastAPI)
+        finally:
+            app_module._default_app = prev_app
 
     def test_health_ready_fail_closed_503_when_not_initialized(self) -> None:
         """초기화되지 않은 상태에서는 /api/health/ready가 503 not_ready를 반환해야 한다."""

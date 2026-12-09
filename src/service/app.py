@@ -7,7 +7,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, status
@@ -95,7 +95,7 @@ def create_app(
     auto_initialize: bool = True,
 ) -> FastAPI:
     """FinDart 챗봇 FastAPI 애플리케이션 인스턴스를 생성한다."""
-    resolved_settings = settings or ServiceSettings.from_env(load_dotenv_file=True)
+    resolved_settings = settings or ServiceSettings.load(load_dotenv_file=True)
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
@@ -151,7 +151,8 @@ def create_app(
         client_host = request.client.host if request.client is not None else None
         client_ip = extract_client_ip(request.headers, client_host)
 
-        if resolved_settings.debug_pin and _requires_debug_pin(payload, resolved_settings):
+        expected_pin = resolved_settings.secrets.get_debug_pin()
+        if expected_pin and _requires_debug_pin(payload, resolved_settings):
             pin_lock = orch.storage.check_rate_limit(client_ip, scope="debug_pin")
             if not pin_lock.allowed:
                 raise HTTPException(
@@ -160,7 +161,7 @@ def create_app(
                     headers={"Retry-After": str(pin_lock.retry_after_seconds)},
                 )
             provided_pin = request.headers.get("x-debug-pin")
-            if not _verify_pin(provided_pin, resolved_settings.debug_pin):
+            if not _verify_pin(provided_pin, expected_pin):
                 pin_rl = orch.storage.check_and_record_rate_limit(
                     client_ip, scope="debug_pin"
                 )
@@ -346,7 +347,8 @@ def create_app(
         request: Request,
     ) -> JSONResponse:
         """디버그 모드 PIN 유효성을 검증한다."""
-        if not resolved_settings.pin_required or resolved_settings.debug_pin is None:
+        expected_pin = resolved_settings.secrets.get_debug_pin()
+        if not resolved_settings.pin_required or expected_pin is None:
             body = DebugPinVerifyResponse(ok=True, pin_required=False)
             return JSONResponse(status_code=status.HTTP_200_OK, content=body.model_dump())
 
@@ -365,7 +367,7 @@ def create_app(
                 )
 
         candidate_pin = payload.pin or request.headers.get("x-debug-pin", "")
-        if _verify_pin(candidate_pin, resolved_settings.debug_pin):
+        if _verify_pin(candidate_pin, expected_pin):
             body = DebugPinVerifyResponse(ok=True, pin_required=True)
             return JSONResponse(status_code=status.HTTP_200_OK, content=body.model_dump())
 
@@ -418,4 +420,17 @@ def create_app(
     return application
 
 
-app = create_app()
+_default_app: FastAPI | None = None
+
+if TYPE_CHECKING:
+    app: FastAPI
+
+
+def __getattr__(name: str) -> Any:
+    """모듈 수준 `app` 접근 시 지연 생성해 import 시점의 비밀 검증 부작용을 방지한다."""
+    if name == "app":
+        global _default_app
+        if _default_app is None:
+            _default_app = create_app()
+        return _default_app
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

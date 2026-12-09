@@ -435,8 +435,8 @@ class OpenAICompatTutorLLM:
         self,
         *,
         base_url: str,
-        model: str = "auto",
-        api_key: str | None = None,
+        model: str,
+        api_key: str,
         base_model: str | None = "qwen3-14b-base",
         model_version: str | None = None,
         thinking_mode: ThinkingModeLiteral = "postthink_b512g",
@@ -457,9 +457,19 @@ class OpenAICompatTutorLLM:
     ) -> None:
         if not base_url or not base_url.strip():
             raise ValueError("OpenAICompatTutorLLM에는 base_url이 필요합니다.")
+        cleaned_api_key = (api_key or "").strip() if isinstance(api_key, str) else ""
+        if not cleaned_api_key:
+            raise ValueError(
+                "OpenAICompatTutorLLM에는 비어 있지 않은 api_key(HF_CALL_TOKEN)가 필요합니다."
+            )
+        cleaned_model = (model or "").strip() if isinstance(model, str) else ""
+        if not cleaned_model or cleaned_model.lower() == "auto":
+            raise ValueError(
+                "OpenAICompatTutorLLM에는 명시적 model ID가 필요합니다(공백 및 'auto' 금지)."
+            )
         self.base_url = base_url.strip()
-        self.api_key = (api_key or "").strip() or "not-needed"
-        self.model = (model or "").strip() or "auto"
+        self.api_key = cleaned_api_key
+        self.model = cleaned_model
         self.base_model = (base_model or "").strip() or None
         self.model_version = model_version or self.model
         self.thinking_mode: ThinkingModeLiteral = thinking_mode
@@ -518,20 +528,12 @@ class OpenAICompatTutorLLM:
             self._client_loop = loop
         return self._client
 
-    def _fallback_configured_model(self) -> str:
-        """모델 자동 탐색 실패 시 설정값 기반으로 안전하게 사용할 모델 ID를 반환한다."""
-        if self.model.lower() != "auto":
-            return self.model
-        if self.model_version and self.model_version.lower() != "auto":
-            return self.model_version
-        return "default"
-
     async def discover_models(
         self,
         *,
         force_refresh: bool = False,
     ) -> ModelDiscoveryResult:
-        """/v1/models를 캐시 탐색하여 auto 모델 ID와 base_model 가용 여부를 판별한다."""
+        """/v1/models를 캐시 탐색하여 헬스·CLI 점검 및 2-Stage용 base_model 가용 여부를 확인한다."""
         now = time.monotonic()
         if (
             not force_refresh
@@ -559,11 +561,11 @@ class OpenAICompatTutorLLM:
                     if getattr(item, "id", None) and str(item.id).strip()
                 )
             except Exception as exc:  # noqa: BLE001
-                # /v1/models 조회 실패 시 설정값으로 fail-open 처리하며 일시 오류는 캐시하지 않는다.
+                # /v1/models 조회 실패 시 명시된 모델 ID를 유지하며 일시 오류는 캐시하지 않는다.
                 is_transient, _ = _is_cold_start_error(exc)
                 fallback = ModelDiscoveryResult(
                     available_models=(),
-                    resolved_model=self._fallback_configured_model(),
+                    resolved_model=self.model,
                     base_model=self.base_model,
                     base_model_available=False,
                     discovery_succeeded=False,
@@ -575,17 +577,7 @@ class OpenAICompatTutorLLM:
                 return fallback
 
             configured_base = self.base_model
-            if self.model.lower() != "auto":
-                resolved_model = self.model
-            else:
-                non_base = [mid for mid in model_ids if mid != configured_base]
-                if non_base:
-                    resolved_model = non_base[0]
-                elif model_ids:
-                    resolved_model = model_ids[0]
-                else:
-                    resolved_model = self._fallback_configured_model()
-
+            resolved_model = self.model
             base_available = bool(
                 configured_base
                 and configured_base in model_ids
@@ -901,17 +893,16 @@ class OpenAICompatTutorLLM:
             explicit_mode_override = thinking_mode is not None
             requested_mode: ThinkingModeLiteral = thinking_mode or self.thinking_mode
 
-            needs_discovery = self.model.lower() == "auto" or requested_mode in {
+            needs_discovery = requested_mode in {
                 "postthink_b512g",
                 "adaptive_postthink",
             }
+            resolved_model = self.model
             if needs_discovery:
                 discovery = await self.discover_models()
-                resolved_model = discovery.resolved_model
                 base_model = discovery.base_model
                 base_available = discovery.base_model_available
             else:
-                resolved_model = self._fallback_configured_model()
                 base_model = self.base_model
                 base_available = False
 
@@ -1309,10 +1300,14 @@ def build_tutor_llm(
     emit_mock_thinking: bool = False,
 ) -> TutorLLMClient:
     """ServiceSettings에 따라 OpenAICompatTutorLLM 또는 DeterministicMockTutorLLM을 생성한다."""
-    if settings.tutor_llm_provider == "openai_compat" and settings.tutor_llm_base_url:
+    if settings.tutor_llm_provider == "openai_compat":
+        if not settings.tutor_llm_base_url:
+            raise ValueError(
+                "llm.provider='openai_compat' 설정에는 tutor_llm_base_url이 필요합니다."
+            )
         return OpenAICompatTutorLLM(
             base_url=settings.tutor_llm_base_url,
-            api_key=settings.tutor_llm_api_key,
+            api_key=settings.secrets.get_hf_call_token() or "",
             model=settings.tutor_llm_model,
             base_model=settings.tutor_llm_base_model,
             model_version=settings.tutor_llm_model_version,

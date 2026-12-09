@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import threading
 import time
 import unittest
@@ -740,23 +739,6 @@ class _MockOpenAIServer:
 
 class LiveMockOpenAICompatServerTest(unittest.TestCase):
     """로컬 OpenAI 호환 모의 HTTP 서버 대상 stream=True, stream=False 폴백, HTTP 500 검증."""
-
-    def setUp(self) -> None:
-        # 샌드박스 HTTP_PROXY 우회를 위해 루프백 호스트를 NO_PROXY에 등록한다.
-        self._prev_no_proxy = os.environ.get("NO_PROXY")
-        self._prev_lower = os.environ.get("no_proxy")
-        os.environ["NO_PROXY"] = "127.0.0.1,localhost"
-        os.environ["no_proxy"] = "127.0.0.1,localhost"
-
-    def tearDown(self) -> None:
-        if self._prev_no_proxy is None:
-            os.environ.pop("NO_PROXY", None)
-        else:
-            os.environ["NO_PROXY"] = self._prev_no_proxy
-        if self._prev_lower is None:
-            os.environ.pop("no_proxy", None)
-        else:
-            os.environ["no_proxy"] = self._prev_lower
 
     def _make_orchestrator(
         self,

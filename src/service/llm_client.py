@@ -8,6 +8,7 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal, NamedTuple, Protocol, runtime_checkable
+from urllib.parse import urlparse
 
 import httpx
 import openai
@@ -20,6 +21,13 @@ _OPEN_THINK = "<think>"
 _CLOSE_THINK = "</think>"
 _STREAM_FALLBACK_STATUS_CODES = frozenset({400, 404, 405, 422, 501})
 _COLD_START_STATUS_CODES = frozenset({502, 503, 504})
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def _is_loopback_url(url: str) -> bool:
+    """URL 호스트가 로컬 루프백(127.0.0.1/localhost/::1)인지 판별한다."""
+    host = (urlparse(url).hostname or "").strip().lower()
+    return host in _LOOPBACK_HOSTS
 _CONTEXT_SAFETY_MARGIN = 32
 _MIN_CLAMPED_MAX_TOKENS = 128
 
@@ -489,6 +497,7 @@ class OpenAICompatTutorLLM:
 
         self._injected_client = client
         self._client: AsyncOpenAI | None = client
+        self._owned_http_client: httpx.AsyncClient | None = None
         self._client_loop: asyncio.AbstractEventLoop | None = None
         self._semaphore: asyncio.Semaphore | None = None
         self._semaphore_loop: asyncio.AbstractEventLoop | None = None
@@ -519,11 +528,19 @@ class OpenAICompatTutorLLM:
             return self._injected_client
         loop = asyncio.get_running_loop()
         if self._client is None or self._client_loop is not loop:
+            # 로컬 루프백 서버 호출은 시스템 HTTP_PROXY 영향을 받지 않도록 trust_env=False로 생성한다.
+            http_client = (
+                httpx.AsyncClient(timeout=self.timeout_sec, trust_env=False)
+                if _is_loopback_url(self.base_url)
+                else None
+            )
+            self._owned_http_client = http_client
             self._client = AsyncOpenAI(
                 base_url=self.base_url,
                 api_key=self.api_key,
                 timeout=self.timeout_sec,
                 max_retries=self.max_retries,
+                http_client=http_client,
             )
             self._client_loop = loop
         return self._client
@@ -1094,9 +1111,11 @@ class OpenAICompatTutorLLM:
             )
 
     async def close(self) -> None:
-        """내부 AsyncOpenAI 클라이언트를 안전하게 종료한다."""
+        """내부 AsyncOpenAI 및 httpx 클라이언트를 안전하게 종료한다."""
         if self._injected_client is not None:
             return
+        http_client = self._owned_http_client
+        self._owned_http_client = None
         if self._client is not None:
             client = self._client
             self._client = None
@@ -1105,6 +1124,12 @@ class OpenAICompatTutorLLM:
                 await client.close()
             except RuntimeError:
                 # 이미 종료된 이전 이벤트 루프에 묶인 클라이언트는 조용히 정리한다.
+                pass
+        if http_client is not None and not http_client.is_closed:
+            try:
+                await http_client.aclose()
+            except RuntimeError:
+                # 이미 종료된 이전 이벤트 루프의 전송 자원은 조용히 정리한다.
                 pass
 
 

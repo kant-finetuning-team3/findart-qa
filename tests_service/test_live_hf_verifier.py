@@ -253,8 +253,6 @@ class LiveHFVerifierAndDeployTest(unittest.TestCase):
             "DEBUG_PIN",
         ):
             env.pop(key_to_strip, None)
-        env["NO_PROXY"] = "127.0.0.1,localhost"
-        env["no_proxy"] = "127.0.0.1,localhost"
         if include_hf_token:
             env["HF_CALL_TOKEN"] = SECRET_TOKEN
         if extra_env:

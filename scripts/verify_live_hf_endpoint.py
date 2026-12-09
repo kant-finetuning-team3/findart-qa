@@ -621,8 +621,6 @@ def main(argv: list[str] | None = None) -> int:
         secrets = _collect_secret_values(None, env_map)
 
         if args.mock_local:
-            os.environ.setdefault("NO_PROXY", "127.0.0.1,localhost")
-            os.environ.setdefault("no_proxy", "127.0.0.1,localhost")
             # --mock-local도 base.yaml의 명시 모델 ID(v14_a1_postthink_dual / qwen3-14b-base)를 그대로 사용한다.
             base_settings = ServiceSettings.load_llm_only(
                 env=env_map, require_hf_token=False

@@ -11,10 +11,7 @@ import threading
 import time
 from typing import Any, Literal
 
-from dotenv import load_dotenv
 from pydantic import BaseModel, Field
-
-load_dotenv(override=False)
 
 
 class StageAPlan(BaseModel):

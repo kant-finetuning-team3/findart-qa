@@ -49,6 +49,8 @@ class ServiceConfigSeparationTest(unittest.TestCase):
         env = {
             "HF_CALL_TOKEN": "hf_local_secret_1111",
             "OPENAI_API_KEY": "sk-local-secret-2222",
+            "LANGFUSE_PUBLIC_KEY": "pk-lf-local-secret-3333",
+            "LANGFUSE_SECRET_KEY": "sk-lf-local-secret-4444",
         }
         settings = ServiceSettings.load(env=env)
 
@@ -81,12 +83,12 @@ class ServiceConfigSeparationTest(unittest.TestCase):
         self.assertEqual(settings.dense_backend, "kure")
         self.assertEqual(settings.dense_model, "nlpai-lab/KURE-v3")
 
-        self.assertFalse(settings.langfuse_enabled)
-        self.assertEqual(settings.langfuse_host, "https://cloud.langfuse.com")
+        self.assertTrue(settings.langfuse_enabled)
+        self.assertEqual(settings.langfuse_host, "https://us.cloud.langfuse.com")
         self.assertIsNone(settings.langfuse_project_id)
         self.assertEqual(settings.langfuse_environment, "local")
         self.assertEqual(settings.langfuse_release, "0.1.0")
-        self.assertFalse(settings.langfuse_configured)
+        self.assertTrue(settings.langfuse_configured)
 
         self.assertFalse(settings.require_debug_pin)
         self.assertFalse(settings.pin_required)
@@ -216,7 +218,7 @@ class ServiceConfigSeparationTest(unittest.TestCase):
         self.assertIsNone(settings.secrets.hf_call_token)
         self.assertIsNone(settings.tutor_llm_api_key)
         self.assertEqual(settings.default_profile, "bm25_top3")
-        self.assertEqual(settings.langfuse_host, "https://cloud.langfuse.com")
+        self.assertEqual(settings.langfuse_host, "https://us.cloud.langfuse.com")
         self.assertFalse(settings.docs_enabled)
         self.assertEqual(settings.data_dir, Path("data"))
 

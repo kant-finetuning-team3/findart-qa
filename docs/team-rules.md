@@ -38,7 +38,7 @@ experimentals/<github-id>/
 ## 공유 자료와 로컬 산출물 경계
 
 - **Git 추적 대상 (`experimentals/`, `configs/`, `src/`, `scripts/`, `tests/`, `tests_service/`, `web/`, `deployment/`, `reports/`, `docs/`)**: 소스 코드, 프론트엔드 소스, 배포 매니페스트·`.env.example`, 실험 설정 파일(`config.yaml`/`*.json`), 소규모 고정 ID 목록, 요약 `report.md`.
-- **Git 제외 대상 (`data/`, `web/node_modules/`, `web/dist/`, `.venv/`, `.venv-rag/` — 로컬·별도 저장소)**:
+- **Git 제외 대상 (`data/`, `runtime/`, `web/node_modules/`, `web/dist/`, `.venv/` — 로컬·별도 저장소)**:
   - 원본·준비 데이터: `data/raw/`, `data/prepared/`
   - 평가 실행 결과: `data/evaluation/<run_id>/`
   - 개인 실험 대용량 산출물(체크포인트, 원응답 JSONL, 중간 패킷·ZIP): `data/experiments/<github-id>/<run_id>/` 계층으로 정리해 실험별 실행 ID가 섞이지 않게 둔다.

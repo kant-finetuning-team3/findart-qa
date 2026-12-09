@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import os
 import re
 import socket
 import threading
@@ -15,7 +14,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import TracebackType
 from typing import Any, Self
-from unittest.mock import patch
 
 import uvicorn
 import yaml
@@ -228,107 +226,106 @@ class E2EDemoSmokeTests(unittest.TestCase):
 
         with TemporaryDirectory() as tmp_raw, _LocalMockTutorServer() as mock_tutor:
             tmp_dir = Path(tmp_raw)
-            with patch.dict(os.environ, {"NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}):
-                app = self._build_app(tmp_dir, mock_tutor.base_url)
-                with TestClient(app) as client:
-                    # 1. SPA HTML 및 해시 자산 immutable 캐시 검증
-                    spa_res = client.get("/")
-                    self.assertEqual(spa_res.status_code, 200)
-                    self.assertIn("text/html", spa_res.headers.get("content-type", ""))
-                    self.assertIn('id="root"', spa_res.text)
+            app = self._build_app(tmp_dir, mock_tutor.base_url)
+            with TestClient(app) as client:
+                # 1. SPA HTML 및 해시 자산 immutable 캐시 검증
+                spa_res = client.get("/")
+                self.assertEqual(spa_res.status_code, 200)
+                self.assertIn("text/html", spa_res.headers.get("content-type", ""))
+                self.assertIn('id="root"', spa_res.text)
 
-                    asset_match = re.search(r"/assets/[A-Za-z0-9._-]+\.js", spa_res.text)
-                    self.assertIsNotNone(asset_match)
-                    assert asset_match is not None
-                    asset_res = client.get(asset_match.group(0))
-                    self.assertEqual(asset_res.status_code, 200)
-                    self.assertIn("immutable", asset_res.headers.get("cache-control", ""))
+                asset_match = re.search(r"/assets/[A-Za-z0-9._-]+\.js", spa_res.text)
+                self.assertIsNotNone(asset_match)
+                assert asset_match is not None
+                asset_res = client.get(asset_match.group(0))
+                self.assertEqual(asset_res.status_code, 200)
+                self.assertIn("immutable", asset_res.headers.get("cache-control", ""))
 
-                    # 2. /api/health/ready 200 ready 검증
-                    health_res = client.get("/api/health/ready")
-                    self.assertEqual(health_res.status_code, 200)
-                    health = health_res.json()
-                    self.assertEqual(health["status"], "ready")
-                    self.assertTrue(health["ready"])
-                    self.assertEqual(health["document_count"], 2)
-                    self.assertEqual(health["llm_provider"], "openai_compat")
-                    self.assertTrue(health["pin_required"])
+                # 2. /api/health/ready 200 ready 검증
+                health_res = client.get("/api/health/ready")
+                self.assertEqual(health_res.status_code, 200)
+                health = health_res.json()
+                self.assertEqual(health["status"], "ready")
+                self.assertTrue(health["ready"])
+                self.assertEqual(health["document_count"], 2)
+                self.assertEqual(health["llm_provider"], "openai_compat")
+                self.assertTrue(health["pin_required"])
 
-                    # 3. 1턴 SSE 스트리밍 (디버그 진단 + thinking 분리 검증)
-                    thread_id = "e2e-thread-hmm"
-                    turn1_res = client.post(
-                        "/api/v1/chat/stream",
-                        headers={"X-Debug-Pin": "2026"},
-                        json={
-                            "question": "HMM의 당기 컨테이너 매출액은 얼마인가요?",
-                            "thread_id": thread_id,
-                            "include_diagnostics": True,
-                            "include_thinking": True,
-                        },
-                    )
-                    self.assertEqual(turn1_res.status_code, 200)
-                    self.assertEqual(turn1_res.headers.get("x-accel-buffering"), "no")
-                    turn1_events = _parse_sse_events(turn1_res.text)
-                    event_names = [name for name, _ in turn1_events]
-                    self.assertEqual(event_names[0], "status")
-                    self.assertIn("sources", event_names)
-                    self.assertIn("thinking_delta", event_names)
-                    self.assertIn("delta", event_names)
-                    self.assertIn("diagnostics", event_names)
-                    self.assertEqual(event_names[-1], "done")
-                    self.assertLess(event_names.index("status"), event_names.index("sources"))
+                # 3. 1턴 SSE 스트리밍 (디버그 진단 + thinking 분리 검증)
+                thread_id = "e2e-thread-hmm"
+                turn1_res = client.post(
+                    "/api/v1/chat/stream",
+                    headers={"X-Debug-Pin": "2026"},
+                    json={
+                        "question": "HMM의 당기 컨테이너 매출액은 얼마인가요?",
+                        "thread_id": thread_id,
+                        "include_diagnostics": True,
+                        "include_thinking": True,
+                    },
+                )
+                self.assertEqual(turn1_res.status_code, 200)
+                self.assertEqual(turn1_res.headers.get("x-accel-buffering"), "no")
+                turn1_events = _parse_sse_events(turn1_res.text)
+                event_names = [name for name, _ in turn1_events]
+                self.assertEqual(event_names[0], "status")
+                self.assertIn("sources", event_names)
+                self.assertIn("thinking_delta", event_names)
+                self.assertIn("delta", event_names)
+                self.assertIn("diagnostics", event_names)
+                self.assertEqual(event_names[-1], "done")
+                self.assertLess(event_names.index("status"), event_names.index("sources"))
 
-                    turn1_done = dict(turn1_events)["done"]
-                    self.assertEqual(turn1_done["status"], "sufficient")
-                    self.assertIn("10,147,727", turn1_done["answer"])
-                    self.assertNotIn("<think>", turn1_done["answer"])
-                    self.assertNotIn("</think>", turn1_done["answer"])
-                    turn1_sources = dict(turn1_events)["sources"]["sources"]
-                    self.assertGreaterEqual(len(turn1_sources), 1)
-                    first_doc_id = turn1_sources[0]["document_id"]
-                    self.assertEqual(first_doc_id, "doc_hmm_e2e_1")
+                turn1_done = dict(turn1_events)["done"]
+                self.assertEqual(turn1_done["status"], "sufficient")
+                self.assertIn("10,147,727", turn1_done["answer"])
+                self.assertNotIn("<think>", turn1_done["answer"])
+                self.assertNotIn("</think>", turn1_done["answer"])
+                turn1_sources = dict(turn1_events)["sources"]["sources"]
+                self.assertGreaterEqual(len(turn1_sources), 1)
+                first_doc_id = turn1_sources[0]["document_id"]
+                self.assertEqual(first_doc_id, "doc_hmm_e2e_1")
 
-                    # 4. 2턴 후속 질의 SSE 스트리밍 (멀티턴 슬롯·스레드 유지 검증)
-                    turn2_res = client.post(
-                        "/api/v1/chat/stream",
-                        json={
-                            "question": "그럼 합계 매출액은 얼마인가요?",
-                            "thread_id": thread_id,
-                        },
-                    )
-                    self.assertEqual(turn2_res.status_code, 200)
-                    turn2_events = _parse_sse_events(turn2_res.text)
-                    turn2_done = dict(turn2_events)["done"]
-                    self.assertEqual(turn2_done["status"], "sufficient")
-                    self.assertIn("11,700,224", turn2_done["answer"])
-                    self.assertEqual(len(mock_tutor.received_bodies), 2)
+                # 4. 2턴 후속 질의 SSE 스트리밍 (멀티턴 슬롯·스레드 유지 검증)
+                turn2_res = client.post(
+                    "/api/v1/chat/stream",
+                    json={
+                        "question": "그럼 합계 매출액은 얼마인가요?",
+                        "thread_id": thread_id,
+                    },
+                )
+                self.assertEqual(turn2_res.status_code, 200)
+                turn2_events = _parse_sse_events(turn2_res.text)
+                turn2_done = dict(turn2_events)["done"]
+                self.assertEqual(turn2_done["status"], "sufficient")
+                self.assertIn("11,700,224", turn2_done["answer"])
+                self.assertEqual(len(mock_tutor.received_bodies), 2)
 
-                    thread_res = client.get(f"/api/v1/threads/{thread_id}")
-                    self.assertEqual(thread_res.status_code, 200)
-                    thread_body = thread_res.json()
-                    self.assertEqual(len(thread_body["turns"]), 2)
-                    self.assertEqual(thread_body["slot_state"].get("plan", {}).get("company"), "HMM")
+                thread_res = client.get(f"/api/v1/threads/{thread_id}")
+                self.assertEqual(thread_res.status_code, 200)
+                thread_body = thread_res.json()
+                self.assertEqual(len(thread_body["turns"]), 2)
+                self.assertEqual(thread_body["slot_state"].get("plan", {}).get("company"), "HMM")
 
-                    # 5. 온디맨드 공시 원문 조회 (/api/v1/docs/{id})
-                    doc_res = client.get(f"/api/v1/docs/{first_doc_id}")
-                    self.assertEqual(doc_res.status_code, 200)
-                    doc_body = doc_res.json()
-                    self.assertEqual(doc_body["document_id"], first_doc_id)
-                    self.assertEqual(doc_body["company"], "HMM")
-                    self.assertIn("10,147,727", doc_body["text"])
-                    self.assertGreaterEqual(len(doc_body["outline"]), 1)
+                # 5. 온디맨드 공시 원문 조회 (/api/v1/docs/{id})
+                doc_res = client.get(f"/api/v1/docs/{first_doc_id}")
+                self.assertEqual(doc_res.status_code, 200)
+                doc_body = doc_res.json()
+                self.assertEqual(doc_body["document_id"], first_doc_id)
+                self.assertEqual(doc_body["company"], "HMM")
+                self.assertIn("10,147,727", doc_body["text"])
+                self.assertGreaterEqual(len(doc_body["outline"]), 1)
 
-                    # 6. 사용자 피드백 저장 (/api/v1/feedback)
-                    fb_res = client.post(
-                        "/api/v1/feedback",
-                        json={
-                            "trace_id": turn1_done["trace_id"],
-                            "rating": "up",
-                            "comment": "E2E 스모크 확인",
-                        },
-                    )
-                    self.assertEqual(fb_res.status_code, 200)
-                    self.assertTrue(fb_res.json()["ok"])
+                # 6. 사용자 피드백 저장 (/api/v1/feedback)
+                fb_res = client.post(
+                    "/api/v1/feedback",
+                    json={
+                        "trace_id": turn1_done["trace_id"],
+                        "rating": "up",
+                        "comment": "E2E 스모크 확인",
+                    },
+                )
+                self.assertEqual(fb_res.status_code, 200)
+                self.assertTrue(fb_res.json()["ok"])
 
     def test_deployment_manifests_satisfy_security_and_proxy_contracts(self) -> None:
         """my-cloud ARM64 프로덕션 배포 파일의 보안·네트워크·프록시 계약을 검증한다."""

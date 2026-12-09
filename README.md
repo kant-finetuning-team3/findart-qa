@@ -116,24 +116,26 @@ QA의 `question_id`는 원본 질문 `id`이며, `expected_document_ids`로 근�
 서비스 설정은 **2계층 YAML 프로파일**([`configs/service/base.yaml`](configs/service/base.yaml) + `local.yaml` / `production.yaml` / `test.yaml`)과 **6키 비밀 전용 `.env`**([`.env.example`](.env.example): `FINDART_ENV`, `HF_CALL_TOKEN`, `OPENAI_API_KEY`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `DEBUG_PIN`)로 완전 분리되어 있습니다. 튜터 14B 엔드포인트 인증은 단일 키 `HF_CALL_TOKEN`만 사용하며, 활성 프로파일에 필수인 비밀이나 YAML 설정이 누락·오타이면 앱 기동 시점(`ServiceSettings.load()`)에 즉시 `ConfigValidationError`로 Fail-Fast 중단됩니다.
 
 ```bash
-# 1) 서비스 의존성 설치 (로컬 KURE 임베딩 포함 시 .[service,dense-local])
-pip install -e ".[service]"
+# 1) Python 3.12(.python-version) 단일 가상환경(.venv) + 프론트엔드 의존성 설치
+make setup
 
-# 2) 비밀 전용 6키 템플릿 복사 후 필수 비밀 입력 (local 프로파일: HF_CALL_TOKEN, OPENAI_API_KEY)
+# 2) 비밀 전용 6키 템플릿 복사 후 필수 비밀 입력 (local 프로파일: HF_CALL_TOKEN, OPENAI_API_KEY, LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY)
 cp .env.example .env
 
-# 3) FastAPI 백엔드 실행 (포트 8000, 기본 FINDART_ENV=local)
-#    (오프라인 모의 시연 시 FINDART_ENV=test 로 기동하면 비밀 0개·mock LLM으로 즉시 실행)
-uvicorn src.service.app:app --host 127.0.0.1 --port 8000 --reload
+# 3) FastAPI 백엔드 실행 (기본 127.0.0.1:8000, 자동 리로드)
+#    - 리로드 없이 실행: make server
+#    - 비밀 0개 오프라인 모의 시연: make server-mock
+make server-dev
 
 # 4) 별도 터미널에서 Vite SPA 개발 서버 실행 (/api -> 127.0.0.1:8000 자동 프록시)
-npm --prefix web install
-npm --prefix web run dev
+make web-dev
 
 # 5) 확정 HF vLLM 14B 엔드포인트(6b1793659790a466df7a5b9d.endpoints.huggingface.cloud/v1) 4대 검증
-python3 scripts/verify_live_hf_endpoint.py --mock-local
-python3 scripts/verify_live_hf_endpoint.py --env-file .env
+make verify-hf-mock
+make verify-hf
 ```
+
+*(전체 Make 타깃 목록은 `make` 또는 `make help`로 확인할 수 있습니다. `make check`로 회귀·서비스·프론트엔드·채점표 전수 검증을 한 번에 실행합니다.)*
 
 기본 실연동 모드는 [`configs/service/base.yaml`](configs/service/base.yaml)에 정의된 팀 합의 2-Stage Post-Think(`adaptive_postthink`, 명시 모델 `v14_a1_postthink_dual`, 베이스 `qwen3-14b-base`; `qwen3-14b-base` 미존재 시 단일 모델 `b512g_fallback` 자동 폴백)이며 vLLM `8192` 컨텍스트 가드·HTTP 400 자동 클램핑과 Cold-Start 재시도를 내장합니다. 프로덕션 단일 컨테이너 빌드(`web/dist` 통합 서빙) 및 `my-cloud` ARM64 원격 배포([`deployment/deploy_my_cloud.sh`](deployment/deploy_my_cloud.sh)) 절차는 [프로덕션 배포 가이드](deployment/README.md)를 참고합니다.
 

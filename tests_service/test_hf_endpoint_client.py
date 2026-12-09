@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -232,6 +231,8 @@ class HFEndpointConfigTest(unittest.TestCase):
             env={
                 "HF_CALL_TOKEN": "tok-call",
                 "OPENAI_API_KEY": "sk-openai-test",
+                "LANGFUSE_PUBLIC_KEY": "pk-lf-test",
+                "LANGFUSE_SECRET_KEY": "sk-lf-test",
             },
         )
         self.assertEqual(local_cfg.luna_model, "gpt-6-luna")
@@ -262,22 +263,6 @@ class HFEndpointConfigTest(unittest.TestCase):
 
 class HFEndpointClientTest(unittest.TestCase):
     """HF vLLM 400 클램핑, 문맥 축약, Cold-Start 재시도, 2-Stage Post-Think 및 폴백을 검증한다."""
-
-    def setUp(self) -> None:
-        self._prev_no_proxy = os.environ.get("NO_PROXY")
-        self._prev_lower = os.environ.get("no_proxy")
-        os.environ["NO_PROXY"] = "127.0.0.1,localhost"
-        os.environ["no_proxy"] = "127.0.0.1,localhost"
-
-    def tearDown(self) -> None:
-        if self._prev_no_proxy is None:
-            os.environ.pop("NO_PROXY", None)
-        else:
-            os.environ["NO_PROXY"] = self._prev_no_proxy
-        if self._prev_lower is None:
-            os.environ.pop("no_proxy", None)
-        else:
-            os.environ["no_proxy"] = self._prev_lower
 
     def test_vllm_400_parser_patterns(self) -> None:
         exact_msg = (

@@ -20,6 +20,7 @@ _KOREAN_ENFORCED_DIRS = (
     ROOT / "src",
     ROOT / "scripts",
     ROOT / "tests",
+    ROOT / "tests_service",
     ROOT / "experimentals/u_10o0o/judge_calibration",
     ROOT / "experimentals/u_10o0o/sft/pipeline",
 )

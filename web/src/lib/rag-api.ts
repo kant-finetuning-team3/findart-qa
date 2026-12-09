@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { RagCitation } from "@/components/rag/types";
 
 export const ChatStatusSchema = z.enum([
   "sufficient",
@@ -38,8 +39,36 @@ export const SourceCitationSchema = z.object({
   excerpt: z.string(),
   line_span: z.array(z.number().int()).default([]),
   score: z.number().nullable().optional(),
+  excerpt_index: z.number().int().nullable().optional(),
+  excerpt_label: z.string().nullable().optional(),
 });
 export type SourceCitation = z.infer<typeof SourceCitationSchema>;
+
+/** 백엔드 SourceCitation 목록을 충돌 없는 sectionId와 발췌 메타가 포함된 RagCitation으로 변환한다. */
+export function mapSourcesToCitations(sources: SourceCitation[]): RagCitation[] {
+  return sources.map((src, idx) => {
+    const rankNum = src.rank ?? idx + 1;
+    const span = normalizeLineSpan(src.line_span);
+    const spanKey = span ? `${span[0]}-${span[1]}` : `${rankNum}`;
+    const spanLabel = span ? `${span[0]}~${span[1]}행` : `${rankNum}번 근거`;
+    const docLabel = [src.company, src.doc_type].filter(Boolean).join(" · ");
+    return {
+      id: src.source_id || `${src.document_id}-${rankNum}`,
+      docId: src.document_id,
+      docTitle: src.title || docLabel || src.document_id.slice(0, 10),
+      sectionId: `${src.document_id}:${spanKey}:${rankNum}`,
+      sectionHeading: docLabel ? `${docLabel} · ${spanLabel}` : spanLabel,
+      snippet: src.excerpt,
+      department: src.company,
+      company: src.company,
+      docType: src.doc_type,
+      lineSpan: src.line_span,
+      excerptIndex: src.excerpt_index ?? undefined,
+      excerptLabel: src.excerpt_label ?? undefined,
+      score: src.score,
+    };
+  });
+}
 
 export const CandidateTelemetrySchema = z.object({
   rank: z.number().int(),

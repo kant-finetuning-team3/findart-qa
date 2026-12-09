@@ -1,13 +1,21 @@
 import { useEffect, useRef } from "react";
 import { Building2, FileText, X } from "lucide-react";
 import { RagMarkdown } from "./RagMarkdown";
-import type { RagCitation, RagPortalDoc, RagThemeConfig } from "./types";
+import type {
+  RagCitation,
+  RagHighlightTarget,
+  RagNumberedCitation,
+  RagPortalDoc,
+  RagThemeConfig,
+} from "./types";
 
 export interface RagSourcePanelProps {
   citation: RagCitation;
   doc: RagPortalDoc | null;
   theme: RagThemeConfig;
   canEditDocuments?: boolean;
+  siblingCitations?: RagNumberedCitation[];
+  onSelectCitation?: (citation: RagCitation) => void;
   onClose: () => void;
   onEditDocument?: (docId: string) => void;
 }
@@ -16,6 +24,8 @@ export function RagSourcePanel({
   citation,
   doc,
   theme,
+  siblingCitations = [],
+  onSelectCitation,
   onClose,
 }: RagSourcePanelProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -24,13 +34,38 @@ export function RagSourcePanel({
   useEffect(() => {
     const container = viewportRef.current;
     if (!container) return;
-    const highlighted = container.querySelector<HTMLElement>('[data-highlighted="true"]');
-    if (highlighted) {
-      highlighted.scrollIntoView({ behavior: "smooth", block: "center" });
-    } else {
-      container.scrollTo({ top: 0 });
-    }
+    const raf = window.requestAnimationFrame(() => {
+      const highlighted =
+        container.querySelector<HTMLElement>('[data-active-highlight="true"]') ??
+        container.querySelector<HTMLElement>('[data-highlighted="true"]');
+      if (highlighted) {
+        highlighted.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else {
+        container.scrollTo({ top: 0 });
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
   }, [citation]);
+
+  const highlightTargets: RagHighlightTarget[] =
+    siblingCitations.length > 0
+      ? siblingCitations
+          .filter((item) => item.citation.docId === citation.docId)
+          .map((item) => ({
+            id: item.citation.sectionId,
+            label: item.displayNumber,
+            heading: item.citation.sectionHeading,
+            lineSpan: item.citation.lineSpan,
+            active: item.citation.sectionId === citation.sectionId,
+          }))
+      : [
+          {
+            id: citation.sectionId,
+            heading: citation.sectionHeading,
+            lineSpan: citation.lineSpan,
+            active: true,
+          },
+        ];
 
   const companyLabel = citation.company || doc?.department || "";
   const docTypeLabel = citation.docType || doc?.category || "";
@@ -71,6 +106,37 @@ export function RagSourcePanel({
         </div>
       </header>
 
+      {siblingCitations.length >= 2 && onSelectCitation ? (
+        <div className="flex flex-none flex-wrap items-center gap-1.5 border-b border-slate-200 bg-slate-50/80 px-5 py-2">
+          {siblingCitations.map((item) => {
+            const isSelected = item.citation.sectionId === citation.sectionId;
+            return (
+              <button
+                key={item.citation.sectionId}
+                type="button"
+                onClick={() => onSelectCitation(item.citation)}
+                aria-current={isSelected || undefined}
+                style={
+                  isSelected
+                    ? {
+                        backgroundColor: theme.accent,
+                        borderColor: theme.accent,
+                        color: "#ffffff",
+                      }
+                    : undefined
+                }
+                className="inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-700 tabular-nums transition-colors hover:border-slate-300 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2"
+              >
+                <span>[{item.displayNumber}]</span>
+                <span className="max-w-[140px] truncate">
+                  {item.citation.excerptLabel || item.citation.sectionHeading}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+
       <div ref={viewportRef} className="flex-1 overflow-y-auto px-5 py-5">
         {doc ? (
           <div className="grid gap-4">
@@ -97,6 +163,7 @@ export function RagSourcePanel({
             <RagMarkdown
               text={doc.markdown}
               highlightHeading={citation.sectionHeading}
+              highlightTargets={highlightTargets}
               accentColor={theme.accent}
               accentSoftColor={theme.accentSoft}
             />

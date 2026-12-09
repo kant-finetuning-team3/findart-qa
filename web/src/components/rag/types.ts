@@ -34,11 +34,51 @@ export interface RagCitation {
   sectionId: string;
   sectionHeading: string;
   snippet: string;
+  groupKey?: string;
   department?: string;
   company?: string;
   docType?: string;
   lineSpan?: number[];
+  excerptIndex?: number;
+  excerptLabel?: string;
   score?: number | null;
+}
+
+export type RagCitationGroupBy =
+  | "docId"
+  | "docTitle"
+  | ((citation: RagCitation) => string);
+
+export type RagCitationNumbering = "hierarchical" | "global";
+
+export interface RagNumberedCitation {
+  citation: RagCitation;
+  /** 전체 인용 목록 기준 1-based 순번 (본문 [1]/[S1] 매핑용) */
+  globalIndex: number;
+  /** 문서 그룹 기준 1-based 순번 */
+  groupIndex: number;
+  /** 그룹 내 발췌 기준 1-based 순번 */
+  itemIndex: number;
+  /** 화면 표시용 번호 ("1" 또는 "1-1", "1-2") */
+  displayNumber: string;
+}
+
+export interface RagCitationGroup {
+  key: string;
+  groupIndex: number;
+  docId: string;
+  docTitle: string;
+  company?: string;
+  docType?: string;
+  items: RagNumberedCitation[];
+}
+
+export interface RagHighlightTarget {
+  id: string;
+  label?: string;
+  heading?: string | null;
+  lineSpan?: number[] | null;
+  active?: boolean;
 }
 
 export interface RagEscalation {

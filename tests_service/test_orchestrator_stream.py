@@ -26,8 +26,13 @@ from src.service.llm_client import (
     OpenAICompatTutorLLM,
     ThinkStreamSplitter,
 )
-from src.service.orchestrator import FinDartChatOrchestrator, SSEEvent
-from src.service.schemas import ChatRequest, ChatResponse
+from src.service.orchestrator import (
+    FinDartChatOrchestrator,
+    SSEEvent,
+    _extract_span_excerpt,
+    _split_contiguous_line_spans,
+)
+from src.service.schemas import ChatRequest, ChatResponse, SourceCitation
 
 
 def _sample_docs() -> list[dict[str, Any]]:
@@ -1194,6 +1199,191 @@ class OrchestratorContextBudgetAndTelemetryTest(unittest.TestCase):
                     self.assertIn(key, attrs_blob)
                 self.assertIn("b512g_fallback", attrs_blob)
                 self.assertIn("base_model_unavailable", attrs_blob)
+            finally:
+                asyncio.run(orch.shutdown())
+
+
+class NonContiguousExcerptSplittingTest(unittest.TestCase):
+    """동일 공시 문서 내 비연속 발췌 구간 분리 및 SSE 직렬화를 검증한다."""
+
+    @staticmethod
+    def _long_filing_doc() -> dict[str, Any]:
+        """상단 재무표(5~12행)와 하단 각주(80~95행)가 떨어진 100행 합성 공시 문서를 생성한다."""
+        lines: list[str] = []
+        for idx in range(1, 101):
+            if idx == 4:
+                lines.append("## 1. 영업실적 요약")
+            elif 5 <= idx <= 12:
+                lines.append(f"상단 재무표 항목 {idx}행: 매출액 {idx * 100}백만원")
+            elif idx == 79:
+                lines.append("## 2. 주석 및 각주")
+            elif 80 <= idx <= 95:
+                lines.append(f"하단 각주 설명 {idx}행: 연결 기준 주석 내용")
+            else:
+                lines.append(f"일반 본문 {idx}행")
+        return {
+            "document_id": "doc_long_hmm",
+            "text": "\n".join(lines),
+            "source_references": [
+                {"source_doc_id": 9001, "company": "HMM", "doc_type": "사업보고서"}
+            ],
+        }
+
+    def test_split_contiguous_line_spans_pure_helper(self) -> None:
+        self.assertEqual(_split_contiguous_line_spans([]), [])
+        self.assertEqual(
+            _split_contiguous_line_spans(list(range(10, 21))),
+            [(10, 20)],
+        )
+        # 간격 5 이하는 하나로 유지하고 6 이상은 분리한다.
+        self.assertEqual(_split_contiguous_line_spans([10, 15]), [(10, 15)])
+        self.assertEqual(_split_contiguous_line_spans([10, 16]), [(10, 10), (16, 16)])
+        # 비정렬·중복 입력에서도 정확한 구간으로 분리한다.
+        disjoint = list(range(80, 96)) + [5, 6, 7, 12, 5]
+        self.assertEqual(
+            _split_contiguous_line_spans(disjoint, max_gap=5),
+            [(5, 12), (80, 95)],
+        )
+
+    def test_contiguous_single_excerpt_backward_compatibility(self) -> None:
+        with TemporaryDirectory() as tmp:
+            settings = ServiceSettings.load("test", env={}).model_copy(
+                update={
+                    "runtime_dir": Path(tmp) / "runtime",
+                    "dense_backend": "none",
+                    "langfuse_enabled": False,
+                }
+            )
+            orch = FinDartChatOrchestrator(
+                settings,
+                docs=[self._long_filing_doc()],
+                llm_client=DeterministicMockTutorLLM(emit_thinking=False),
+                use_dense=False,
+            )
+            orch.initialize()
+            try:
+                sources = orch._build_sources_from_contexts(
+                    [
+                        {
+                            "document_id": "doc_long_hmm",
+                            "excerpt": "연속 단일 발췌 본문",
+                            "full_source_lines": list(range(10, 21)),
+                        }
+                    ],
+                    {"doc_long_hmm": 0.91},
+                )
+                self.assertEqual(len(sources), 1)
+                src = sources[0]
+                self.assertEqual(src.source_id, "S1")
+                self.assertEqual(src.rank, 1)
+                self.assertEqual(src.document_id, "doc_long_hmm")
+                self.assertEqual(src.line_span, [10, 20])
+                self.assertEqual(src.excerpt, "연속 단일 발췌 본문")
+                self.assertIsNone(src.excerpt_index)
+                self.assertIsNone(src.excerpt_label)
+                self.assertAlmostEqual(src.score or 0.0, 0.91)
+            finally:
+                asyncio.run(orch.shutdown())
+
+    def test_disjoint_multi_excerpt_splitting_and_sse_serialization(self) -> None:
+        with TemporaryDirectory() as tmp:
+            settings = ServiceSettings.load("test", env={}).model_copy(
+                update={
+                    "runtime_dir": Path(tmp) / "runtime",
+                    "dense_backend": "none",
+                    "langfuse_enabled": False,
+                }
+            )
+            long_doc = self._long_filing_doc()
+            other_doc = _sample_docs()[1]
+            orch = FinDartChatOrchestrator(
+                settings,
+                docs=[long_doc, other_doc],
+                llm_client=DeterministicMockTutorLLM(emit_thinking=False),
+                use_dense=False,
+            )
+            orch.initialize()
+            try:
+                assert orch.catalog is not None
+                filing = orch.catalog.filings_by_id["doc_long_hmm"]
+                # _extract_span_excerpt 단건 검증
+                span1_text = _extract_span_excerpt(filing, 5, 12)
+                self.assertIn("상단 재무표 항목 5행", span1_text)
+                self.assertIn("상단 재무표 항목 12행", span1_text)
+                self.assertNotIn("하단 각주 설명", span1_text)
+
+                # 동일 문서 비연속 구간(5..12, 80..95) + 후속 다른 문서 1건
+                sources = orch._build_sources_from_contexts(
+                    [
+                        {
+                            "document_id": "doc_long_hmm",
+                            "excerpt": "합쳐진 전체 발췌",
+                            "full_source_lines": list(range(5, 13)) + list(range(80, 96)),
+                        },
+                        {
+                            "document_id": other_doc["document_id"],
+                            "excerpt": other_doc["text"],
+                            "full_source_lines": [1, 2],
+                        },
+                    ],
+                    {"doc_long_hmm": 0.95, other_doc["document_id"]: 0.72},
+                )
+                self.assertEqual(len(sources), 3)
+
+                s1, s2, s3 = sources
+                self.assertEqual(s1.source_id, "S1")
+                self.assertEqual(s1.rank, 1)
+                self.assertEqual(s1.document_id, "doc_long_hmm")
+                self.assertEqual(s1.company, "HMM")
+                self.assertEqual(s1.doc_type, "사업보고서")
+                self.assertEqual(s1.line_span, [5, 12])
+                self.assertEqual(s1.excerpt_index, 1)
+                self.assertIsNotNone(s1.excerpt_label)
+                self.assertIn("5~12행", s1.excerpt_label or "")
+                self.assertIn("상단 재무표 항목 5행", s1.excerpt)
+                self.assertNotIn("하단 각주 설명", s1.excerpt)
+                self.assertAlmostEqual(s1.score or 0.0, 0.95)
+
+                self.assertEqual(s2.source_id, "S2")
+                self.assertEqual(s2.rank, 2)
+                self.assertEqual(s2.document_id, "doc_long_hmm")
+                self.assertEqual(s2.company, s1.company)
+                self.assertEqual(s2.doc_type, s1.doc_type)
+                self.assertEqual(s2.title, s1.title)
+                self.assertEqual(s2.score, s1.score)
+                self.assertEqual(s2.line_span, [80, 95])
+                self.assertEqual(s2.excerpt_index, 2)
+                self.assertIsNotNone(s2.excerpt_label)
+                self.assertIn("80~95행", s2.excerpt_label or "")
+                self.assertIn("하단 각주 설명 80행", s2.excerpt)
+                self.assertNotIn("상단 재무표 항목", s2.excerpt)
+
+                # 후속 문서의 source_id·rank가 끊기지 않고 이어져야 한다.
+                self.assertEqual(s3.source_id, "S3")
+                self.assertEqual(s3.rank, 3)
+                self.assertEqual(s3.document_id, other_doc["document_id"])
+                self.assertIsNone(s3.excerpt_index)
+                self.assertIsNone(s3.excerpt_label)
+
+                # SSE sources 이벤트 직렬화·역직렬화 검증
+                sse_ev = SSEEvent(
+                    event="sources",
+                    data={"sources": [src.model_dump() for src in sources]},
+                )
+                wire = sse_ev.to_sse_wire()
+                self.assertTrue(wire.startswith("event: sources\ndata: "))
+                data_line = wire.splitlines()[1].removeprefix("data: ")
+                parsed_payload = json.loads(data_line)
+                roundtripped = [
+                    SourceCitation.model_validate(item)
+                    for item in parsed_payload["sources"]
+                ]
+                self.assertEqual(len(roundtripped), 3)
+                self.assertEqual(roundtripped[0].excerpt_index, 1)
+                self.assertEqual(roundtripped[1].excerpt_index, 2)
+                self.assertIn("5~12행", roundtripped[0].excerpt_label or "")
+                self.assertIn("80~95행", roundtripped[1].excerpt_label or "")
+                self.assertIsNone(roundtripped[2].excerpt_index)
             finally:
                 asyncio.run(orch.shutdown())
 

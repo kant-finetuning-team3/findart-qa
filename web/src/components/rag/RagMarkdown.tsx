@@ -1,6 +1,6 @@
 import * as React from "react";
 import { isLineRangeOverlapping, normalizeLineSpan } from "@/lib/rag-api";
-import type { RagCitation } from "./types";
+import type { RagCitation, RagHighlightTarget } from "./types";
 
 interface RagMarkdownProps {
   text: string;
@@ -9,8 +9,16 @@ interface RagMarkdownProps {
   onOpenCitation?: (citation: RagCitation, trigger: HTMLButtonElement) => void;
   highlightHeading?: string | null;
   highlightLineSpan?: number[] | null;
+  highlightTargets?: RagHighlightTarget[];
   accentColor?: string;
   accentSoftColor?: string;
+}
+
+interface NormalizedLineTarget {
+  id: string;
+  label?: string;
+  span: [number, number];
+  active: boolean;
 }
 
 function renderInline(
@@ -127,30 +135,82 @@ function renderFlowBlocks(
   baseTextSize = "text-[15px]",
   lineOffset = 1,
   highlightLineSpan?: number[] | null,
+  lineTargets?: NormalizedLineTarget[],
 ): React.ReactNode[] {
   const blocks: React.ReactNode[] = [];
-  const normalizedSpan = normalizeLineSpan(highlightLineSpan);
+  const effectiveTargets: NormalizedLineTarget[] =
+    lineTargets && lineTargets.length > 0
+      ? lineTargets
+      : (() => {
+          const single = normalizeLineSpan(highlightLineSpan);
+          return single ? [{ id: "default", span: single, active: true }] : [];
+        })();
+  const shownBadgeTargetIds = new Set<string>();
   let i = 0;
   let key = 0;
+
+  const findMatchedTarget = (
+    blockStart: number,
+    blockEnd: number,
+  ): NormalizedLineTarget | null => {
+    if (effectiveTargets.length === 0) return null;
+    const matching = effectiveTargets.filter((target) =>
+      isLineRangeOverlapping(blockStart, blockEnd, target.span),
+    );
+    if (matching.length === 0) return null;
+    return matching.find((t) => t.active) ?? matching[0] ?? null;
+  };
+
+  const takeTargetBadge = (target: NormalizedLineTarget): string | null => {
+    if (!target.label || shownBadgeTargetIds.has(target.id)) return null;
+    shownBadgeTargetIds.add(target.id);
+    return target.label;
+  };
 
   const wrapIfHighlighted = (
     node: React.ReactNode,
     blockStart: number,
     blockEnd: number,
   ): React.ReactNode => {
-    if (!normalizedSpan || !isLineRangeOverlapping(blockStart, blockEnd, normalizedSpan)) {
+    const matched = findMatchedTarget(blockStart, blockEnd);
+    if (!matched) {
       return node;
     }
+    const badgeLabel = takeTargetBadge(matched);
+    const isActive = matched.active;
     return (
       <div
         key={`hl-${key++}`}
         data-highlighted="true"
-        style={{
-          backgroundColor: accentSoftColor,
-          borderColor: accentColor,
-        }}
-        className="rounded-lg border-l-[3px] px-3 py-2 transition-colors"
+        data-active-highlight={isActive ? "true" : undefined}
+        style={
+          isActive
+            ? {
+                backgroundColor: accentSoftColor,
+                borderColor: accentColor,
+              }
+            : undefined
+        }
+        className={
+          isActive
+            ? "rounded-lg border-l-[3px] px-3 py-2 transition-colors"
+            : "rounded-lg border-l-2 border-slate-300 bg-slate-50/90 px-3 py-2 transition-colors"
+        }
       >
+        {badgeLabel ? (
+          <div className="mb-1.5 flex items-center gap-1.5">
+            <span
+              style={
+                isActive
+                  ? { backgroundColor: accentColor, color: "#ffffff" }
+                  : { backgroundColor: "#e2e8f0", color: "#334155" }
+              }
+              className="inline-flex h-5 items-center rounded-md px-1.5 text-[10px] font-bold tabular-nums"
+            >
+              {badgeLabel}
+            </span>
+          </div>
+        ) : null}
         {node}
       </div>
     );
@@ -184,7 +244,8 @@ function renderFlowBlocks(
         i += 1;
       }
       const blockEndLine = lineOffset + i - 1;
-      const tableOverlaps = isLineRangeOverlapping(blockStartLine, blockEndLine, normalizedSpan);
+      const tableTarget = findMatchedTarget(blockStartLine, blockEndLine);
+      const tableBadge = tableTarget ? takeTargetBadge(tableTarget) : null;
       const alignClass = (idx: number) =>
         alignments[idx] === "center"
           ? "text-center"
@@ -194,10 +255,33 @@ function renderFlowBlocks(
       blocks.push(
         <div
           key={key++}
-          data-highlighted={tableOverlaps ? "true" : undefined}
-          style={tableOverlaps ? { borderColor: accentColor } : undefined}
-          className="max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-white"
+          data-highlighted={tableTarget ? "true" : undefined}
+          data-active-highlight={tableTarget?.active ? "true" : undefined}
+          style={
+            tableTarget?.active
+              ? { borderColor: accentColor }
+              : undefined
+          }
+          className={
+            tableTarget && !tableTarget.active
+              ? "max-w-full overflow-x-auto rounded-xl border border-slate-300 bg-white"
+              : "max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-white"
+          }
         >
+          {tableBadge ? (
+            <div className="border-b border-slate-100 bg-slate-50/70 px-3 py-1.5">
+              <span
+                style={
+                  tableTarget?.active
+                    ? { backgroundColor: accentColor, color: "#ffffff" }
+                    : { backgroundColor: "#e2e8f0", color: "#334155" }
+                }
+                className="inline-flex h-5 items-center rounded-md px-1.5 text-[10px] font-bold tabular-nums"
+              >
+                {tableBadge}
+              </span>
+            </div>
+          ) : null}
           <table className="w-full min-w-[380px] border-collapse text-left text-[13px]">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/90 text-xs font-bold text-slate-700">
@@ -221,16 +305,20 @@ function renderFlowBlocks(
             </thead>
             <tbody>
               {rows.map((row, rIdx) => {
-                const rowHighlighted = isLineRangeOverlapping(
-                  row.lineNum,
-                  row.lineNum,
-                  normalizedSpan,
-                );
+                const rowTarget = findMatchedTarget(row.lineNum, row.lineNum);
                 return (
                   <tr
                     key={rIdx}
-                    style={rowHighlighted ? { backgroundColor: accentSoftColor } : undefined}
-                    className="border-b border-slate-100 last:border-b-0"
+                    style={
+                      rowTarget?.active
+                        ? { backgroundColor: accentSoftColor }
+                        : undefined
+                    }
+                    className={
+                      rowTarget && !rowTarget.active
+                        ? "border-b border-slate-100 bg-slate-50/80 last:border-b-0"
+                        : "border-b border-slate-100 last:border-b-0"
+                    }
                   >
                     {headers.map((_, cIdx) => (
                       <td
@@ -409,13 +497,29 @@ export function RagMarkdown({
   onOpenCitation,
   highlightHeading,
   highlightLineSpan,
+  highlightTargets,
   accentColor = "#1d4354",
   accentSoftColor = "#e9f2f6",
 }: RagMarkdownProps) {
   const lines = text.split(/\r?\n/);
 
-  // 라인 범위 하이라이트 모드: 공시 원문 전체를 블록 단위로 렌더링하며 line_span 구간을 강조한다.
-  if (highlightLineSpan !== undefined) {
+  const normalizedLineTargets: NormalizedLineTarget[] = (highlightTargets ?? []).flatMap(
+    (target): NormalizedLineTarget[] => {
+      const span = normalizeLineSpan(target.lineSpan);
+      if (!span) return [];
+      return [
+        {
+          id: target.id,
+          label: target.label,
+          span,
+          active: Boolean(target.active),
+        },
+      ];
+    },
+  );
+
+  // 라인 범위 하이라이트 모드: 공시 원문 전체를 블록 단위로 렌더링하며 활성/형제 발췌 구간을 강조한다.
+  if (normalizedLineTargets.length > 0 || highlightLineSpan !== undefined) {
     return (
       <div className="grid gap-3 break-words [overflow-wrap:anywhere]">
         {renderFlowBlocks(
@@ -428,13 +532,16 @@ export function RagMarkdown({
           "text-[13.5px]",
           1,
           highlightLineSpan,
+          normalizedLineTargets,
         )}
       </div>
     );
   }
 
+  const headingTargets = (highlightTargets ?? []).filter((t) => Boolean(t.heading));
+
   // Document viewer / studio preview mode: group ## headings into highlightable section cards
-  if (highlightHeading !== undefined) {
+  if (highlightHeading !== undefined || headingTargets.length > 0) {
     const sections: Array<{ heading: string | null; bodyLines: string[] }> = [];
     let current: { heading: string | null; bodyLines: string[] } = {
       heading: null,
@@ -477,16 +584,26 @@ export function RagMarkdown({
             );
           }
 
-          const isHighlighted = Boolean(
+          const matchedTargets = headingTargets.filter(
+            (target) =>
+              target.heading &&
+              (sec.heading === target.heading || sec.heading!.includes(target.heading)),
+          );
+          const matchedTarget =
+            matchedTargets.find((t) => t.active) ?? matchedTargets[0] ?? null;
+          const legacyHighlighted = Boolean(
             highlightHeading &&
               (sec.heading === highlightHeading || sec.heading.includes(highlightHeading)),
           );
+          const isHighlighted = Boolean(matchedTarget || legacyHighlighted);
+          const isActive = Boolean(matchedTarget?.active || (!matchedTarget && legacyHighlighted));
           return (
             <section
               key={idx}
               data-highlighted={isHighlighted ? "true" : undefined}
+              data-active-highlight={isActive ? "true" : undefined}
               style={
-                isHighlighted
+                isActive
                   ? {
                       backgroundColor: accentSoftColor,
                       borderColor: accentColor,
@@ -494,17 +611,33 @@ export function RagMarkdown({
                   : undefined
               }
               className={
-                isHighlighted
+                isActive
                   ? "rounded-xl border p-4 transition-colors"
-                  : "rounded-xl border border-slate-200/80 bg-white p-4"
+                  : isHighlighted
+                    ? "rounded-xl border border-slate-300 bg-slate-50/90 p-4 transition-colors"
+                    : "rounded-xl border border-slate-200/80 bg-white p-4"
               }
             >
-              <h3
-                style={isHighlighted ? { color: accentColor } : undefined}
-                className="text-[14px] font-bold leading-snug text-slate-900"
-              >
-                {sec.heading}
-              </h3>
+              <div className="flex items-center gap-2">
+                {matchedTarget?.label ? (
+                  <span
+                    style={
+                      isActive
+                        ? { backgroundColor: accentColor, color: "#ffffff" }
+                        : { backgroundColor: "#e2e8f0", color: "#334155" }
+                    }
+                    className="inline-flex h-5 shrink-0 items-center rounded-md px-1.5 text-[10px] font-bold tabular-nums"
+                  >
+                    {matchedTarget.label}
+                  </span>
+                ) : null}
+                <h3
+                  style={isActive ? { color: accentColor } : undefined}
+                  className="text-[14px] font-bold leading-snug text-slate-900"
+                >
+                  {sec.heading}
+                </h3>
+              </div>
               <div className="mt-2.5 grid gap-2.5 text-slate-700">
                 {renderFlowBlocks(
                   sec.bodyLines,

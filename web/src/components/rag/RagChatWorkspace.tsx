@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -18,18 +18,23 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { RagCitationTree } from "./RagCitationTree";
 import { RagMarkdown } from "./RagMarkdown";
 import { RagSourcePanel } from "./RagSourcePanel";
 import { RagUsageGuideDialog } from "./RagUsageGuideDialog";
+import { findSiblingCitations } from "./citationGrouping";
 import {
   RAG_THEME_PRESETS,
   type RagChatTurn,
   type RagCitation,
+  type RagCitationGroupBy,
+  type RagCitationNumbering,
   type RagConversationThread,
   type RagDocSavePayload,
   type RagExamplePrompt,
   type RagFeedbackItem,
   type RagIndexMeta,
+  type RagNumberedCitation,
   type RagPortalDoc,
   type RagThemeConfig,
 } from "./types";
@@ -76,11 +81,15 @@ export interface RagChatWorkspaceProps {
   onResolveFeedback?: (feedbackId: string, resolvedDocId?: string) => Promise<void> | void;
   onParseUploadedFile?: (file: File) => Promise<{ title?: string; markdown: string }>;
   headerExtra?: ReactNode;
+  citationGroupBy?: RagCitationGroupBy;
+  citationNumbering?: RagCitationNumbering;
   renderTurnFooter?: (turn: RagChatTurn) => ReactNode;
   renderSourcePanel?: (params: {
     citation: RagCitation;
     doc: RagPortalDoc | null;
     theme: RagThemeConfig;
+    siblingCitations: RagNumberedCitation[];
+    onSelectCitation: (citation: RagCitation) => void;
     onClose: () => void;
   }) => ReactNode;
 }
@@ -143,6 +152,8 @@ export function RagChatWorkspace({
   onResolveFeedback: _onResolveFeedback,
   onParseUploadedFile: _onParseUploadedFile,
   headerExtra,
+  citationGroupBy = "docId",
+  citationNumbering = "hierarchical",
   renderTurnFooter,
   renderSourcePanel,
 }: RagChatWorkspaceProps) {
@@ -340,6 +351,20 @@ export function RagChatWorkspace({
   const activeSourceDoc = activeCitation
     ? docs.find((d) => d.id === activeCitation.docId) ?? null
     : null;
+
+  const activeSiblingCitations = useMemo(() => {
+    if (!activeCitation) return [];
+    const ownerTurn = turns.find((turn) =>
+      turn.citations.some(
+        (c) => c.sectionId === activeCitation.sectionId || c.id === activeCitation.id,
+      ),
+    );
+    if (!ownerTurn) return [];
+    return findSiblingCitations(ownerTurn.citations, activeCitation, {
+      groupBy: citationGroupBy,
+      numbering: citationNumbering,
+    });
+  }, [activeCitation, turns, citationGroupBy, citationNumbering]);
 
   const historyRailContent = (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden bg-[#f8fafb] text-slate-900">
@@ -862,46 +887,15 @@ export function RagChatWorkspace({
                               <p className="mb-2 text-[11px] font-semibold text-slate-500">
                                 참고한 원문
                               </p>
-                              <div className="flex flex-wrap gap-2">
-                                {turn.citations.map((c, idx) => {
-                                  const isSelected = activeCitation?.sectionId === c.sectionId;
-                                  return (
-                                    <button
-                                      key={`${turn.id}-${c.sectionId}-${idx}`}
-                                      type="button"
-                                      onClick={(e) => handleOpenCitation(c, e.currentTarget)}
-                                      aria-current={isSelected || undefined}
-                                      style={
-                                        isSelected
-                                          ? {
-                                              borderColor: theme.accent,
-                                              backgroundColor: theme.accentSoft,
-                                            }
-                                          : undefined
-                                      }
-                                      className="inline-flex min-h-9 max-w-full min-w-0 cursor-pointer items-center gap-2 overflow-hidden rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-left text-xs text-slate-800 transition-colors hover:border-slate-400 hover:bg-slate-50"
-                                    >
-                                      <span
-                                        style={{
-                                          backgroundColor: theme.accentSoft,
-                                          color: theme.accent,
-                                        }}
-                                        className="inline-flex size-5 shrink-0 items-center justify-center rounded text-[11px] font-bold"
-                                      >
-                                        {idx + 1}
-                                      </span>
-                                      <span className="truncate font-semibold">{c.docTitle}</span>
-                                      <span className="shrink-0 text-slate-500">
-                                        {c.sectionHeading.split(" · ")[0]}
-                                      </span>
-                                      <ArrowUpRight
-                                        className="size-3.5 shrink-0 text-slate-400"
-                                        aria-hidden="true"
-                                      />
-                                    </button>
-                                  );
-                                })}
-                              </div>
+                              <RagCitationTree
+                                citations={turn.citations}
+                                activeSectionId={activeCitation?.sectionId}
+                                activeCitationId={activeCitation?.id}
+                                groupBy={citationGroupBy}
+                                numbering={citationNumbering}
+                                theme={theme}
+                                onOpenCitation={handleOpenCitation}
+                              />
                             </div>
                           ) : null}
 
@@ -1254,6 +1248,8 @@ export function RagChatWorkspace({
                   citation: activeCitation,
                   doc: activeSourceDoc,
                   theme,
+                  siblingCitations: activeSiblingCitations,
+                  onSelectCitation: (nextCitation) => setActiveCitation(nextCitation),
                   onClose: handleCloseCitation,
                 })
               ) : (
@@ -1262,6 +1258,8 @@ export function RagChatWorkspace({
                   doc={activeSourceDoc}
                   theme={theme}
                   canEditDocuments={false}
+                  siblingCitations={activeSiblingCitations}
+                  onSelectCitation={(nextCitation) => setActiveCitation(nextCitation)}
                   onClose={handleCloseCitation}
                 />
               )}

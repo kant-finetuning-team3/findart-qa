@@ -67,6 +67,8 @@ class SourceCitation(BaseModel):
     excerpt: str
     line_span: list[int] = Field(default_factory=list)
     score: float | None = None
+    excerpt_index: int | None = None
+    excerpt_label: str | None = None
 
 
 class CandidateTelemetry(BaseModel):

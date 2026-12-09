@@ -9,7 +9,7 @@ import threading
 import time
 import uuid
 from collections import defaultdict
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -240,6 +240,65 @@ def _infer_line_span(filing: FilingStructure, excerpt: str) -> list[int]:
     return [1, min(len(filing.raw_lines), max(1, len(excerpt_lines)))]
 
 
+def _split_contiguous_line_spans(
+    full_lines: Sequence[int],
+    max_gap: int = 5,
+) -> list[tuple[int, int]]:
+    """정렬된 1-based 줄 번호 목록에서 인접 간격이 max_gap 초과인 비연속 구간을 분리한다."""
+    ordered = sorted({int(line) for line in full_lines if int(line) >= 1})
+    if not ordered:
+        return []
+    spans: list[tuple[int, int]] = []
+    start = ordered[0]
+    prev = ordered[0]
+    for line in ordered[1:]:
+        if line - prev > max_gap:
+            spans.append((start, prev))
+            start = line
+        prev = line
+    spans.append((start, prev))
+    return spans
+
+
+def _extract_span_excerpt(
+    filing: FilingStructure | None,
+    start_line: int,
+    end_line: int,
+    *,
+    fallback_excerpt: str = "",
+) -> str:
+    """공시 원문에서 1-based [start_line, end_line] 구간의 순수 발췌 문자열을 추출한다."""
+    if filing is None or not filing.raw_lines:
+        return fallback_excerpt
+    s = max(1, int(start_line))
+    e = min(len(filing.raw_lines), int(end_line))
+    if s > e:
+        return fallback_excerpt
+    extracted = "\n".join(filing.raw_lines[s - 1 : e]).strip()
+    return extracted or fallback_excerpt
+
+
+def _build_excerpt_label(
+    filing: FilingStructure | None,
+    start_line: int,
+    end_line: int,
+) -> str:
+    """발췌 구간에 대응하는 직전 소제목 및 행 범위 요약 라벨을 생성한다."""
+    range_label = (
+        f"{start_line}~{end_line}행" if start_line != end_line else f"{start_line}행"
+    )
+    if filing is not None and 0 <= start_line - 1 < len(filing.raw_lines):
+        sec_id = filing.line_to_section.get(start_line - 1)
+        if sec_id is not None and 0 <= sec_id < len(filing.sections):
+            sec_title = filing.sections[sec_id].title.strip()
+            if sec_title and sec_title not in {"본문", "서문"}:
+                short_title = (
+                    sec_title[:24].rstrip() + "…" if len(sec_title) > 24 else sec_title
+                )
+                return f"{short_title} ({range_label})"
+    return range_label
+
+
 def _strip_context_header(context_text: str) -> str:
     """'[후보 문서 k] 문서 제목: ...' 또는 '문서 제목: ...' 헤더 줄을 제거한 순수 발췌를 반환한다."""
     lines = context_text.splitlines()
@@ -462,7 +521,8 @@ class FinDartChatOrchestrator:
         """조립된 문맥 목록을 API 표준 SourceCitation 목록으로 변환한다."""
         assert self.catalog is not None
         sources: list[SourceCitation] = []
-        for idx, ctx in enumerate(contexts, 1):
+        next_rank = 1
+        for ctx in contexts:
             doc_id = str(ctx["document_id"])
             filing = self.catalog.filings_by_id.get(doc_id)
             raw_excerpt = (
@@ -470,27 +530,62 @@ class FinDartChatOrchestrator:
                 if ctx.get("excerpt") is not None
                 else _strip_context_header(str(ctx.get("text", "")))
             )
-            full_lines = ctx.get("full_source_lines") or []
-            if full_lines:
-                line_span = [int(min(full_lines)), int(max(full_lines))]
-            elif filing is not None:
-                line_span = _infer_line_span(filing, raw_excerpt)
-            else:
-                line_span = []
+            company = filing.company_label if filing else "미상"
+            doc_type = filing.doc_types_label if filing else ""
+            title = filing.title if filing else doc_id
+            score = score_map.get(doc_id)
 
-            sources.append(
-                SourceCitation(
-                    source_id=f"S{idx}",
-                    rank=idx,
-                    document_id=doc_id,
-                    company=filing.company_label if filing else "미상",
-                    doc_type=filing.doc_types_label if filing else "",
-                    title=filing.title if filing else doc_id,
-                    excerpt=raw_excerpt,
-                    line_span=line_span,
-                    score=score_map.get(doc_id),
+            full_lines = ctx.get("full_source_lines") or []
+            spans = _split_contiguous_line_spans(full_lines, max_gap=5) if full_lines else []
+
+            if len(spans) >= 2:
+                # 동일 문서 내 비연속 발췌 구간을 번호가 부여된 개별 출처로 분리한다.
+                for excerpt_idx, (start_line, end_line) in enumerate(spans, 1):
+                    sources.append(
+                        SourceCitation(
+                            source_id=f"S{next_rank}",
+                            rank=next_rank,
+                            document_id=doc_id,
+                            company=company,
+                            doc_type=doc_type,
+                            title=title,
+                            excerpt=_extract_span_excerpt(
+                                filing,
+                                start_line,
+                                end_line,
+                                fallback_excerpt=raw_excerpt,
+                            ),
+                            line_span=[start_line, end_line],
+                            score=score,
+                            excerpt_index=excerpt_idx,
+                            excerpt_label=_build_excerpt_label(
+                                filing, start_line, end_line
+                            ),
+                        )
+                    )
+                    next_rank += 1
+            else:
+                if spans:
+                    line_span = [spans[0][0], spans[0][1]]
+                elif filing is not None:
+                    line_span = _infer_line_span(filing, raw_excerpt)
+                else:
+                    line_span = []
+
+                sources.append(
+                    SourceCitation(
+                        source_id=f"S{next_rank}",
+                        rank=next_rank,
+                        document_id=doc_id,
+                        company=company,
+                        doc_type=doc_type,
+                        title=title,
+                        excerpt=raw_excerpt,
+                        line_span=line_span,
+                        score=score,
+                    )
                 )
-            )
+                next_rank += 1
         return sources
 
     def _build_candidates_telemetry(

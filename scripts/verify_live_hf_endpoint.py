@@ -20,14 +20,14 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from dotenv import dotenv_values
+from dotenv import dotenv_values  # noqa: E402
 
-from src.service.config import (
+from src.service.config import (  # noqa: E402
     CANONICAL_SECRET_KEYS,
     ConfigValidationError,
     ServiceSettings,
 )
-from src.service.llm_client import OpenAICompatTutorLLM, build_tutor_llm
+from src.service.llm_client import OpenAICompatTutorLLM, build_tutor_llm  # noqa: E402
 
 _SYSTEM_PROMPT = (
     "당신은 한국 기업 공시 분석 도우미입니다. "
@@ -85,8 +85,7 @@ def _build_near_8192_messages() -> list[dict[str, str]]:
     # 한국어/숫자 기준 약 7,300~7,600 토큰 규모로 패딩해 max_tokens=1024 요청 시 8192 초과를 유도한다.
     repeated = filler_line * 185
     user_text = (
-        f"[공시 지문]\n{_SAMPLE_CONTEXT}\n[추가 참고 주석]\n{repeated}\n"
-        f"[질문]\n{_SAMPLE_QUESTION}"
+        f"[공시 지문]\n{_SAMPLE_CONTEXT}\n[추가 참고 주석]\n{repeated}\n[질문]\n{_SAMPLE_QUESTION}"
     )
     return [
         {"role": "system", "content": _SYSTEM_PROMPT},
@@ -150,9 +149,7 @@ class _LocalMockVLLMServer:
                             }
                         ],
                     }
-                    self.wfile.write(
-                        f"data: {json.dumps(frame, ensure_ascii=False)}\n\n".encode()
-                    )
+                    self.wfile.write(f"data: {json.dumps(frame, ensure_ascii=False)}\n\n".encode())
                     self.wfile.flush()
                 usage_frame = {
                     "id": "chatcmpl-mock-usage",
@@ -228,7 +225,10 @@ class _LocalMockVLLMServer:
                     self._send_sse(
                         model=model_name,
                         chunks=[
-                            {"role": "assistant", "content": "<think>\n컨테이너 당기 매출 10,147,727백만원 확인."},
+                            {
+                                "role": "assistant",
+                                "content": "<think>\n컨테이너 당기 매출 10,147,727백만원 확인.",
+                            },
                         ],
                         usage={
                             "prompt_tokens": 180,
@@ -241,7 +241,10 @@ class _LocalMockVLLMServer:
                 self._send_sse(
                     model=model_name,
                     chunks=[
-                        {"role": "assistant", "content": "HMM의 당기 컨테이너 매출액은 10,147,727백만원입니다."},
+                        {
+                            "role": "assistant",
+                            "content": "HMM의 당기 컨테이너 매출액은 10,147,727백만원입니다.",
+                        },
                     ],
                     usage={
                         "prompt_tokens": 7500 if total_chars >= 8000 else 160,
@@ -423,18 +426,12 @@ async def run_verification(
         # 3) postthink_b512g 2-Stage 또는 단일 모델 자동 폴백 스트리밍 검증
         t0 = time.perf_counter()
         try:
-            res = await _consume_stream(
-                client, short_messages, thinking_mode="postthink_b512g"
-            )
+            res = await _consume_stream(client, short_messages, thinking_mode="postthink_b512g")
             elapsed = (time.perf_counter() - t0) * 1000.0
             eff_mode = res["meta"].get("effective_thinking_mode")
             fallback_reason = res["meta"].get("thinking_fallback_reason")
             valid_mode = eff_mode in {"postthink_b512g", "b512g_fallback"}
-            ok = bool(
-                res["answer_len"] > 0
-                and not res["think_tag_leaked"]
-                and valid_mode
-            )
+            ok = bool(res["answer_len"] > 0 and not res["think_tag_leaked"] and valid_mode)
             checks.append(
                 CheckResult(
                     name="postthink_b512g_streaming",
@@ -481,11 +478,7 @@ async def run_verification(
                 and isinstance(effective_max, int)
                 and 0 < effective_max < requested_max_tokens
             )
-            ok = bool(
-                res["answer_len"] > 0
-                and not res["think_tag_leaked"]
-                and clamp_confirmed
-            )
+            ok = bool(res["answer_len"] > 0 and not res["think_tag_leaked"] and clamp_confirmed)
             details: dict[str, Any] = {
                 "answer_len": res["answer_len"],
                 "max_tokens_clamped": clamped,
@@ -493,9 +486,7 @@ async def run_verification(
                 "usage": res["usage"],
             }
             if not clamp_confirmed:
-                details["error"] = (
-                    "긴 입력 요청에서 max_tokens 자동 클램핑이 확인되지 않았습니다."
-                )
+                details["error"] = "긴 입력 요청에서 max_tokens 자동 클램핑이 확인되지 않았습니다."
             checks.append(
                 CheckResult(
                     name="long_input_8192_clamp",
@@ -565,9 +556,7 @@ def _format_table(report: dict[str, Any]) -> str:
             summary = str(details.get("error", ""))
         if not item["ok"] and details.get("error"):
             summary = f"error={details['error']}"
-        lines.append(
-            f"{item['name']:<28} | {status:<6} | {item['latency_ms']:>9.1f} | {summary}"
-        )
+        lines.append(f"{item['name']:<28} | {status:<6} | {item['latency_ms']:>9.1f} | {summary}")
     lines.append("-" * 78)
     lines.append(f"전체 결과: {'PASS' if report['overall_ok'] else 'FAIL'}")
     return "\n".join(lines)
@@ -638,9 +627,7 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.mock_local:
             # --mock-local도 base.yaml의 명시 모델 ID(v14_a1_postthink_dual / qwen3-14b-base)를 그대로 사용한다.
-            base_settings = ServiceSettings.load_llm_only(
-                env=env_map, require_hf_token=False
-            )
+            base_settings = ServiceSettings.load_llm_only(env=env_map, require_hf_token=False)
             with _LocalMockVLLMServer() as mock_server:
                 settings = base_settings.model_copy(
                     update={
@@ -654,15 +641,11 @@ def main(argv: list[str] | None = None) -> int:
                         "tutor_llm_timeout_sec": args.timeout or 30.0,
                     }
                 )
-                secrets = _collect_secret_values(
-                    base_settings.secrets.get_hf_call_token(), env_map
-                )
+                secrets = _collect_secret_values(base_settings.secrets.get_hf_call_token(), env_map)
                 report = asyncio.run(run_verification(settings, secrets=secrets))
         else:
             # 실엔드포인트 검증은 활성 프로파일과 무관하게 base.yaml + HF_CALL_TOKEN만 요구한다.
-            base_settings = ServiceSettings.load_llm_only(
-                env=env_map, require_hf_token=True
-            )
+            base_settings = ServiceSettings.load_llm_only(env=env_map, require_hf_token=True)
             updates: dict[str, Any] = {}
             if args.base_url:
                 updates["tutor_llm_base_url"] = args.base_url
@@ -672,12 +655,8 @@ def main(argv: list[str] | None = None) -> int:
                 updates["tutor_llm_base_model"] = args.base_model
             if args.timeout is not None:
                 updates["tutor_llm_timeout_sec"] = args.timeout
-            settings = (
-                base_settings.model_copy(update=updates) if updates else base_settings
-            )
-            secrets = _collect_secret_values(
-                settings.secrets.get_hf_call_token(), env_map
-            )
+            settings = base_settings.model_copy(update=updates) if updates else base_settings
+            secrets = _collect_secret_values(settings.secrets.get_hf_call_token(), env_map)
             report = asyncio.run(run_verification(settings, secrets=secrets))
     except (ConfigValidationError, ValueError, FileNotFoundError) as exc:
         safe_msg = _scrub_secrets(str(exc), secrets)
@@ -685,9 +664,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     table_text = _scrub_secrets(_format_table(report), secrets)
-    json_text = _scrub_secrets(
-        json.dumps(report, ensure_ascii=False, indent=2), secrets
-    )
+    json_text = _scrub_secrets(json.dumps(report, ensure_ascii=False, indent=2), secrets)
     print(table_text)
     print()
     print(json_text)

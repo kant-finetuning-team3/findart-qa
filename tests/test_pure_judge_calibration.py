@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-from contextlib import redirect_stderr, redirect_stdout
-from http.server import BaseHTTPRequestHandler, HTTPServer
 import io
 import json
 import os
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
-import unittest
 from unittest.mock import patch
 
 from scripts.evaluate import main as evaluate_main
@@ -52,9 +52,7 @@ class SharedPureJudgeCalibrationTest(unittest.TestCase):
             }
             for qid in range(1, 5)
         ]
-        self.write_rows(
-            "rag_documents.jsonl", [{"document_id": self.doc, "text": self.source}]
-        )
+        self.write_rows("rag_documents.jsonl", [{"document_id": self.doc, "text": self.source}])
         self.write_rows("qa_train_dev_candidates.jsonl", self.qa)
         self.write_rows("qa_test_candidates.jsonl", [])
 
@@ -116,12 +114,9 @@ class SharedPureJudgeCalibrationTest(unittest.TestCase):
         self.assertEqual(anchor_13714["human"]["grounding"], "grounded")
         self.assertEqual(anchor_13714["human"]["errors"], ["대상·계정 혼동"])
         answer_key = load(
-            Path(__file__).resolve().parents[1]
-            / "configs/evaluation/v1/answer-key.json"
+            Path(__file__).resolve().parents[1] / "configs/evaluation/v1/answer-key.json"
         )
-        key_13714 = next(
-            item for item in answer_key["items"] if item["question_id"] == 13714
-        )
+        key_13714 = next(item for item in answer_key["items"] if item["question_id"] == 13714)
         self.assertEqual(anchor_13714["key"]["facts"], key_13714["facts"])
         self.assertEqual(anchor_13714["key"]["notes"], key_13714["notes"])
 
@@ -156,9 +151,7 @@ class SharedPureJudgeCalibrationTest(unittest.TestCase):
             }
         ]
         small_key = {**self.key, "items": [self.key["items"][0]]}
-        pack = packet(
-            small_key, self.root, self.write_rows("preds.jsonl", preds), "oracle"
-        )
+        pack = packet(small_key, self.root, self.write_rows("preds.jsonl", preds), "oracle")
         rid = pack["cases"][0]["request_id"]
 
         pure_decision = {
@@ -302,9 +295,7 @@ class SharedPureJudgeCalibrationTest(unittest.TestCase):
             }
             for row in panel
         ]
-        pack = packet(
-            self.key, self.root, self.write_rows("preds.jsonl", preds), "oracle"
-        )
+        pack = packet(self.key, self.root, self.write_rows("preds.jsonl", preds), "oracle")
         packet_path = self.root / "cal.packet.json"
         save_new(packet_path, pack)
 
@@ -333,9 +324,7 @@ class SharedPureJudgeCalibrationTest(unittest.TestCase):
                 "fact_verdicts": {
                     "f1": "pass"
                     if row["human"]["grade"] == FULL
-                    else (
-                        "unit_missing" if row["human"]["grade"] == PARTIAL else "wrong"
-                    )
+                    else ("unit_missing" if row["human"]["grade"] == PARTIAL else "wrong")
                 },
                 "coverage": row["human"]["coverage"],
                 "grounding": row["human"]["grounding"],
@@ -354,21 +343,11 @@ class SharedPureJudgeCalibrationTest(unittest.TestCase):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 seen_prompts.append(body["messages"][0]["content"])
                 task_payload = json.loads(body["messages"][1]["content"])
-                qid = next(
-                    r["question_id"]
-                    for r in panel
-                    if r["answer"] == task_payload["answer"]
-                )
+                qid = next(r["question_id"] for r in panel if r["answer"] == task_payload["answer"])
                 reply = json.dumps(
                     {
                         "choices": [
-                            {
-                                "message": {
-                                    "content": json.dumps(
-                                        decisions[qid], ensure_ascii=False
-                                    )
-                                }
-                            }
+                            {"message": {"content": json.dumps(decisions[qid], ensure_ascii=False)}}
                         ]
                     }
                 ).encode("utf-8")
@@ -458,9 +437,7 @@ class SharedPureJudgeCalibrationTest(unittest.TestCase):
                 )
 
             self.assertIn("Calibration Anchors", seen_prompts[0])
-            self.assertIn(
-                "86.73%", seen_prompts[4]
-            )  # 기본 6-앵커(qid=38 포함) 자동 로드 확인
+            self.assertIn("86.73%", seen_prompts[4])  # 기본 6-앵커(qid=38 포함) 자동 로드 확인
             self.assertNotIn("Calibration Anchors", seen_prompts[8])
 
             with (

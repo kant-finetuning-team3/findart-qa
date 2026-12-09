@@ -5,16 +5,16 @@ from __future__ import annotations
 import contextlib
 import io
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
+from scripts import prepare_rag_eval
 from src.corpus import load_train_dev_corpus
 from src.evaluation.catalog import checked_ids
 from src.evaluation.constants import ROOT
 from src.evaluation.io import load, text_hash
 from src.evaluation.packet import packet, verify_packet
-from scripts import prepare_rag_eval
 
 
 def _write_jsonl(path: Path, rows: list[dict]) -> None:
@@ -194,9 +194,7 @@ class RagEvalCliTests(unittest.TestCase):
         self.assertEqual(test_path, ROOT / "configs/evaluation/v1/sets/test-200.json")
         self.assertEqual(len(test_ids), 200)
 
-        cal_ids, cal_stem, cal_path = prepare_rag_eval.resolve_build_ids(
-            "calibration", None
-        )
+        cal_ids, cal_stem, cal_path = prepare_rag_eval.resolve_build_ids("calibration", None)
         self.assertEqual(cal_stem, "calibration")
         self.assertEqual(cal_path, ROOT / "configs/evaluation/v1/sets/calibration.json")
         self.assertEqual(len(cal_ids), 57)

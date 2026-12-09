@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
 import re
+from collections.abc import Iterable, Sequence
 from typing import Any
 
 from src.evaluation.io import require
@@ -213,9 +213,7 @@ def _compute_line_context(
         elif not is_table:
             table_header = []
 
-        contexts.append(
-            (current_heading, current_unit, list(table_header) if is_table else [])
-        )
+        contexts.append((current_heading, current_unit, list(table_header) if is_table else []))
 
         if is_heading_line(line):
             current_heading = idx
@@ -279,8 +277,7 @@ def focus_table_preserving_excerpt(
 
     q_tokens = set(tokenize_korean_bigram(query))
     weights = {
-        tok: (float(idf_map[tok]) if idf_map and tok in idf_map else 1.0)
-        for tok in q_tokens
+        tok: (float(idf_map[tok]) if idf_map and tok in idf_map else 1.0) for tok in q_tokens
     }
     line_scores = [
         sum(weights[tok] for tok in (q_tokens & set(tokenize_korean_bigram(line))))
@@ -366,9 +363,7 @@ def focus_table_preserving_excerpt(
         ):
             if line_scores[trial_start] <= line_scores[trial_end - 1]:
                 trial_start += 1
-                trial_prefix = _fit_prefix_indices(
-                    trial_start, lines, line_ctx, max_chars
-                )
+                trial_prefix = _fit_prefix_indices(trial_start, lines, line_ctx, max_chars)
             else:
                 trial_end -= 1
 
@@ -384,7 +379,7 @@ def focus_table_preserving_excerpt(
         else:
             # 전체 각주가 들어가지 않으면 원 구간에 수용 가능한 각주 줄만 순차 추가한다.
             for idx in suffix_candidates:
-                candidate = kept_suffix + [idx]
+                candidate = [*kept_suffix, idx]
                 if (
                     _joined_length(
                         lines,
@@ -394,9 +389,7 @@ def focus_table_preserving_excerpt(
                 ):
                     kept_suffix = candidate
 
-    selected_indices = sorted(
-        set(cur_prefix) | set(range(cur_start, cur_end)) | set(kept_suffix)
-    )
+    selected_indices = sorted(set(cur_prefix) | set(range(cur_start, cur_end)) | set(kept_suffix))
     excerpt = "\n".join(lines[idx] for idx in selected_indices)
     return excerpt[:max_chars] if len(excerpt) > max_chars else excerpt
 
@@ -419,7 +412,7 @@ def allocate_char_budgets(
     for _ in range(count):
         surplus = 0
         needy: list[int] = []
-        for idx, (doc_len, budget) in enumerate(zip(lengths, alloc)):
+        for idx, (doc_len, budget) in enumerate(zip(lengths, alloc, strict=True)):
             if doc_len < budget:
                 surplus += budget - doc_len
                 alloc[idx] = doc_len

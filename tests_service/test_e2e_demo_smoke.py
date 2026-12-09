@@ -42,10 +42,7 @@ def _sample_e2e_docs() -> list[dict[str, Any]]:
         "| 벌크 | 연결 | 1,337,434 | 1,007,669 |\n"
         "| 합계 | | 11,700,224 | 8,400,969 |\n"
     )
-    kia_text = (
-        "## 1. 생산실적\n"
-        "기아의 2024년 글로벌 총 생산실적은 2,792,385대이다.\n"
-    )
+    kia_text = "## 1. 생산실적\n기아의 2024년 글로벌 총 생산실적은 2,792,385대이다.\n"
     return [
         {
             "document_id": "doc_hmm_e2e_1",
@@ -128,10 +125,10 @@ class _LocalMockTutorServer:
         parent = self
 
         class _Handler(BaseHTTPRequestHandler):
-            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            def log_message(self, format: str, *args: Any) -> None:
                 return
 
-            def do_POST(self) -> None:  # noqa: N802
+            def do_POST(self) -> None:
                 length = int(self.headers.get("Content-Length", "0"))
                 raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
                 body = json.loads(raw)
@@ -175,7 +172,7 @@ class _LocalMockTutorServer:
                     }
                     try:
                         self.wfile.write(
-                            f"data: {json.dumps(payload, ensure_ascii=False)}\n\n".encode("utf-8")
+                            f"data: {json.dumps(payload, ensure_ascii=False)}\n\n".encode()
                         )
                         self.wfile.flush()
                     except (BrokenPipeError, ConnectionResetError):
@@ -190,7 +187,7 @@ class _LocalMockTutorServer:
                 }
                 try:
                     self.wfile.write(
-                        f"data: {json.dumps(done_payload, ensure_ascii=False)}\n\n".encode("utf-8")
+                        f"data: {json.dumps(done_payload, ensure_ascii=False)}\n\n".encode()
                     )
                     self.wfile.write(b"data: [DONE]\n\n")
                     self.wfile.flush()
@@ -391,11 +388,29 @@ class E2EDemoSmokeTests(unittest.TestCase):
         dockerfile_text = (DEPLOYMENT_DIR / "Dockerfile.api").read_text(encoding="utf-8")
         self.assertIn("FROM node:22-alpine", dockerfile_text)
         self.assertIn("FROM python:3.12-slim", dockerfile_text)
+        self.assertIn("ghcr.io/astral-sh/uv:0.12.5", dockerfile_text)
+        self.assertIn("uv.lock", dockerfile_text)
+        self.assertIn("uv sync --locked --no-dev", dockerfile_text)
+        self.assertIn('PATH="/app/.venv/bin:$PATH"', dockerfile_text)
+        self.assertNotIn("pip install", dockerfile_text)
         self.assertIn("10001", dockerfile_text)
         self.assertIn("USER 10001:10001", dockerfile_text)
         self.assertIn("src.service.app:app", dockerfile_text)
 
-        compose = yaml.safe_load((DEPLOYMENT_DIR / "compose.production.yaml").read_text(encoding="utf-8"))
+        ci_workflow = yaml.safe_load(
+            (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        )
+        verify_steps = ci_workflow["jobs"]["verify"]["steps"]
+        ci_runs = "\n".join(str(step.get("run", "")) for step in verify_steps)
+        self.assertIn("uv sync --locked --no-default-groups --group ci", ci_runs)
+        self.assertIn("uv run ruff check src scripts tests tests_service", ci_runs)
+        self.assertIn("uv run ruff format --check src scripts tests tests_service", ci_runs)
+        self.assertIn("npm --prefix web run build", ci_runs)
+        self.assertIn("scripts/verify_live_hf_endpoint.py --mock-local", ci_runs)
+
+        compose = yaml.safe_load(
+            (DEPLOYMENT_DIR / "compose.production.yaml").read_text(encoding="utf-8")
+        )
         svc = compose["services"]["findart-api"]
         self.assertNotIn("ports", svc)
         self.assertTrue(svc["read_only"])
@@ -423,7 +438,10 @@ class E2EDemoSmokeTests(unittest.TestCase):
 
     def test_fullstack_resumable_run_disconnect_resume_cancel_and_sqlite_fallback(self) -> None:
         """재개 가능 Runs API의 중간 끊김·after 재개·명시적 중단·만료 시 SQLite 스레드 복구를 E2E 검증한다."""
-        with TemporaryDirectory() as tmp_raw, _LocalMockTutorServer(chunk_delay_sec=0.06) as mock_tutor:
+        with (
+            TemporaryDirectory() as tmp_raw,
+            _LocalMockTutorServer(chunk_delay_sec=0.06) as mock_tutor,
+        ):
             tmp_dir = Path(tmp_raw)
             app = self._build_app(tmp_dir, mock_tutor.base_url)
             port = _pick_free_port()
@@ -571,7 +589,10 @@ class E2EDemoSmokeTests(unittest.TestCase):
         )
         from playwright.sync_api import sync_playwright  # type: ignore[import-not-found]
 
-        with TemporaryDirectory() as tmp_raw, _LocalMockTutorServer(chunk_delay_sec=0.15) as mock_tutor:
+        with (
+            TemporaryDirectory() as tmp_raw,
+            _LocalMockTutorServer(chunk_delay_sec=0.15) as mock_tutor,
+        ):
             app = self._build_app(Path(tmp_raw), mock_tutor.base_url)
             port = _pick_free_port()
             config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
@@ -592,9 +613,9 @@ class E2EDemoSmokeTests(unittest.TestCase):
                         page_errors: list[str] = []
                         page.on(
                             "console",
-                            lambda msg: console_errors.append(msg.text)
-                            if msg.type == "error"
-                            else None,
+                            lambda msg: (
+                                console_errors.append(msg.text) if msg.type == "error" else None
+                            ),
                         )
                         page.on("pageerror", lambda err: page_errors.append(str(err)))
                         page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
@@ -657,17 +678,24 @@ class E2EDemoSmokeTests(unittest.TestCase):
                             page_errors: list[str] = []
                             page.on(
                                 "console",
-                                lambda msg: console_errors.append(msg.text)
-                                if msg.type == "error"
-                                else None,
+                                lambda msg, errs=console_errors: (
+                                    errs.append(msg.text) if msg.type == "error" else None
+                                ),
                             )
-                            page.on("pageerror", lambda err: page_errors.append(str(err)))
+                            page.on(
+                                "pageerror",
+                                lambda err, errs=page_errors: errs.append(str(err)),
+                            )
                             page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
                             overflow = page.evaluate(
                                 "() => document.documentElement.scrollWidth > window.innerWidth"
                             )
-                            self.assertFalse(overflow, f"뷰포트 {width}x{height}에서 가로 오버플로우 발생")
-                            self.assertEqual(console_errors, [], f"콘솔 오류 발생: {console_errors}")
+                            self.assertFalse(
+                                overflow, f"뷰포트 {width}x{height}에서 가로 오버플로우 발생"
+                            )
+                            self.assertEqual(
+                                console_errors, [], f"콘솔 오류 발생: {console_errors}"
+                            )
                             self.assertEqual(page_errors, [], f"페이지 예외 발생: {page_errors}")
                             page.close()
                     finally:
@@ -758,9 +786,9 @@ class E2EDemoSmokeTests(unittest.TestCase):
                         page_errors: list[str] = []
                         page.on(
                             "console",
-                            lambda msg: console_errors.append(msg.text)
-                            if msg.type == "error"
-                            else None,
+                            lambda msg: (
+                                console_errors.append(msg.text) if msg.type == "error" else None
+                            ),
                         )
                         page.on("pageerror", lambda err: page_errors.append(str(err)))
                         page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
@@ -806,9 +834,9 @@ class E2EDemoSmokeTests(unittest.TestCase):
                 "_playwright_available",
                 return_value=False,
             ),
+            self.assertRaises(AssertionError) as ctx,
         ):
-            with self.assertRaises(AssertionError) as ctx:
-                _ensure_playwright_or_skip(self, "Playwright 미설치 테스트")
+            _ensure_playwright_or_skip(self, "Playwright 미설치 테스트")
         msg = str(ctx.exception)
         self.assertIn("FINDART_REQUIRE_E2E=1", msg)
         self.assertIn("playwright install chromium", msg)
@@ -823,9 +851,9 @@ class E2EDemoSmokeTests(unittest.TestCase):
                 "_playwright_available",
                 return_value=False,
             ),
+            self.assertRaises(unittest.SkipTest) as ctx,
         ):
-            with self.assertRaises(unittest.SkipTest) as ctx:
-                _ensure_playwright_or_skip(self, "Playwright 미설치 건너뛰기 테스트")
+            _ensure_playwright_or_skip(self, "Playwright 미설치 건너뛰기 테스트")
         self.assertIn("건너뛰기", str(ctx.exception))
 
 

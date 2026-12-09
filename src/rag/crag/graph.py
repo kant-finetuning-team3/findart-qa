@@ -94,9 +94,7 @@ def _build_candidates_preview(
     return previews
 
 
-def _resolve_effort(
-    effort_policy: str, margin_gap: float, question: str
-) -> str:
+def _resolve_effort(effort_policy: str, margin_gap: float, question: str) -> str:
     """설정된 effort 정책('none'|'low'|'medium'|'tiered')에 따라 추론 강도를 결정한다."""
     if effort_policy != "tiered":
         return effort_policy
@@ -204,7 +202,13 @@ class AdaptiveCRAGWorkflow:
             "luna_stage_a": None,
             "luna_stage_b": None,
             "clarify_message": plan.get("reason"),
-            "telemetry": {"luna_calls": 0, "input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0, "luna_latency_ms": 0.0},
+            "telemetry": {
+                "luna_calls": 0,
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "reasoning_tokens": 0,
+                "luna_latency_ms": 0.0,
+            },
         }
 
     def _after_route(self, state: RAGGraphState) -> str:
@@ -259,7 +263,9 @@ class AdaptiveCRAGWorkflow:
         telem["luna_calls"] = telem.get("luna_calls", 0) + 1
         telem["input_tokens"] = telem.get("input_tokens", 0) + meta.get("input_tokens", 0)
         telem["output_tokens"] = telem.get("output_tokens", 0) + meta.get("output_tokens", 0)
-        telem["reasoning_tokens"] = telem.get("reasoning_tokens", 0) + meta.get("reasoning_tokens", 0)
+        telem["reasoning_tokens"] = telem.get("reasoning_tokens", 0) + meta.get(
+            "reasoning_tokens", 0
+        )
         telem["luna_latency_ms"] = round(
             telem.get("luna_latency_ms", 0.0) + meta.get("latency_ms", 0.0), 2
         )
@@ -353,7 +359,9 @@ class AdaptiveCRAGWorkflow:
 
         adaptive_skip = bool(opts.get("adaptive_skip", False))
         skip_margin = float(
-            opts.get("adaptive_skip_margin", self.cfg.get("luna", {}).get("adaptive_skip_margin", 0.18))
+            opts.get(
+                "adaptive_skip_margin", self.cfg.get("luna", {}).get("adaptive_skip_margin", 0.18)
+            )
         )
         plan = state["routing_plan"]
         sr = state["search_result"]
@@ -408,7 +416,9 @@ class AdaptiveCRAGWorkflow:
         telem["luna_calls"] = telem.get("luna_calls", 0) + 1
         telem["input_tokens"] = telem.get("input_tokens", 0) + meta.get("input_tokens", 0)
         telem["output_tokens"] = telem.get("output_tokens", 0) + meta.get("output_tokens", 0)
-        telem["reasoning_tokens"] = telem.get("reasoning_tokens", 0) + meta.get("reasoning_tokens", 0)
+        telem["reasoning_tokens"] = telem.get("reasoning_tokens", 0) + meta.get(
+            "reasoning_tokens", 0
+        )
         telem["luna_latency_ms"] = round(
             telem.get("luna_latency_ms", 0.0) + meta.get("latency_ms", 0.0), 2
         )

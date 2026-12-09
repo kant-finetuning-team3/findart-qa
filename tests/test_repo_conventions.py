@@ -5,12 +5,12 @@ from __future__ import annotations
 import ast
 import io
 import os
-from pathlib import Path
 import re
 import sys
 import tokenize
 import unicodedata
 import unittest
+from pathlib import Path
 from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -115,7 +115,7 @@ def _find_cycle(graph: dict[str, frozenset[str]]) -> list[str] | None:
         for nxt in sorted(graph.get(node, ())):
             if state.get(nxt, 0) == 1:
                 idx = stack.index(nxt)
-                return stack[idx:] + [nxt]
+                return [*stack[idx:], nxt]
             if state.get(nxt, 0) == 0:
                 found = dfs(nxt)
                 if found is not None:
@@ -200,9 +200,7 @@ def _extract_markdown_heading_slugs(text: str) -> set[str]:
         for ch in raw.lower():
             if ch in ("-", " "):
                 slug_chars.append("-")
-            elif ch.isalnum() or ch == "_":
-                slug_chars.append(ch)
-            elif unicodedata.category(ch).startswith(("L", "N")):
+            elif ch.isalnum() or ch == "_" or unicodedata.category(ch).startswith(("L", "N")):
                 slug_chars.append(ch)
         base_slug = "".join(slug_chars)
         if base_slug in counts:
@@ -240,15 +238,11 @@ def _find_english_comments(py_file: Path) -> list[str]:
     offenders: list[str] = []
 
     for node in ast.walk(tree):
-        if isinstance(
-            node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
-        ):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
             doc = ast.get_docstring(node, clean=False)
             if doc and _is_english_only_prose(doc):
                 lineno = getattr(node, "lineno", 1)
-                offenders.append(
-                    f"{rel}:{lineno} [docstring] {doc.splitlines()[0][:60]}"
-                )
+                offenders.append(f"{rel}:{lineno} [docstring] {doc.splitlines()[0][:60]}")
 
     for tok in tokenize.generate_tokens(io.StringIO(source).readline):
         if tok.type != tokenize.COMMENT:
@@ -271,17 +265,13 @@ class RepositoryConventionsTest(unittest.TestCase):
             for py_file in sorted(folder.rglob("*.py")):
                 if "experimentals" in _imported_roots(py_file):
                     offenders.append(str(py_file.relative_to(ROOT)))
-        self.assertEqual(
-            offenders, [], f"공용 코드가 experimentals를 import했습니다: {offenders}"
-        )
+        self.assertEqual(offenders, [], f"공용 코드가 experimentals를 import했습니다: {offenders}")
 
     def test_agents_md_exists_within_concise_budget_and_links_core_docs(self):
         agents_path = ROOT / "AGENTS.md"
         self.assertTrue(agents_path.exists(), "루트 AGENTS.md가 필요합니다")
         lines = agents_path.read_text(encoding="utf-8").splitlines()
-        self.assertLessEqual(
-            len(lines), 150, "AGENTS.md는 150줄 이하로 간결하게 유지해야 합니다"
-        )
+        self.assertLessEqual(len(lines), 150, "AGENTS.md는 150줄 이하로 간결하게 유지해야 합니다")
         content = "\n".join(lines)
         self.assertIn("docs/team-rules.md", content)
         self.assertIn("docs/architecture.md", content)
@@ -292,9 +282,7 @@ class RepositoryConventionsTest(unittest.TestCase):
         self.assertIn("@AGENTS.md", claude_path.read_text(encoding="utf-8"))
 
         all_agents = _iter_agents_md_files()
-        total_lines = sum(
-            len(p.read_text(encoding="utf-8").splitlines()) for p in all_agents
-        )
+        total_lines = sum(len(p.read_text(encoding="utf-8").splitlines()) for p in all_agents)
         self.assertLessEqual(
             total_lines,
             150,
@@ -331,7 +319,9 @@ class RepositoryConventionsTest(unittest.TestCase):
                     continue
 
                 path_part, _, anchor = link.partition("#")
-                target = md_file if not path_part else (md_file.parent / unquote(path_part)).resolve()
+                target = (
+                    md_file if not path_part else (md_file.parent / unquote(path_part)).resolve()
+                )
                 try:
                     rel_target = target.relative_to(ROOT)
                 except ValueError:
@@ -339,8 +329,7 @@ class RepositoryConventionsTest(unittest.TestCase):
                 if (
                     rel_target is not None
                     and len(rel_target.parts) >= 2
-                    and rel_target.parts[:2]
-                    in {("data", "experiments"), ("data", "evaluation")}
+                    and rel_target.parts[:2] in {("data", "experiments"), ("data", "evaluation")}
                 ):
                     # Git 추적 제외 아티팩트 폴더(data/experiments, data/evaluation) 링크만 클린 워크트리에서 생략한다.
                     continue
@@ -348,7 +337,12 @@ class RepositoryConventionsTest(unittest.TestCase):
                     broken.append((str(rel_md), link))
                     continue
 
-                if anchor and not is_archived_exp and target.is_file() and target.suffix.lower() == ".md":
+                if (
+                    anchor
+                    and not is_archived_exp
+                    and target.is_file()
+                    and target.suffix.lower() == ".md"
+                ):
                     if target not in slug_cache:
                         slug_cache[target] = _extract_markdown_heading_slugs(
                             target.read_text(encoding="utf-8")
@@ -466,8 +460,7 @@ class RepositoryConventionsTest(unittest.TestCase):
                     if dst_domain != src_domain and dst_domain not in allowed:
                         rel = py_file.relative_to(ROOT)
                         violations.append(
-                            f"{rel}:{lineno} ({src_domain} -> {dst_domain}, "
-                            f"허용={sorted(allowed)})"
+                            f"{rel}:{lineno} ({src_domain} -> {dst_domain}, 허용={sorted(allowed)})"
                         )
                 elif target == ("src",):
                     # from src import <domain> 형태도 최상위 도메인 의존성으로 검사한다.
@@ -475,15 +468,13 @@ class RepositoryConventionsTest(unittest.TestCase):
                         if name in _ALLOWED_SRC_DEPS and name != src_domain and name not in allowed:
                             rel = py_file.relative_to(ROOT)
                             violations.append(
-                                f"{rel}:{lineno} ({src_domain} -> {name}, "
-                                f"허용={sorted(allowed)})"
+                                f"{rel}:{lineno} ({src_domain} -> {name}, 허용={sorted(allowed)})"
                             )
 
         self.assertEqual(
             violations,
             [],
-            "src/ 도메인 간 허용되지 않은 의존성이 발견되었습니다:\n"
-            + "\n".join(violations),
+            "src/ 도메인 간 허용되지 않은 의존성이 발견되었습니다:\n" + "\n".join(violations),
         )
 
     def test_src_rag_internal_layering_preserves_stdlib_core(self):
@@ -528,7 +519,11 @@ class RepositoryConventionsTest(unittest.TestCase):
                 elif target == ("src", "rag"):
                     # from src.rag import <sublayer> 또는 crag 하위 계층이 패키지 루트를 순환 임포트하는지 검사한다.
                     for name in names:
-                        if name in _ALLOWED_RAG_LAYER_DEPS and name != layer and name not in allowed:
+                        if (
+                            name in _ALLOWED_RAG_LAYER_DEPS
+                            and name != layer
+                            and name not in allowed
+                        ):
                             rel = py_file.relative_to(ROOT)
                             violations.append(
                                 f"{rel}:{lineno} (rag.{layer} -> rag.{name}, "
@@ -550,7 +545,9 @@ class RepositoryConventionsTest(unittest.TestCase):
         allowed_roots = set(sys.stdlib_module_names) | {"src"}
         stdlib_violations: list[str] = []
         for core_file in _STDLIB_ONLY_RAG_FILES:
-            self.assertTrue(core_file.is_file(), f"필수 RAG 코어 파일이 누락되었습니다: {core_file}")
+            self.assertTrue(
+                core_file.is_file(), f"필수 RAG 코어 파일이 누락되었습니다: {core_file}"
+            )
             rel = core_file.relative_to(ROOT)
             for lineno, root_mod in _absolute_imported_roots(core_file):
                 if root_mod not in allowed_roots:
@@ -578,9 +575,7 @@ class RepositoryConventionsTest(unittest.TestCase):
                 ]
                 if privates:
                     rel = py_file.relative_to(ROOT)
-                    violations.append(
-                        f"{rel}:{lineno} <- {'.'.join(target)} : {privates}"
-                    )
+                    violations.append(f"{rel}:{lineno} <- {'.'.join(target)} : {privates}")
 
         self.assertEqual(
             violations,

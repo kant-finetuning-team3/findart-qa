@@ -1,9 +1,9 @@
 """공용 코퍼스 격리 및 기준선 설정 유틸리티 단위 테스트."""
 
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
 from src.baseline import (
     build_oracle_messages,
@@ -167,9 +167,7 @@ class SharedUtilsTest(unittest.TestCase):
             "chosen": "Good",
             "rejected": "Bad",
         }
-        validate_preference_pair(
-            pair, forbidden_doc_ids={"doc_test"}, forbidden_question_ids={99}
-        )
+        validate_preference_pair(pair, forbidden_doc_ids={"doc_test"}, forbidden_question_ids={99})
         with self.assertRaisesRegex(ValueError, "forbidden Test document"):
             validate_preference_pair(pair, forbidden_doc_ids={"doc1"})
         with self.assertRaisesRegex(ValueError, "forbidden Test question"):

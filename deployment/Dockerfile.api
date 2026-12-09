@@ -17,12 +17,18 @@ ARG INSTALL_DENSE_LOCAL=true
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_NO_CACHE=1 \
+    UV_PYTHON_DOWNLOADS=never \
+    PATH="/app/.venv/bin:$PATH" \
     HOME=/tmp \
     FINDART_ENV=production \
     HF_HOME=/opt/findart-qa/runtime/hf-cache
 
 WORKDIR /app
+
+COPY --from=ghcr.io/astral-sh/uv:0.12.5 /uv /uvx /usr/local/bin/
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
@@ -30,14 +36,20 @@ RUN apt-get update \
     && groupadd --gid 10001 findart \
     && useradd --uid 10001 --gid 10001 --home-dir /tmp --shell /usr/sbin/nologin findart
 
-COPY pyproject.toml README.md ./
+COPY pyproject.toml uv.lock README.md ./
+RUN if [ "$INSTALL_DENSE_LOCAL" = "true" ]; then \
+        uv sync --locked --no-dev --no-install-project --extra service --extra dense-local; \
+    else \
+        uv sync --locked --no-dev --no-install-project --extra service; \
+    fi
+
 COPY src/ ./src/
 COPY configs/ ./configs/
 
 RUN if [ "$INSTALL_DENSE_LOCAL" = "true" ]; then \
-        pip install --no-cache-dir ".[service,dense-local]"; \
+        uv sync --locked --no-dev --extra service --extra dense-local; \
     else \
-        pip install --no-cache-dir ".[service]"; \
+        uv sync --locked --no-dev --extra service; \
     fi
 
 COPY --from=frontend-builder /build/web/dist /app/web/dist

@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import shutil
-from tempfile import TemporaryDirectory
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from pydantic import SecretStr, ValidationError
 import yaml
+from pydantic import SecretStr, ValidationError
 
 from src.service.config import (
     ConfigValidationError,
@@ -122,9 +122,7 @@ class ServiceConfigSeparationTest(unittest.TestCase):
         self.assertEqual(prod.data_dir, Path("/opt/findart-qa/data"))
         self.assertEqual(prod.runtime_dir, Path("/opt/findart-qa/runtime"))
         self.assertEqual(prod.static_dir, Path("/app/web/dist"))
-        self.assertEqual(
-            prod.dense_cache_dir, Path("/opt/findart-qa/runtime/dense-cache")
-        )
+        self.assertEqual(prod.dense_cache_dir, Path("/opt/findart-qa/runtime/dense-cache"))
 
         # test 프로파일은 비밀 0개로 기동 가능해야 한다.
         test_cfg = ServiceSettings.load(env={"FINDART_ENV": "test"})
@@ -328,9 +326,7 @@ class ServiceConfigSeparationTest(unittest.TestCase):
         # 7. require_debug_pin=True일 때 4자 미만 PIN 거부 및 PIN 평문 비노출
         short_pin = "123"
         with self.assertRaises(ConfigValidationError) as ctx_pin:
-            ServiceSettings.load(
-                "production", env=_prod_secrets(DEBUG_PIN=short_pin)
-            )
+            ServiceSettings.load("production", env=_prod_secrets(DEBUG_PIN=short_pin))
         self.assertIn("DEBUG_PIN", str(ctx_pin.exception))
         self.assertNotIn(short_pin, str(ctx_pin.exception))
 
@@ -465,18 +461,14 @@ class ServiceConfigSeparationTest(unittest.TestCase):
         environment = service.get("environment", {})
         self.assertIsInstance(environment, dict)
         self.assertEqual(environment.get("FINDART_ENV"), "production")
-        self.assertEqual(
-            environment.get("HF_HOME"), "/opt/findart-qa/runtime/hf-cache"
-        )
+        self.assertEqual(environment.get("HF_HOME"), "/opt/findart-qa/runtime/hf-cache")
         for duplicate_key in ("DATA_DIR", "RUNTIME_DIR", "STATIC_DIR", "DOCS_ENABLED"):
             self.assertNotIn(duplicate_key, environment)
         self.assertEqual(set(environment.keys()), {"FINDART_ENV", "HF_HOME"})
 
     def test_dockerfile_api_bakes_configs_service(self) -> None:
         """Dockerfile.api는 중복 COPY 없이 configs/(또는 configs/service)를 이미지에 정확히 1회 포함해야 한다."""
-        dockerfile_text = (REPO_ROOT / "deployment" / "Dockerfile.api").read_text(
-            encoding="utf-8"
-        )
+        dockerfile_text = (REPO_ROOT / "deployment" / "Dockerfile.api").read_text(encoding="utf-8")
         copy_lines = [
             " ".join(line.strip().split())
             for line in dockerfile_text.splitlines()
@@ -548,7 +540,6 @@ class ServiceConfigSeparationTest(unittest.TestCase):
         self.assertIn("API_PORT=$(API_PORT) npm --prefix web run dev", makefile_text)
         self.assertIn('process.env.API_PORT?.trim() || "8001"', vite_text)
         self.assertIn("target: `http://127.0.0.1:${apiPort}`", vite_text)
-
 
     def test_load_base_delegates_to_service_file_config(self) -> None:
         """ServiceSettings.load_base()는 base.yaml을 ServiceFileConfig로 위임 로드해야 한다."""

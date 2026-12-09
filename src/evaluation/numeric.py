@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from decimal import Decimal, ROUND_HALF_UP
 import re
+from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from .constants import ALIASES, AMOUNT, MONEY, UNIT_PATTERN, UNITS
@@ -71,17 +71,14 @@ def find_verified_literal_spans(
 
     pattern = r"(?<![\d.,+−-])" + re.escape(parsed.literal) + after_guard
     literal_matches = list(re.finditer(pattern, answer_text, re.IGNORECASE))
-    quote_starts = [
-        m.start() for m in re.finditer(re.escape(answer_quote), answer_text)
-    ]
+    quote_starts = [m.start() for m in re.finditer(re.escape(answer_quote), answer_text)]
     quote_len = len(answer_quote)
 
     return [
         match
         for match in literal_matches
         if any(
-            start <= match.start() and match.end() <= start + quote_len
-            for start in quote_starts
+            start <= match.start() and match.end() <= start + quote_len for start in quote_starts
         )
     ]
 
@@ -151,9 +148,7 @@ def _matches_expected_value(actual: Decimal, expected: dict[str, Any]) -> bool:
     if abs(actual - target_value) <= tolerance:
         return True
     for places in expected.get("round_places", []):
-        rounded = target_value.quantize(
-            Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP
-        )
+        rounded = target_value.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
         if actual == rounded:
             return True
     return False
@@ -178,8 +173,7 @@ def number_verdict(
     if not spans:
         return "review"
     if any(
-        has_ambiguous_surrounding_notation(answer_text, span, parsed.value_text)
-        for span in spans
+        has_ambiguous_surrounding_notation(answer_text, span, parsed.value_text) for span in spans
     ):
         return "review"
 

@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
 import json
 import unittest
+from contextlib import contextmanager
 
 from src.baseline import load_baseline, validate_run_manifest
 from src.evaluation.constants import ROOT
@@ -123,8 +123,14 @@ class PostThinkConfigAndModuleTest(unittest.TestCase):
         train_ids = json.loads(train_ids_path.read_text(encoding="utf-8"))
         self.assertEqual(len(train_ids), cfg["training"]["dataset"]["total_examples"])
         self.assertEqual(train_ids, sorted(set(train_ids)))
-        test_ids = set(json.loads((ROOT / "configs/evaluation/v1/sets/test.json").read_text(encoding="utf-8")))
-        cal_ids = set(json.loads((ROOT / "configs/evaluation/v1/sets/calibration.json").read_text(encoding="utf-8")))
+        test_ids = set(
+            json.loads((ROOT / "configs/evaluation/v1/sets/test.json").read_text(encoding="utf-8"))
+        )
+        cal_ids = set(
+            json.loads(
+                (ROOT / "configs/evaluation/v1/sets/calibration.json").read_text(encoding="utf-8")
+            )
+        )
         self.assertTrue(set(train_ids).isdisjoint(test_ids))
         self.assertTrue(set(train_ids).isdisjoint(cal_ids))
 
@@ -152,9 +158,7 @@ class PostThinkConfigAndModuleTest(unittest.TestCase):
         self.assertTrue(has_blk)
         self.assertTrue(closed)
 
-        think2, ans2, has_blk2, closed2 = parse_thinking_response(
-            "<think>\n토큰 한도로 잘린 사고"
-        )
+        think2, ans2, has_blk2, closed2 = parse_thinking_response("<think>\n토큰 한도로 잘린 사고")
         self.assertEqual(think2, "토큰 한도로 잘린 사고")
         self.assertEqual(ans2, "")
         self.assertTrue(has_blk2)
@@ -189,7 +193,9 @@ class PostThinkConfigAndModuleTest(unittest.TestCase):
         self.assertEqual(model.calls[1]["max_new_tokens"], 768)
         self.assertFalse(model.calls[0]["do_sample"])
         self.assertFalse(model.calls[1]["do_sample"])
-        self.assertIn("<think>\n연결 매출 120억원 확인\n</think>\n\n", str(model.calls[1]["prompt_text"]))
+        self.assertIn(
+            "<think>\n연결 매출 120억원 확인\n</think>\n\n", str(model.calls[1]["prompt_text"])
+        )
         self.assertEqual(out["answer"], "연결 매출액은 120억원입니다.")
         self.assertEqual(out["think_text"], "연결 매출 120억원 확인")
         self.assertFalse(out["think_leak"])

@@ -78,8 +78,7 @@ def validate_run_manifest(
         "Empty run_id",
     )
     require(
-        isinstance(manifest["adapter_path"], str)
-        and bool(manifest["adapter_path"].strip()),
+        isinstance(manifest["adapter_path"], str) and bool(manifest["adapter_path"].strip()),
         "Empty adapter_path",
     )
     require(isinstance(manifest["generation"], dict), "generation must be an object")
@@ -89,8 +88,7 @@ def validate_run_manifest(
         "train_ids must be a list of integers",
     )
     require(
-        isinstance(manifest["dev_ids"], list)
-        and all(type(q) is int for q in manifest["dev_ids"]),
+        isinstance(manifest["dev_ids"], list) and all(type(q) is int for q in manifest["dev_ids"]),
         "dev_ids must be a list of integers",
     )
     train_set = set(manifest["train_ids"])
@@ -142,9 +140,7 @@ def validate_run_manifest(
         )
 
 
-def validate_preference_pair(
-    pair, *, forbidden_doc_ids=None, forbidden_question_ids=None
-):
+def validate_preference_pair(pair, *, forbidden_doc_ids=None, forbidden_question_ids=None):
     """docs/architecture.md 최소 스키마 기준으로 선호쌍(preference pair) 레코드를 검증한다."""
     require(isinstance(pair, dict), "Preference pair must be a JSON object")
     missing = _REQUIRED_PAIR_KEYS - pair.keys()

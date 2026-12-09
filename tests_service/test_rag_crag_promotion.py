@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import ast
 import os
-from pathlib import Path
 import sys
+import unittest
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-import unittest
 from unittest.mock import MagicMock, patch
 
 import httpx
@@ -276,8 +276,7 @@ class RagCragPromotionTest(unittest.TestCase):
 
         def _fake_create(*, model: str, input: list[str], **kwargs):
             data = [
-                SimpleNamespace(index=i, embedding=[3.0, 4.0, 0.0, 0.0])
-                for i in range(len(input))
+                SimpleNamespace(index=i, embedding=[3.0, 4.0, 0.0, 0.0]) for i in range(len(input))
             ]
             return SimpleNamespace(data=data)
 
@@ -442,9 +441,7 @@ class RagCragPromotionTest(unittest.TestCase):
                 )
                 self.assertEqual(len(captured_kwargs), 1)
                 self.assertIn("http_client", captured_kwargs[0])
-                self.assertIsInstance(
-                    captured_kwargs[0]["http_client"], real_httpx_client
-                )
+                self.assertIsInstance(captured_kwargs[0]["http_client"], real_httpx_client)
                 self.assertEqual(mock_httpx_client.call_count, 1)
                 self.assertIs(mock_httpx_client.call_args.kwargs.get("trust_env"), False)
                 captured_kwargs[0]["http_client"].close()
@@ -459,9 +456,7 @@ class RagCragPromotionTest(unittest.TestCase):
                 luna._get_client()
                 self.assertEqual(len(captured_kwargs), 1)
                 self.assertIn("http_client", captured_kwargs[0])
-                self.assertIsInstance(
-                    captured_kwargs[0]["http_client"], real_httpx_client
-                )
+                self.assertIsInstance(captured_kwargs[0]["http_client"], real_httpx_client)
                 self.assertEqual(mock_httpx_client.call_count, 1)
                 self.assertIs(mock_httpx_client.call_args.kwargs.get("trust_env"), False)
                 captured_kwargs[0]["http_client"].close()

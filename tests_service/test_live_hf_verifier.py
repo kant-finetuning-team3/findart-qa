@@ -79,9 +79,7 @@ class _MockLiveHFServer:
                             }
                         ],
                     }
-                    self.wfile.write(
-                        f"data: {json.dumps(frame, ensure_ascii=False)}\n\n".encode()
-                    )
+                    self.wfile.write(f"data: {json.dumps(frame, ensure_ascii=False)}\n\n".encode())
                     self.wfile.flush()
                 usage_frame = {
                     "id": "chatcmpl-live-usage",
@@ -179,7 +177,10 @@ class _MockLiveHFServer:
                     self._send_sse(
                         model=model_name,
                         chunks=[
-                            {"role": "assistant", "content": "<think>\n단일 모델 추론 확인.\n</think>\n\n"},
+                            {
+                                "role": "assistant",
+                                "content": "<think>\n단일 모델 추론 확인.\n</think>\n\n",
+                            },
                             {"content": "HMM의 당기 컨테이너 매출액은 10,147,727백만원입니다."},
                         ],
                         usage={
@@ -194,10 +195,15 @@ class _MockLiveHFServer:
                 self._send_sse(
                     model=model_name,
                     chunks=[
-                        {"role": "assistant", "content": "HMM의 당기 컨테이너 매출액은 10,147,727백만원입니다."},
+                        {
+                            "role": "assistant",
+                            "content": "HMM의 당기 컨테이너 매출액은 10,147,727백만원입니다.",
+                        },
                     ],
                     usage={
-                        "prompt_tokens": 7500 if total_chars >= parent.clamp_char_threshold else 160,
+                        "prompt_tokens": 7500
+                        if total_chars >= parent.clamp_char_threshold
+                        else 160,
                         "completion_tokens": 22,
                         "total_tokens": 7522 if total_chars >= parent.clamp_char_threshold else 182,
                     },
@@ -392,7 +398,9 @@ class LiveHFVerifierAndDeployTest(unittest.TestCase):
         """deployment/deploy_my_cloud.sh 문법, 실행 권한 및 --dry-run 안전 계약을 검증한다."""
         self.assertTrue(DEPLOY_SCRIPT.exists(), "deployment/deploy_my_cloud.sh 파일이 필요합니다")
         mode = DEPLOY_SCRIPT.stat().st_mode
-        self.assertTrue(bool(mode & stat.S_IXUSR), "deployment/deploy_my_cloud.sh에 실행 권한이 필요합니다")
+        self.assertTrue(
+            bool(mode & stat.S_IXUSR), "deployment/deploy_my_cloud.sh에 실행 권한이 필요합니다"
+        )
 
         syntax = subprocess.run(
             ["bash", "-n", str(DEPLOY_SCRIPT)],
@@ -421,6 +429,15 @@ class LiveHFVerifierAndDeployTest(unittest.TestCase):
         self.assertIn("deployment/.env", dry_run.stdout)
         self.assertIn("compose.production.yaml", dry_run.stdout)
         self.assertIn("/api/health/ready", dry_run.stdout)
+        self.assertNotIn(".venv-rag", dry_run.stdout)
+        for excluded in (
+            ".ruff_cache/",
+            ".serena/",
+            "tasks/",
+            "*.tsbuildinfo",
+            "findart_qa.egg-info/",
+        ):
+            self.assertIn(excluded, dry_run.stdout)
 
 
 if __name__ == "__main__":

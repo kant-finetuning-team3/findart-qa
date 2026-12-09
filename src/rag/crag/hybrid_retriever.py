@@ -78,7 +78,9 @@ class DenseChunkStore:
         alignment = hashlib.sha256()
         for c in chunks:
             alignment.update(
-                _compact_json([c.document_id, c.kind, c.start_line, c.end_line, c.contextual_text]).encode("utf-8")
+                _compact_json(
+                    [c.document_id, c.kind, c.start_line, c.end_line, c.contextual_text]
+                ).encode("utf-8")
                 + b"\n"
             )
         signature = {
@@ -138,7 +140,9 @@ class DenseChunkStore:
                 if not target.is_dir():
                     raise
 
-    def rank(self, query: str, allowed_doc_indices: set[int], limit: int) -> list[tuple[int, float]]:
+    def rank(
+        self, query: str, allowed_doc_indices: set[int], limit: int
+    ) -> list[tuple[int, float]]:
         """허용 문서 집합 내에서 코사인 유사도 상위 limit개 (chunk_id, score)를 반환한다."""
         if not allowed_doc_indices or not self.chunks:
             return []

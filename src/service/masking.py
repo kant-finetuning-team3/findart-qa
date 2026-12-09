@@ -11,14 +11,10 @@ _EMAIL_RE = re.compile(
 )
 
 # 카드번호: 4-4-4-4(하이픈/공백/무구분) 및 4-6-5 형식, 숫자 경계 lookaround 사용
-_CARD_RE = re.compile(
-    r"(?<!\d)(?:\d{4}(?:[-\s]?\d{4}){3}|\d{4}[-\s]\d{6}[-\s]\d{5})(?!\d)"
-)
+_CARD_RE = re.compile(r"(?<!\d)(?:\d{4}(?:[-\s]?\d{4}){3}|\d{4}[-\s]\d{6}[-\s]\d{5})(?!\d)")
 
 # 주민등록번호/외국인등록번호: YYMMDD + [1-8] + 6자리, 조사 결합(900101-1234567로) 안전 처리
-_RRN_RE = re.compile(
-    r"(?<!\d)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])[-\s]?[1-8]\d{6}(?!\d)"
-)
+_RRN_RE = re.compile(r"(?<!\d)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])[-\s]?[1-8]\d{6}(?!\d)")
 
 # 전화번호: 휴대폰(01x), 지역번호(02/03x~06x), 인터넷전화(070/050x), 국제번호(+82)
 _PHONE_RE = re.compile(
@@ -26,14 +22,10 @@ _PHONE_RE = re.compile(
 )
 
 # 계좌번호: 3~4개 하이픈 분절 숫자 그룹 중 총 숫자 길이가 10~16자리인 패턴(ISO 날짜 YYYY-MM-DD 제외)
-_HYPHEN_ACCOUNT_RE = re.compile(
-    r"(?<!\d)\d{2,6}-\d{2,6}-\d{2,7}(?:-\d{1,4})?(?!\d)"
-)
+_HYPHEN_ACCOUNT_RE = re.compile(r"(?<!\d)\d{2,6}-\d{2,6}-\d{2,7}(?:-\d{1,4})?(?!\d)")
 
 # 계좌 키워드 직후의 하이픈 없는 연속 숫자 계좌번호(10~14자리)
-_CONTEXT_ACCOUNT_RE = re.compile(
-    r"(계좌(?:번호)?\s*[:：]?\s*)(?<!\d)(\d{10,14})(?!\d)"
-)
+_CONTEXT_ACCOUNT_RE = re.compile(r"(계좌(?:번호)?\s*[:：]?\s*)(?<!\d)(\d{10,14})(?!\d)")
 
 
 def _replace_hyphen_account(match: re.Match[str]) -> str:

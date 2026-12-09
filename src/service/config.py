@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal
 
+import yaml
 from dotenv import load_dotenv
 from pydantic import (
     BaseModel,
@@ -17,7 +18,6 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-import yaml
 
 EnvNameLiteral = Literal["local", "production", "test"]
 RagProfileLiteral = Literal["adaptive_crag", "hybrid_no_luna", "bm25_top3"]
@@ -92,11 +92,7 @@ def _deep_merge(
     """두 설정 딕셔너리를 재귀적으로 병합해 새 딕셔너리를 반환한다."""
     merged: dict[str, Any] = dict(base)
     for key, value in override.items():
-        if (
-            key in merged
-            and isinstance(merged[key], Mapping)
-            and isinstance(value, Mapping)
-        ):
+        if key in merged and isinstance(merged[key], Mapping) and isinstance(value, Mapping):
             merged[key] = _deep_merge(merged[key], value)
         else:
             merged[key] = value
@@ -264,9 +260,7 @@ class ServiceFileConfig(BaseModel):
     service: ServiceMetaConfig = Field(default_factory=ServiceMetaConfig)
     llm: LLMFileConfig = Field(default_factory=LLMFileConfig)
     rag: RAGFileConfig = Field(default_factory=RAGFileConfig)
-    observability: ObservabilityFileConfig = Field(
-        default_factory=ObservabilityFileConfig
-    )
+    observability: ObservabilityFileConfig = Field(default_factory=ObservabilityFileConfig)
     security: SecurityFileConfig = Field(default_factory=SecurityFileConfig)
     paths: PathsFileConfig = Field(default_factory=PathsFileConfig)
 
@@ -304,9 +298,7 @@ class ServiceFileConfig(BaseModel):
 
         base_dir = Path(config_dir) if config_dir is not None else DEFAULT_CONFIG_DIR
         base_data = _load_yaml_mapping(base_dir / "base.yaml", allow_empty=False)
-        overlay_data = _load_yaml_mapping(
-            base_dir / f"{normalized_env}.yaml", allow_empty=True
-        )
+        overlay_data = _load_yaml_mapping(base_dir / f"{normalized_env}.yaml", allow_empty=True)
         merged = _deep_merge(base_data, overlay_data)
 
         try:
@@ -384,9 +376,7 @@ def _collect_llm_contract_errors(
 
     llm_model = (file_cfg.llm.model or "").strip()
     if not llm_model or llm_model.lower() == "auto":
-        errors.append(
-            "llm.model: 명시적 모델 ID가 필요합니다(공백 및 'auto' 금지)."
-        )
+        errors.append("llm.model: 명시적 모델 ID가 필요합니다(공백 및 'auto' 금지).")
 
     if file_cfg.llm.provider == "openai_compat":
         if require_token and not secrets.get_hf_call_token():
@@ -417,13 +407,11 @@ def validate_runtime_contract(
     errors = _collect_llm_contract_errors(file_cfg, secrets, require_token=True)
 
     if (
-        file_cfg.rag.default_profile == "adaptive_crag"
-        or file_cfg.rag.dense_backend == "openai"
-    ):
-        if not secrets.get_openai_api_key():
-            errors.append(
-                "OPENAI_API_KEY: rag.default_profile='adaptive_crag' 또는 rag.dense_backend='openai'일 때 필수 비밀키가 누락되었습니다."
-            )
+        file_cfg.rag.default_profile == "adaptive_crag" or file_cfg.rag.dense_backend == "openai"
+    ) and not secrets.get_openai_api_key():
+        errors.append(
+            "OPENAI_API_KEY: rag.default_profile='adaptive_crag' 또는 rag.dense_backend='openai'일 때 필수 비밀키가 누락되었습니다."
+        )
 
     if file_cfg.observability.langfuse_enabled:
         if not secrets.get_langfuse_public_key():
@@ -435,8 +423,7 @@ def validate_runtime_contract(
                 "LANGFUSE_SECRET_KEY: observability.langfuse_enabled=true일 때 필수 비밀키가 누락되었습니다."
             )
         if not (
-            file_cfg.observability.langfuse_host
-            and file_cfg.observability.langfuse_host.strip()
+            file_cfg.observability.langfuse_host and file_cfg.observability.langfuse_host.strip()
         ):
             errors.append(
                 "observability.langfuse_host: observability.langfuse_enabled=true일 때 호스트 URL이 필수입니다."
@@ -744,9 +731,7 @@ class ServiceSettings(BaseModel):
             resolved_env = env_name.strip().lower()
         else:
             raw_env = source.get("FINDART_ENV")
-            resolved_env = (
-                raw_env.strip().lower() if raw_env and raw_env.strip() else "local"
-            )
+            resolved_env = raw_env.strip().lower() if raw_env and raw_env.strip() else "local"
 
         if resolved_env not in VALID_ENV_NAMES:
             allowed = ", ".join(sorted(VALID_ENV_NAMES))
@@ -782,9 +767,7 @@ class ServiceSettings(BaseModel):
 
         file_cfg = ServiceFileConfig.load_base(config_dir=config_dir)
         secrets = ServiceSecrets.from_mapping(source)
-        errors = _collect_llm_contract_errors(
-            file_cfg, secrets, require_token=require_hf_token
-        )
+        errors = _collect_llm_contract_errors(file_cfg, secrets, require_token=require_hf_token)
         if errors:
             raise ConfigValidationError(
                 "LLM 엔드포인트 설정 검증 실패 (base.yaml):\n- " + "\n- ".join(errors)

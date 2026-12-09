@@ -36,7 +36,6 @@ from src.rag.parsing import (
 )
 
 __all__ = [
-    "BM25RetrieverAssembler",
     "DEFAULT_BM25_B",
     "DEFAULT_BM25_K1",
     "DEFAULT_RETRIEVE_K",
@@ -46,6 +45,7 @@ __all__ = [
     "PRESET_TOP1_P0",
     "PRESET_TOP3_MULTIDOC",
     "SUPPORTED_PRESETS",
+    "BM25RetrieverAssembler",
     "allocate_char_budgets",
     "assemble_top1_p0",
     "assemble_top3_multidoc",

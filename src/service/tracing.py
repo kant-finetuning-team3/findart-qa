@@ -55,7 +55,7 @@ def _propagate_session_context(
         if metadata:
             kwargs["metadata"] = mask_pii_payload(metadata)
         return propagate_attributes(**kwargs)
-    except Exception:  # noqa: BLE001
+    except Exception:
         return nullcontext()
 
 
@@ -96,7 +96,7 @@ class SpanHandle:
             return
         try:
             self._raw.update(**kwargs)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.debug("Langfuse span update 무시(fail-open): %s", exc)
 
     def end(self) -> None:
@@ -106,7 +106,7 @@ class SpanHandle:
         self._ended = True
         try:
             self._raw.end()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.debug("Langfuse span end 무시(fail-open): %s", exc)
 
 
@@ -172,7 +172,7 @@ class TurnTraceHandle:
             try:
                 with _propagate_session_context(session_id=self.thread_id):
                     raw_child = self._root_span.start_observation(**kwargs)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 logger.debug("Langfuse child span 시작 무시(fail-open): %s", exc)
                 raw_child = None
 
@@ -246,7 +246,7 @@ class TurnTraceHandle:
             if update_kwargs:
                 self._root_span.update(**update_kwargs)
             self._root_span.end()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.debug("Langfuse root span 종료 무시(fail-open): %s", exc)
         self._tracer.flush()
 
@@ -277,7 +277,7 @@ class ServiceTracer:
                     release=settings.langfuse_release,
                     mask=lambda data: mask_pii_payload(data),
                 )
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 logger.warning("Langfuse 클라이언트 초기화 실패(fail-open 전환): %s", exc)
                 self._client = None
 
@@ -297,7 +297,7 @@ class ServiceTracer:
                 url = self._client.get_trace_url(trace_id=trace_id)
                 if isinstance(url, str) and url.strip():
                     return url.strip()
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 logger.debug("Langfuse get_trace_url 무시(fail-open): %s", exc)
         if self._host:
             return f"{self._host}/trace/{trace_id}"
@@ -314,11 +314,7 @@ class ServiceTracer:
         trace_name: str = "findart-chat",
     ) -> TurnTraceHandle:
         """단일 턴 요청에 대한 루트 Trace(session_id=thread_id)를 시작한다."""
-        trace_id = (
-            deterministic_trace_id(trace_seed)
-            if trace_seed
-            else _random_trace_id()
-        )
+        trace_id = deterministic_trace_id(trace_seed) if trace_seed else _random_trace_id()
         trace_url = self.langfuse_trace_url(trace_id)
         root_span: Any | None = None
 
@@ -342,7 +338,7 @@ class ServiceTracer:
                         input=masked_input,
                         metadata=masked_meta,
                     )
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 logger.debug("Langfuse 루트 trace 시작 무시(fail-open): %s", exc)
                 root_span = None
 
@@ -380,7 +376,7 @@ class ServiceTracer:
             )
             self.flush()
             return True
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.debug("Langfuse 피드백 score 전송 무시(fail-open): %s", exc)
             return False
 
@@ -390,7 +386,7 @@ class ServiceTracer:
             return
         try:
             self._client.flush()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.debug("Langfuse flush 무시(fail-open): %s", exc)
 
     def shutdown(self) -> None:
@@ -399,10 +395,10 @@ class ServiceTracer:
             return
         try:
             self._client.flush()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.debug("Langfuse shutdown flush 무시(fail-open): %s", exc)
         try:
             if hasattr(self._client, "shutdown"):
                 self._client.shutdown()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.debug("Langfuse shutdown 무시(fail-open): %s", exc)

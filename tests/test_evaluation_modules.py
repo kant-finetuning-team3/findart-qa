@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-from decimal import Decimal
 import json
+import unittest
+from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import unittest
 from unittest.mock import patch
 
-from scripts.evaluate import api_settings
 import src.evaluation as evaluation_pkg
+import src.evaluation_reports as reports_shim
+from scripts.evaluate import api_settings
 from src.evaluation import (
     FAIL,
     FULL,
@@ -22,7 +23,6 @@ from src.evaluation import (
     reporting,
     text_hash,
 )
-import src.evaluation_reports as reports_shim
 
 
 class EvaluationPackageArchitectureTest(unittest.TestCase):
@@ -76,29 +76,21 @@ class EvaluationPackageArchitectureTest(unittest.TestCase):
         spans = numeric.find_verified_literal_spans(inner, quote, answer)
         self.assertEqual(len(spans), 1)
         self.assertTrue(
-            numeric.has_ambiguous_surrounding_notation(
-                answer, spans[0], inner.value_text
-            )
+            numeric.has_ambiguous_surrounding_notation(answer, spans[0], inner.value_text)
         )
 
     def test_client_api_settings_enforce_https_and_clean_url(self):
         local = api_settings("http://127.0.0.1:8000/v1/chat/completions", "judge", "r1")
         self.assertEqual(local["temperature"], 0)
-        remote = api_settings(
-            "https://api.example.com/v1/chat/completions", "judge", "r1"
-        )
+        remote = api_settings("https://api.example.com/v1/chat/completions", "judge", "r1")
         self.assertEqual(remote["model"], "judge")
 
         with self.assertRaisesRegex(ValueError, "HTTPS"):
             api_settings("http://api.example.com/v1/chat/completions", "judge", "r1")
         with self.assertRaisesRegex(ValueError, "credentials or query"):
-            api_settings(
-                "https://user:pass@api.example.com/v1/chat/completions", "judge", "r1"
-            )
+            api_settings("https://user:pass@api.example.com/v1/chat/completions", "judge", "r1")
         with self.assertRaisesRegex(ValueError, "credentials or query"):
-            api_settings(
-                "https://api.example.com/v1/chat/completions?foo=bar", "judge", "r1"
-            )
+            api_settings("https://api.example.com/v1/chat/completions?foo=bar", "judge", "r1")
         with self.assertRaisesRegex(ValueError, "--revision"):
             api_settings("https://api.example.com/v1/chat/completions", "judge", "")
 
@@ -122,6 +114,7 @@ class EvaluationPackageArchitectureTest(unittest.TestCase):
     def test_config_dir_consistency_across_packet_calibration_and_evaluate_cli(self):
         """src.evaluation.CONFIG 패치가 packet·calibration·evaluate CLI 전반에 일관 반영되는지 검증한다."""
         from argparse import Namespace
+
         from scripts import evaluate as eval_cli
         from src.evaluation import calibration
 
@@ -156,14 +149,17 @@ class EvaluationPackageArchitectureTest(unittest.TestCase):
                 # evaluate._resolve_judge_runtime(hybrid): 커스텀 judge.md를 읽어야 한다.
                 prompt_text, _, _ = eval_cli._resolve_judge_runtime(
                     Namespace(judge_mode="hybrid", prompt=None),
-                    {"endpoint": "http://127.0.0.1:8000/v1/chat/completions", "model": "m", "revision": "r", "temperature": 0},
+                    {
+                        "endpoint": "http://127.0.0.1:8000/v1/chat/completions",
+                        "model": "m",
+                        "revision": "r",
+                        "temperature": 0,
+                    },
                 )
                 self.assertEqual(prompt_text, "커스텀 하이브리드 프롬프트")
 
                 # evaluate._resolve_catalog_path(): 커스텀 answer-key.json 경로를 반환해야 한다.
-                self.assertEqual(
-                    eval_cli._resolve_catalog_path(), cfg_dir / "answer-key.json"
-                )
+                self.assertEqual(eval_cli._resolve_catalog_path(), cfg_dir / "answer-key.json")
 
                 # packet / verify_packet: 커스텀 policy·judge_prompt 해시를 사용해야 한다.
                 prepared = Path(tmp) / "prepared"
@@ -171,7 +167,8 @@ class EvaluationPackageArchitectureTest(unittest.TestCase):
                 doc_text = "매출액 100억원"
                 doc_id = text_hash(doc_text)
                 (prepared / "rag_documents.jsonl").write_text(
-                    json.dumps({"document_id": doc_id, "text": doc_text}, ensure_ascii=False) + "\n",
+                    json.dumps({"document_id": doc_id, "text": doc_text}, ensure_ascii=False)
+                    + "\n",
                     encoding="utf-8",
                 )
                 (prepared / "qa_train_dev_candidates.jsonl").write_text(
@@ -223,9 +220,10 @@ class EvaluationPackageArchitectureTest(unittest.TestCase):
 
     def test_request_json_bypasses_proxy_for_loopback_and_scrubs_decode_errors(self):
         """request_json이 루프백에서 환경 프록시를 우회하고 JSON 디코드 오류 시 비밀 토큰을 노출하지 않는다."""
-        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         import os
         import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
         from scripts.evaluate import request_json
 
         secret_token = "secret_judge_token_should_never_leak_12345"

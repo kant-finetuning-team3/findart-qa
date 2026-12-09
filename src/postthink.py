@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from contextlib import nullcontext
 from pathlib import Path
-import re
 from typing import Any
 
 from src.baseline import validate_run_manifest
@@ -182,7 +182,9 @@ def _prepare_model_inputs(tokenizer: Any, prompt: str, device: Any) -> tuple[dic
     if hasattr(input_ids, "shape"):
         prompt_len = int(input_ids.shape[-1])
     else:
-        prompt_len = len(input_ids[0]) if input_ids and isinstance(input_ids[0], list) else len(input_ids)
+        prompt_len = (
+            len(input_ids[0]) if input_ids and isinstance(input_ids[0], list) else len(input_ids)
+        )
     return dict(encoded), prompt_len
 
 
@@ -222,7 +224,9 @@ def _run_greedy_generate(
 
     sequences = model.generate(**inputs, **kwargs)
     first_row = sequences[0]
-    new_ids = _extract_new_token_ids(first_row, prompt_len, int(eos_id) if eos_id is not None else None)
+    new_ids = _extract_new_token_ids(
+        first_row, prompt_len, int(eos_id) if eos_id is not None else None
+    )
     decoded = str(tokenizer.decode(new_ids, skip_special_tokens=True))
 
     stop_set = {int(tid) for tid in (stop_token_ids or ()) if tid is not None}
@@ -379,7 +383,9 @@ def build_postthink_run_manifest(
         generation["stage1_disable_adapter"] = bool(mode_cfg["stage1_disable_adapter"])
         generation["think_budget"] = int(mode_cfg["think_budget"])
         generation["max_answer_tokens"] = int(mode_cfg["max_answer_tokens"])
-        generation["max_new_tokens"] = int(mode_cfg["think_budget"]) + int(mode_cfg["max_answer_tokens"])
+        generation["max_new_tokens"] = int(mode_cfg["think_budget"]) + int(
+            mode_cfg["max_answer_tokens"]
+        )
     else:
         generation["max_new_tokens"] = int(mode_cfg["max_new_tokens"])
 

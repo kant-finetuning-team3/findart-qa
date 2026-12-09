@@ -9,7 +9,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from types import TracebackType
 from typing import Any, Self
@@ -28,11 +28,7 @@ def _mask_diagnostics_payload(obj: Any) -> Any:
         return mask_pii(obj)
     if isinstance(obj, dict):
         return {
-            key: (
-                value
-                if key in _DIAGNOSTICS_PRESERVED_KEYS
-                else _mask_diagnostics_payload(value)
-            )
+            key: (value if key in _DIAGNOSTICS_PRESERVED_KEYS else _mask_diagnostics_payload(value))
             for key, value in obj.items()
         }
     if isinstance(obj, list):
@@ -85,7 +81,7 @@ def extract_client_ip(
 
 def _iso_utc(epoch: float) -> str:
     """유닉스 타임스탬프를 UTC ISO-8601 문자열로 변환한다."""
-    return datetime.fromtimestamp(epoch, tz=timezone.utc).isoformat()
+    return datetime.fromtimestamp(epoch, tz=UTC).isoformat()
 
 
 def _day_key_kst(epoch: float) -> str:
@@ -189,8 +185,7 @@ class ServiceStorage:
             )
             # 기존 SQLite DB와의 하위 호환을 위해 threads.turn_diagnostics_json 컬럼 누락 시 마이그레이션한다.
             thread_cols = {
-                str(r["name"])
-                for r in self._conn.execute("PRAGMA table_info(threads)").fetchall()
+                str(r["name"]) for r in self._conn.execute("PRAGMA table_info(threads)").fetchall()
             }
             if "turn_diagnostics_json" not in thread_cols:
                 self._conn.execute(
@@ -337,9 +332,7 @@ class ServiceStorage:
                 else (json.loads(existing["turns_json"]) if existing else [])
             )
             existing_diag_raw = (
-                json.loads(existing["turn_diagnostics_json"] or "{}")
-                if existing
-                else {}
+                json.loads(existing["turn_diagnostics_json"] or "{}") if existing else {}
             )
             merged_diagnostics: dict[str, Any] = (
                 dict(existing_diag_raw) if isinstance(existing_diag_raw, dict) else {}
@@ -592,9 +585,7 @@ class ServiceStorage:
         """저장된 피드백 목록을 최신순(또는 trace_id 필터)으로 조회한다."""
         with self._lock:
             if trace_id is None:
-                rows = self._conn.execute(
-                    "SELECT * FROM feedback ORDER BY id ASC"
-                ).fetchall()
+                rows = self._conn.execute("SELECT * FROM feedback ORDER BY id ASC").fetchall()
             else:
                 rows = self._conn.execute(
                     "SELECT * FROM feedback WHERE trace_id = ? ORDER BY id ASC",

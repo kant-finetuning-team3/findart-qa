@@ -32,10 +32,7 @@ def _sample_docs() -> list[dict[str, Any]]:
         "| 컨테이너 | 연결 | 10,147,727 | 8,200,000 |\n"
         "| 합계 | | 11,700,224 | 8,400,969 |\n"
     )
-    kia_text = (
-        "## 1. 생산실적\n"
-        "기아의 2024년 글로벌 총 생산실적은 2,792,385대이다.\n"
-    )
+    kia_text = "## 1. 생산실적\n기아의 2024년 글로벌 총 생산실적은 2,792,385대이다.\n"
     return [
         {
             "document_id": "doc_hmm_1",
@@ -171,7 +168,9 @@ class FastAPIEndpointsTests(unittest.TestCase):
                             break
                         time.sleep(0.02)
 
-                    self.assertIsNotNone(ready_resp, "백그라운드 초기화 완료 후 200 ready가 되어야 한다")
+                    self.assertIsNotNone(
+                        ready_resp, "백그라운드 초기화 완료 후 200 ready가 되어야 한다"
+                    )
                     assert ready_resp is not None
                     ready_body = ready_resp.json()
                     self.assertEqual(ready_body["status"], "ready")
@@ -460,11 +459,15 @@ class FastAPIEndpointsTests(unittest.TestCase):
                 headers_a = {"X-Real-IP": "203.0.113.10"}
                 headers_b = {"X-Real-IP": "203.0.113.20"}
                 self.assertEqual(
-                    client.post("/api/v1/chat", json={"question": "HMM 매출액"}, headers=headers_a).status_code,
+                    client.post(
+                        "/api/v1/chat", json={"question": "HMM 매출액"}, headers=headers_a
+                    ).status_code,
                     200,
                 )
                 self.assertEqual(
-                    client.post("/api/v1/chat/stream", json={"question": "HMM 매출액"}, headers=headers_a).status_code,
+                    client.post(
+                        "/api/v1/chat/stream", json={"question": "HMM 매출액"}, headers=headers_a
+                    ).status_code,
                     200,
                 )
                 limited = client.post(
@@ -678,9 +681,7 @@ class FastAPIEndpointsTests(unittest.TestCase):
                     headers={"X-Real-IP": "198.51.100.12", "X-Debug-Pin": "7788"},
                 )
                 self.assertEqual(allowed.status_code, 200)
-                self.assertEqual(
-                    allowed.json()["diagnostics"]["effective_thinking_mode"], "p0lock"
-                )
+                self.assertEqual(allowed.json()["diagnostics"]["effective_thinking_mode"], "p0lock")
 
                 # 3) /api/v1/debug/verify 브루트포스 5회 초과 시 6회차는 HTTP 429
                 attacker_ip = {"X-Real-IP": "198.51.100.99"}

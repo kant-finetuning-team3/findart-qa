@@ -173,9 +173,7 @@ def grade(case: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
     """실제 답변·문맥과 대조해 LLM Judge 판정을 검증하고 최종 등급을 계산한다."""
     task = case["task"]
     facts = unique(task["key"]["facts"], "id")
-    observed, coverage, grounding, extra_error, errors = _validate_decision_schema(
-        result, facts
-    )
+    observed, coverage, grounding, extra_error, errors = _validate_decision_schema(result, facts)
 
     verdicts = {
         fact_id: _evaluate_fact(fact, observed[fact_id], task, grounding, errors)

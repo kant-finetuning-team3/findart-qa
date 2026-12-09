@@ -208,12 +208,7 @@ def build_dense_encoder(
     **kwargs: Any,
 ) -> DenseEncoder:
     """설정의 backend 값에 따라 KureEncoder 또는 OpenAIDenseEncoder를 생성한다."""
-    raw_backend = (
-        backend
-        or dense_cfg.get("backend")
-        or os.getenv("DENSE_BACKEND")
-        or "kure"
-    )
+    raw_backend = backend or dense_cfg.get("backend") or os.getenv("DENSE_BACKEND") or "kure"
     resolved = str(raw_backend).strip().lower()
     if resolved in {"kure", "kure-v3", "kure-v2", "kure-v1", "local", "sentence-transformers"}:
         return KureEncoder(dense_cfg, device=device)

@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import math
 from collections import Counter
 from collections.abc import Iterable, Sequence
-import math
 from typing import Any
 
 from src.baseline import load_baseline
@@ -143,9 +143,7 @@ class BM25RetrieverAssembler:
     ) -> dict[str, Any]:
         """질문에 대해 BM25 순위, 적용된 발행사 필터, 상대 점수 격차(margin_gap)를 반환한다."""
         require(top_k > 0, "top_k must be a positive integer")
-        filter_company = (
-            self.detect_filter_company(question) if use_company_filter else None
-        )
+        filter_company = self.detect_filter_company(question) if use_company_filter else None
         if filter_company is not None:
             pool_indices = [
                 idx
@@ -159,9 +157,7 @@ class BM25RetrieverAssembler:
             pool_indices = list(range(len(self._doc_ids)))
 
         query_tokens = tokenize_korean_bigram(question)
-        scored = [
-            (self._bm25_score(idx, query_tokens), idx) for idx in pool_indices
-        ]
+        scored = [(self._bm25_score(idx, query_tokens), idx) for idx in pool_indices]
         scored.sort(key=lambda pair: (-pair[0], pair[1]))
 
         if not scored:
@@ -172,9 +168,7 @@ class BM25RetrieverAssembler:
             s1, s2 = scored[0][0], scored[1][0]
             margin_gap = 0.0 if s1 <= 0.0 else round(max(0.0, (s1 - s2) / s1), 6)
 
-        top_results = [
-            (self._doc_ids[idx], round(score, 6)) for score, idx in scored[:top_k]
-        ]
+        top_results = [(self._doc_ids[idx], round(score, 6)) for score, idx in scored[:top_k]]
         return {
             "results": top_results,
             "filter_company": filter_company,
@@ -235,9 +229,7 @@ class BM25RetrieverAssembler:
             "retrieved_document_ids": retrieved_ids,
             "filter_company": search_out["filter_company"],
             "margin_gap": search_out["margin_gap"],
-            "stripped_header_artifact": is_stripped_header_artifact(
-                question, contexts
-            ),
+            "stripped_header_artifact": is_stripped_header_artifact(question, contexts),
         }
 
     def assemble_top3_multidoc(
@@ -261,7 +253,7 @@ class BM25RetrieverAssembler:
         budgets = allocate_char_budgets(lengths, max_chars, shares)
 
         contexts: list[dict[str, str]] = []
-        for rank_idx, (doc_id, budget) in enumerate(zip(selected_ids, budgets)):
+        for rank_idx, (doc_id, budget) in enumerate(zip(selected_ids, budgets, strict=True)):
             doc = self._docs[doc_id]
             title = self._doc_titles[doc_id]
             excerpt = focus_table_preserving_excerpt(
@@ -290,9 +282,7 @@ class BM25RetrieverAssembler:
             "retrieved_document_ids": retrieved_ids,
             "filter_company": search_out["filter_company"],
             "margin_gap": search_out["margin_gap"],
-            "stripped_header_artifact": is_stripped_header_artifact(
-                question, contexts
-            ),
+            "stripped_header_artifact": is_stripped_header_artifact(question, contexts),
         }
 
     def assemble(
@@ -363,7 +353,6 @@ def assemble_top3_multidoc(
 
 
 __all__ = [
-    "BM25RetrieverAssembler",
     "DEFAULT_BM25_B",
     "DEFAULT_BM25_K1",
     "DEFAULT_RETRIEVE_K",
@@ -373,6 +362,7 @@ __all__ = [
     "PRESET_TOP1_P0",
     "PRESET_TOP3_MULTIDOC",
     "SUPPORTED_PRESETS",
+    "BM25RetrieverAssembler",
     "assemble_top1_p0",
     "assemble_top3_multidoc",
 ]

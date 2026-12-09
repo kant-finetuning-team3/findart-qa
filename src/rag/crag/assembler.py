@@ -5,17 +5,16 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from src.baseline import load_baseline
+from src.evaluation.io import text_hash
+from src.evaluation.reporting import is_stripped_header_artifact
 from src.rag.crag.chunking import Chunk
 from src.rag.crag.hybrid_retriever import DocCandidate
 from src.rag.crag.structure_db import (
     FilingStructure,
     StructureCatalog,
-    is_table_divider,
     tokenize_hybrid_lexical,
 )
-from src.baseline import load_baseline
-from src.evaluation.io import text_hash
-from src.evaluation.reporting import is_stripped_header_artifact
 from src.rag.parsing import allocate_char_budgets
 
 _MULTIDOC_GUIDE = (
@@ -23,9 +22,7 @@ _MULTIDOC_GUIDE = (
     "질문의 대상 회사·항목과 일치하는 후보 문서만 근거로 삼아 답하고, "
     "근거가 없으면 문서에 근거가 없다고 답하세요."
 )
-_RATIO_OR_TOTAL_RE = re.compile(
-    r"비중|비율|점유율|합계|총계|소계|전체|총\s*매출|증감|대비|차이"
-)
+_RATIO_OR_TOTAL_RE = re.compile(r"비중|비율|점유율|합계|총계|소계|전체|총\s*매출|증감|대비|차이")
 
 
 def _joined_raw_length(raw_lines: list[str], indices: list[int]) -> int:
@@ -64,7 +61,6 @@ def _fit_prefix_within_budget(
 ) -> list[int]:
     """예산 범위 안에서 소제목→단위→표머리글·상위행 순으로 우선 보존할 접두 줄을 선택한다."""
     raw_lines = filing.raw_lines
-    start_len = len(raw_lines[start_idx])
     heading = (
         [filing.line_section_ancestors[start_idx][-1]]
         if filing.line_section_ancestors[start_idx]
@@ -77,16 +73,10 @@ def _fit_prefix_within_budget(
         if tbl is not None and tbl.unit_line is not None and tbl.unit_line < start_idx
         else []
     )
-    headers = (
-        [hi for hi in tbl.header_lines if hi < start_idx]
-        if tbl is not None
-        else []
-    )
+    headers = [hi for hi in tbl.header_lines if hi < start_idx] if tbl is not None else []
     group_row = (
         [tbl.row_groups[start_idx]]
-        if tbl is not None
-        and start_idx in tbl.row_groups
-        and tbl.row_groups[start_idx] < start_idx
+        if tbl is not None and start_idx in tbl.row_groups and tbl.row_groups[start_idx] < start_idx
         else []
     )
 
@@ -99,7 +89,7 @@ def _fit_prefix_within_budget(
     )
     for grp in candidates:
         uniq = sorted(set(grp))
-        if _joined_raw_length(raw_lines, uniq + [start_idx]) <= max_chars:
+        if _joined_raw_length(raw_lines, [*uniq, start_idx]) <= max_chars:
             return uniq
     return []
 
@@ -118,14 +108,11 @@ def assemble_small_to_big_excerpt(
     if n_lines == 0:
         return "", []
     if len(filing.raw_text) <= max_chars:
-        return filing.raw_text, [
-            i + 1 for i, ln in enumerate(raw_lines) if ln.strip()
-        ]
+        return filing.raw_text, [i + 1 for i, ln in enumerate(raw_lines) if ln.strip()]
 
     q_tokens = set(tokenize_hybrid_lexical(query))
     weights = {
-        tok: (float(idf_map[tok]) if idf_map and tok in idf_map else 1.0)
-        for tok in q_tokens
+        tok: (float(idf_map[tok]) if idf_map and tok in idf_map else 1.0) for tok in q_tokens
     }
 
     # 1순위·2순위 대표 청크 구간에 시맨틱 보너스를 부여해 동의어 표·문단이 밀려나지 않게 한다.
@@ -193,11 +180,7 @@ def assemble_small_to_big_excerpt(
     # 선택 구간에 포함된 표의 합계행(비율/비중/합계 질의 시)과 연결 각주를 예산 안에서 추가 보존한다.
     need_totals = bool(_RATIO_OR_TOTAL_RE.search(query))
     extra_suffix: list[int] = []
-    seen_tables = {
-        filing.line_to_table[i].table_id
-        for i in win_set
-        if i in filing.line_to_table
-    }
+    seen_tables = {filing.line_to_table[i].table_id for i in win_set if i in filing.line_to_table}
     for tid in sorted(seen_tables):
         tbl = filing.tables[tid]
         if need_totals:
@@ -226,7 +209,9 @@ def assemble_small_to_big_excerpt(
             return sorted(set(pre) | set(range(s_i, e_i)) | set(suf))
 
         while (
-            _joined_raw_length(raw_lines, _merged(trial_prefix, trial_start, trial_end, extra_suffix))
+            _joined_raw_length(
+                raw_lines, _merged(trial_prefix, trial_start, trial_end, extra_suffix)
+            )
             > max_chars
             and trial_end - trial_start > 1
         ):
@@ -237,14 +222,16 @@ def assemble_small_to_big_excerpt(
                 trial_end -= 1
 
         if (
-            _joined_raw_length(raw_lines, _merged(trial_prefix, trial_start, trial_end, extra_suffix))
+            _joined_raw_length(
+                raw_lines, _merged(trial_prefix, trial_start, trial_end, extra_suffix)
+            )
             <= max_chars
         ):
             cur_prefix, cur_start, cur_end = trial_prefix, trial_start, trial_end
             kept_suffix = extra_suffix
         else:
             for ni in extra_suffix:
-                cand = kept_suffix + [ni]
+                cand = [*kept_suffix, ni]
                 if (
                     _joined_raw_length(raw_lines, _merged(cur_prefix, cur_start, cur_end, cand))
                     <= max_chars
@@ -257,9 +244,7 @@ def assemble_small_to_big_excerpt(
         excerpt = excerpt[:max_chars]
     # score_retrieval/오프라인 검증과 호환되도록 실제 발췌에 온전히 포함된 1-based 줄 번호를 기록한다.
     full_lines = [
-        i + 1
-        for i in selected
-        if raw_lines[i].strip() and raw_lines[i].strip() in excerpt
+        i + 1 for i in selected if raw_lines[i].strip() and raw_lines[i].strip() in excerpt
     ]
     return excerpt, full_lines
 
@@ -277,9 +262,7 @@ def assemble_sections_or_tables_excerpt(
     """Luna가 지정한 유효 절·표 ID 집합과 표 불변식을 결합해 원문 발췌를 조립한다."""
     raw_lines = filing.raw_lines
     if len(filing.raw_text) <= max_chars:
-        return filing.raw_text, [
-            i + 1 for i, ln in enumerate(raw_lines) if ln.strip()
-        ]
+        return filing.raw_text, [i + 1 for i, ln in enumerate(raw_lines) if ln.strip()]
 
     target_indices: set[int] = set()
     for sid in section_ids or ():
@@ -323,9 +306,7 @@ def assemble_sections_or_tables_excerpt(
                 contextual_text="",
             ),
         )
-    return assemble_small_to_big_excerpt(
-        filing, query, pseudo_chunks, max_chars, idf_map=idf_map
-    )
+    return assemble_small_to_big_excerpt(filing, query, pseudo_chunks, max_chars, idf_map=idf_map)
 
 
 def expand_document_context(
@@ -340,11 +321,8 @@ def expand_document_context(
     """H3 Bounded CRAG: SQLite 구조 DB 메타데이터를 이용해 최대 1-Hop 결정론적 확장을 수행한다."""
     raw_lines = filing.raw_lines
     n_lines = len(raw_lines)
-    if action == "expand_full_doc" or len(filing.raw_text) <= max_chars:
-        if len(filing.raw_text) <= max_chars:
-            return filing.raw_text, [
-                i + 1 for i, ln in enumerate(raw_lines) if ln.strip()
-            ]
+    if len(filing.raw_text) <= max_chars:
+        return filing.raw_text, [i + 1 for i, ln in enumerate(raw_lines) if ln.strip()]
 
     cur_zero = {li - 1 for li in current_lines_1based if 1 <= li <= n_lines}
     added: set[int] = set(cur_zero)
@@ -354,11 +332,7 @@ def expand_document_context(
         target_tids = (
             {target_id}
             if target_id is not None and 0 <= target_id < len(filing.tables)
-            else {
-                filing.line_to_table[i].table_id
-                for i in cur_zero
-                if i in filing.line_to_table
-            }
+            else {filing.line_to_table[i].table_id for i in cur_zero if i in filing.line_to_table}
         )
         for tid in target_tids:
             tbl = filing.tables[tid]
@@ -375,11 +349,7 @@ def expand_document_context(
         target_tids = (
             {target_id}
             if target_id is not None and 0 <= target_id < len(filing.tables)
-            else {
-                filing.line_to_table[i].table_id
-                for i in cur_zero
-                if i in filing.line_to_table
-            }
+            else {filing.line_to_table[i].table_id for i in cur_zero if i in filing.line_to_table}
         )
         for tid in target_tids:
             tbl = filing.tables[tid]
@@ -467,12 +437,13 @@ def assemble_multidoc_payload(
         budgets = [min(raw_lengths[0], max_doc_chars)]
     else:
         budgets = [
-            min(b, max_doc_chars)
-            for b in allocate_char_budgets(raw_lengths, total_budget, shares)
+            min(b, max_doc_chars) for b in allocate_char_budgets(raw_lengths, total_budget, shares)
         ]
 
     contexts: list[dict[str, Any]] = []
-    for rank_idx, (cand, filing, budget) in enumerate(zip(selected, filings, budgets), 1):
+    for rank_idx, (cand, filing, budget) in enumerate(
+        zip(selected, filings, budgets, strict=True), 1
+    ):
         override = (selection_overrides or {}).get(cand.document_id)
         if override and (override.get("section_ids") or override.get("table_ids")):
             excerpt, full_lines = assemble_sections_or_tables_excerpt(

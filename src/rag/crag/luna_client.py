@@ -5,10 +5,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import threading
 import time
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, Literal
 from urllib.parse import urlparse
 
@@ -271,12 +271,13 @@ class LunaClient:
             resp = client.responses.create(**kwargs)
             raw_json = resp.output_text
             # 추론 토큰 과다로 JSON이 잘린 경우 추론 강도를 한 단계 낮춰 1회 재시도한다.
-            if getattr(resp, "status", "completed") != "completed" or not raw_json:
-                if reasoning_effort in {"medium", "high"}:
-                    kwargs["reasoning"] = {"effort": "low"}
-                    kwargs["max_output_tokens"] = max(token_limit, 2400)
-                    resp = client.responses.create(**kwargs)
-                    raw_json = resp.output_text
+            if (
+                getattr(resp, "status", "completed") != "completed" or not raw_json
+            ) and reasoning_effort in {"medium", "high"}:
+                kwargs["reasoning"] = {"effort": "low"}
+                kwargs["max_output_tokens"] = max(token_limit, 2400)
+                resp = client.responses.create(**kwargs)
+                raw_json = resp.output_text
             usage_obj = getattr(resp, "usage", None)
             usage = {
                 "input_tokens": getattr(usage_obj, "input_tokens", 0) or 0,
@@ -376,9 +377,7 @@ class LunaClient:
     ) -> tuple[StageBSelection, dict[str, Any]]:
         """Stage B: 후보 선별(prune 또는 select), CRAG 충분성 판정 및 추론 모드를 1회 호출로 결정한다."""
         instructions = (
-            _STAGE_B_PRUNER_INSTRUCTIONS
-            if strategy == "prune"
-            else _STAGE_B_SELECTOR_INSTRUCTIONS
+            _STAGE_B_PRUNER_INSTRUCTIONS if strategy == "prune" else _STAGE_B_SELECTOR_INSTRUCTIONS
         )
         payload: dict[str, Any] = {
             "question": question,

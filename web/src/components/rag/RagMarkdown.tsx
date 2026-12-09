@@ -1,337 +1,281 @@
 import * as React from "react";
-import { isLineRangeOverlapping, normalizeLineSpan } from "@/lib/rag-api";
+import {
+  groupHighlightedBlocks,
+  isLineRangeOverlapping,
+  normalizeLineSpan,
+  parseInlineTokens,
+  parseMarkdownBlocks,
+  sanitizeInlineLabel,
+  type RagInlineToken,
+  type RagMarkdownBlock,
+} from "./markdownParser";
 import type { RagCitation, RagHighlightTarget } from "./types";
 
-interface RagMarkdownProps {
+export interface RagMarkdownProps {
   text: string;
   citations?: RagCitation[];
   activeSectionId?: string | null;
   onOpenCitation?: (citation: RagCitation, trigger: HTMLButtonElement) => void;
   highlightHeading?: string | null;
-  highlightLineSpan?: number[] | null;
+  highlightLineSpan?: [number, number] | number[] | null;
   highlightTargets?: RagHighlightTarget[];
+  highlightEdgeBleed?: boolean;
+  baseTextSize?: string;
   accentColor?: string;
   accentSoftColor?: string;
 }
 
-interface NormalizedLineTarget {
-  id: string;
-  label?: string;
-  span: [number, number];
-  active: boolean;
+interface InlineRenderContext {
+  citations?: RagCitation[];
+  activeSectionId?: string | null;
+  onOpenCitation?: RagMarkdownProps["onOpenCitation"];
+  accentColor: string;
+  accentSoftColor: string;
 }
 
-function renderInline(
-  line: string,
-  citations: RagCitation[] | undefined,
-  activeSectionId: string | null | undefined,
-  onOpenCitation: RagMarkdownProps["onOpenCitation"],
-  accentColor: string,
-  accentSoftColor: string,
+function renderInlineTokens(
+  tokens: RagInlineToken[],
+  ctx: InlineRenderContext,
+  keyPrefix = "t",
 ): React.ReactNode[] {
-  const tokenRe = /(\*\*[^*]+\*\*|`[^`]+`|\[(?:S)?(\d+)\])/g;
-  const nodes: React.ReactNode[] = [];
-  let lastIdx = 0;
-  let match: RegExpExecArray | null;
-  let key = 0;
-
-  while ((match = tokenRe.exec(line)) !== null) {
-    if (match.index > lastIdx) {
-      nodes.push(line.slice(lastIdx, match.index));
-    }
-    const full = match[0];
-    if (full.startsWith("**") && full.endsWith("**")) {
-      nodes.push(
-        <strong key={key++} className="font-semibold text-slate-950">
-          {full.slice(2, -2)}
-        </strong>,
-      );
-    } else if (full.startsWith("`") && full.endsWith("`")) {
-      nodes.push(
-        <code
-          key={key++}
-          className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[0.88em] text-slate-800"
-        >
-          {full.slice(1, -1)}
-        </code>,
-      );
-    } else if (match[2]) {
-      const idx = Number(match[2]) - 1;
-      const cited = citations?.[idx];
-      if (cited && onOpenCitation) {
-        const isCurrent = Boolean(activeSectionId && cited.sectionId === activeSectionId);
-        nodes.push(
-          <button
-            key={key++}
-            type="button"
-            onClick={(e) => onOpenCitation(cited, e.currentTarget)}
-            aria-current={isCurrent || undefined}
-            aria-label={`${cited.docTitle} ${cited.sectionHeading} 원문 열기`}
-            style={{
-              backgroundColor: accentSoftColor,
-              color: accentColor,
-              borderColor: isCurrent ? accentColor : "transparent",
-            }}
-            className="mx-0.5 inline-flex min-h-[22px] min-w-[24px] cursor-pointer items-center justify-center rounded-md border px-1.5 align-middle text-[11px] font-bold leading-none transition-colors hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2"
-          >
-            {idx + 1}
-          </button>,
+  return tokens.map((token, idx) => {
+    const key = `${keyPrefix}-${idx}`;
+    switch (token.type) {
+      case "text":
+        return <React.Fragment key={key}>{token.value}</React.Fragment>;
+      case "break":
+        return <br key={key} />;
+      case "strong":
+        return (
+          <strong key={key} className="font-semibold text-slate-950">
+            {renderInlineTokens(token.children, ctx, `${key}-b`)}
+          </strong>
         );
-      } else if (citations && citations.length > 0) {
-        nodes.push(
-          <span
-            key={key++}
-            style={{ backgroundColor: accentSoftColor, color: accentColor }}
-            className="mx-0.5 inline-flex min-h-[20px] min-w-[22px] items-center justify-center rounded-md px-1.5 align-middle text-[11px] font-bold leading-none"
-          >
-            {match[2]}
-          </span>,
+      case "em":
+        return (
+          <em key={key} className="italic text-slate-800">
+            {renderInlineTokens(token.children, ctx, `${key}-e`)}
+          </em>
         );
-      } else {
-        nodes.push(full);
+      case "code":
+        return (
+          <code
+            key={key}
+            className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[0.88em] text-slate-800"
+          >
+            {token.value}
+          </code>
+        );
+      case "link":
+        return (
+          <a
+            key={key}
+            href={token.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ color: ctx.accentColor }}
+            className="cursor-pointer underline decoration-slate-300 underline-offset-2 transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2"
+          >
+            {renderInlineTokens(token.children, ctx, `${key}-l`)}
+          </a>
+        );
+      case "citation": {
+        const citedIdx = token.index - 1;
+        const cited = ctx.citations?.[citedIdx];
+        if (cited && ctx.onOpenCitation) {
+          const isCurrent = Boolean(
+            ctx.activeSectionId && cited.sectionId === ctx.activeSectionId,
+          );
+          const labelDoc = sanitizeInlineLabel(cited.docTitle);
+          const labelSection = sanitizeInlineLabel(cited.sectionHeading);
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={(e) => ctx.onOpenCitation?.(cited, e.currentTarget)}
+              aria-current={isCurrent || undefined}
+              aria-label={`${labelDoc} ${labelSection} 원문 열기`}
+              style={{
+                backgroundColor: ctx.accentSoftColor,
+                color: ctx.accentColor,
+                borderColor: isCurrent ? ctx.accentColor : "transparent",
+              }}
+              className="mx-0.5 inline-flex min-h-[22px] min-w-[24px] cursor-pointer items-center justify-center rounded-md border px-1.5 align-middle text-[11px] font-bold leading-none tabular-nums transition-colors hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2"
+            >
+              {citedIdx + 1}
+            </button>
+          );
+        }
+        if (ctx.citations && ctx.citations.length > 0) {
+          return (
+            <span
+              key={key}
+              style={{
+                backgroundColor: ctx.accentSoftColor,
+                color: ctx.accentColor,
+              }}
+              className="mx-0.5 inline-flex min-h-[20px] min-w-[22px] items-center justify-center rounded-md px-1.5 align-middle text-[11px] font-bold leading-none tabular-nums"
+            >
+              {token.index}
+            </span>
+          );
+        }
+        return <React.Fragment key={key}>{token.raw}</React.Fragment>;
       }
+      default:
+        return null;
     }
-    lastIdx = match.index + full.length;
-  }
-
-  if (lastIdx < line.length) {
-    nodes.push(line.slice(lastIdx));
-  }
-  return nodes;
-}
-
-function parseTableRow(line: string): string[] {
-  return line
-    .trim()
-    .replace(/^\|/, "")
-    .replace(/\|$/, "")
-    .split("|")
-    .map((cell) => cell.trim());
-}
-
-function isTableSeparator(line: string): boolean {
-  const trimmed = line.trim();
-  if (!trimmed.includes("|")) return false;
-  const cells = parseTableRow(trimmed);
-  return cells.length > 0 && cells.every((c) => /^:?-{2,}:?$/.test(c));
-}
-
-function parseTableAlignments(line: string): Array<"left" | "center" | "right"> {
-  return parseTableRow(line).map((cell) => {
-    const trimmed = cell.trim();
-    if (trimmed.startsWith(":") && trimmed.endsWith(":")) return "center";
-    if (trimmed.endsWith(":")) return "right";
-    return "left";
   });
 }
 
-function renderFlowBlocks(
-  lines: string[],
-  citations: RagCitation[] | undefined,
-  activeSectionId: string | null | undefined,
-  onOpenCitation: RagMarkdownProps["onOpenCitation"],
-  accentColor: string,
-  accentSoftColor: string,
-  baseTextSize = "text-[15px]",
-  lineOffset = 1,
-  highlightLineSpan?: number[] | null,
-  lineTargets?: NormalizedLineTarget[],
+function renderInline(
+  text: string,
+  ctx: InlineRenderContext,
+  keyPrefix = "in",
 ): React.ReactNode[] {
-  const blocks: React.ReactNode[] = [];
-  const effectiveTargets: NormalizedLineTarget[] =
-    lineTargets && lineTargets.length > 0
-      ? lineTargets
-      : (() => {
-          const single = normalizeLineSpan(highlightLineSpan);
-          return single ? [{ id: "default", span: single, active: true }] : [];
-        })();
-  const shownBadgeTargetIds = new Set<string>();
-  let i = 0;
-  let key = 0;
+  return renderInlineTokens(parseInlineTokens(text), ctx, keyPrefix);
+}
 
-  const findMatchedTarget = (
-    blockStart: number,
-    blockEnd: number,
-  ): NormalizedLineTarget | null => {
-    if (effectiveTargets.length === 0) return null;
-    const matching = effectiveTargets.filter((target) =>
-      isLineRangeOverlapping(blockStart, blockEnd, target.span),
-    );
-    if (matching.length === 0) return null;
-    return matching.find((t) => t.active) ?? matching[0] ?? null;
-  };
+function alignClass(alignment: "left" | "center" | "right" | undefined): string {
+  if (alignment === "center") return "text-center";
+  if (alignment === "right") return "text-right";
+  return "text-left";
+}
 
-  const takeTargetBadge = (target: NormalizedLineTarget): string | null => {
-    if (!target.label || shownBadgeTargetIds.has(target.id)) return null;
-    shownBadgeTargetIds.add(target.id);
-    return target.label;
-  };
+function headingClassName(level: 1 | 2 | 3 | 4 | 5 | 6): string {
+  switch (level) {
+    case 1:
+      return "mt-1.5 text-[18px] font-bold leading-snug tracking-tight text-slate-950";
+    case 2:
+      return "mt-3 text-[16px] font-bold leading-snug tracking-tight text-slate-950";
+    case 3:
+      return "mt-2.5 text-[15px] font-bold leading-snug text-slate-900";
+    case 4:
+      return "mt-2 text-[14px] font-semibold leading-snug text-slate-900";
+    case 5:
+      return "mt-1.5 text-[13.5px] font-semibold leading-snug text-slate-800";
+    case 6:
+    default:
+      return "mt-1.5 text-[13px] font-semibold leading-snug text-slate-700";
+  }
+}
 
-  const wrapIfHighlighted = (
-    node: React.ReactNode,
-    blockStart: number,
-    blockEnd: number,
-  ): React.ReactNode => {
-    const matched = findMatchedTarget(blockStart, blockEnd);
-    if (!matched) {
-      return node;
-    }
-    const badgeLabel = takeTargetBadge(matched);
-    const isActive = matched.active;
-    return (
-      <div
-        key={`hl-${key++}`}
-        data-highlighted="true"
-        data-active-highlight={isActive ? "true" : undefined}
-        style={
-          isActive
-            ? {
-                backgroundColor: accentSoftColor,
-                borderColor: accentColor,
-              }
-            : undefined
-        }
-        className={
-          isActive
-            ? "rounded-lg border-l-[3px] px-3 py-2 transition-colors"
-            : "rounded-lg border-l-2 border-slate-300 bg-slate-50/90 px-3 py-2 transition-colors"
-        }
-      >
-        {badgeLabel ? (
-          <div className="mb-1.5 flex items-center gap-1.5">
-            <span
-              style={
-                isActive
-                  ? { backgroundColor: accentColor, color: "#ffffff" }
-                  : { backgroundColor: "#e2e8f0", color: "#334155" }
-              }
-              className="inline-flex h-5 items-center rounded-md px-1.5 text-[10px] font-bold tabular-nums"
-            >
-              {badgeLabel}
-            </span>
-          </div>
-        ) : null}
-        {node}
-      </div>
-    );
-  };
+function formatLineSpanLabel(span: [number, number]): string {
+  return span[0] === span[1] ? `${span[0]}행` : `${span[0]}~${span[1]}행`;
+}
 
-  while (i < lines.length) {
-    const trimmed = lines[i].trim();
-    if (!trimmed) {
-      i += 1;
-      continue;
+function renderMarkdownBlock(
+  block: RagMarkdownBlock,
+  key: string,
+  ctx: InlineRenderContext,
+  baseTextSize: string,
+  highlightTarget?: RagHighlightTarget | null,
+): React.ReactNode {
+  switch (block.type) {
+    case "heading": {
+      const Tag =
+        block.level === 1
+          ? "h2"
+          : block.level === 2
+            ? "h3"
+            : block.level === 3
+              ? "h4"
+              : block.level === 4
+                ? "h5"
+                : "h6";
+      return (
+        <Tag key={key} className={headingClassName(block.level)}>
+          {renderInline(block.text, ctx, `${key}-h`)}
+        </Tag>
+      );
     }
 
-    const blockStartLine = lineOffset + i;
+    case "table": {
+      const colCount = block.hasHeader
+        ? block.headers.length
+        : Math.max(0, ...block.rows.map((r) => r.cells.length));
+      const colIndexes = Array.from({ length: colCount }, (_, i) => i);
+      const targetSpan = highlightTarget
+        ? normalizeLineSpan(highlightTarget.span ?? highlightTarget.lineSpan)
+        : null;
+      const isPartialTable = Boolean(
+        targetSpan &&
+          (block.startLine < targetSpan[0] || block.endLine > targetSpan[1]),
+      );
+      const isActiveTarget = Boolean(highlightTarget?.active);
+      const headerRowHighlighted = Boolean(
+        isPartialTable &&
+          targetSpan &&
+          block.headerLine !== null &&
+          isLineRangeOverlapping(block.headerLine, block.headerLine, targetSpan),
+      );
 
-    // Markdown table: header row + separator row
-    if (
-      trimmed.includes("|") &&
-      i + 1 < lines.length &&
-      isTableSeparator(lines[i + 1])
-    ) {
-      const headers = parseTableRow(lines[i]);
-      const alignments = parseTableAlignments(lines[i + 1]);
-      const rows: Array<{ cells: string[]; lineNum: number }> = [];
-      i += 2;
-      while (i < lines.length) {
-        const nextLine = lines[i].trim();
-        if (!nextLine || !nextLine.includes("|")) break;
-        const parsedCells = parseTableRow(lines[i]);
-        if (parsedCells.length < 2 && headers.length >= 2) break;
-        rows.push({ cells: parsedCells, lineNum: lineOffset + i });
-        i += 1;
-      }
-      const blockEndLine = lineOffset + i - 1;
-      const tableTarget = findMatchedTarget(blockStartLine, blockEndLine);
-      const tableBadge = tableTarget ? takeTargetBadge(tableTarget) : null;
-      const alignClass = (idx: number) =>
-        alignments[idx] === "center"
-          ? "text-center"
-          : alignments[idx] === "right"
-            ? "text-right"
-            : "text-left";
-      blocks.push(
+      return (
         <div
-          key={key++}
-          data-highlighted={tableTarget ? "true" : undefined}
-          data-active-highlight={tableTarget?.active ? "true" : undefined}
-          style={
-            tableTarget?.active
-              ? { borderColor: accentColor }
-              : undefined
-          }
+          key={key}
           className={
-            tableTarget && !tableTarget.active
-              ? "max-w-full overflow-x-auto rounded-xl border border-slate-300 bg-white"
+            highlightTarget
+              ? "max-w-full overflow-x-auto rounded-lg border border-slate-200/90 bg-white"
               : "max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-white"
           }
         >
-          {tableBadge ? (
-            <div className="border-b border-slate-100 bg-slate-50/70 px-3 py-1.5">
-              <span
-                style={
-                  tableTarget?.active
-                    ? { backgroundColor: accentColor, color: "#ffffff" }
-                    : { backgroundColor: "#e2e8f0", color: "#334155" }
-                }
-                className="inline-flex h-5 items-center rounded-md px-1.5 text-[10px] font-bold tabular-nums"
-              >
-                {tableBadge}
-              </span>
-            </div>
-          ) : null}
-          <table className="w-full min-w-[380px] border-collapse text-left text-[13px]">
-            <thead>
-              <tr className="border-b border-slate-200 bg-slate-50/90 text-xs font-bold text-slate-700">
-                {headers.map((h, hIdx) => (
-                  <th
-                    key={hIdx}
-                    scope="col"
-                    className={`px-3 py-2.5 whitespace-nowrap tabular-nums ${alignClass(hIdx)}`}
-                  >
-                    {renderInline(
-                      h,
-                      citations,
-                      activeSectionId,
-                      onOpenCitation,
-                      accentColor,
-                      accentSoftColor,
-                    )}
-                  </th>
-                ))}
-              </tr>
-            </thead>
+          <table className="w-full min-w-[360px] border-collapse text-left text-[13px]">
+            {block.hasHeader && block.headers.length > 0 ? (
+              <thead>
+                <tr
+                  style={
+                    headerRowHighlighted && isActiveTarget
+                      ? { backgroundColor: ctx.accentSoftColor }
+                      : undefined
+                  }
+                  className={
+                    headerRowHighlighted && !isActiveTarget
+                      ? "border-b border-slate-200 bg-slate-100/90 text-xs font-bold text-slate-800"
+                      : "border-b border-slate-200 bg-slate-50/90 text-xs font-bold text-slate-700"
+                  }
+                >
+                  {block.headers.map((h, hIdx) => (
+                    <th
+                      key={hIdx}
+                      scope="col"
+                      className={`px-3 py-2.5 whitespace-nowrap tabular-nums ${alignClass(block.alignments[hIdx])}`}
+                    >
+                      {renderInline(h, ctx, `${key}-th-${hIdx}`)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+            ) : null}
             <tbody>
-              {rows.map((row, rIdx) => {
-                const rowTarget = findMatchedTarget(row.lineNum, row.lineNum);
+              {block.rows.map((row, rIdx) => {
+                const rowHighlighted = Boolean(
+                  isPartialTable &&
+                    targetSpan &&
+                    isLineRangeOverlapping(row.line, row.line, targetSpan),
+                );
                 return (
                   <tr
                     key={rIdx}
                     style={
-                      rowTarget?.active
-                        ? { backgroundColor: accentSoftColor }
+                      rowHighlighted && isActiveTarget
+                        ? { backgroundColor: ctx.accentSoftColor }
                         : undefined
                     }
                     className={
-                      rowTarget && !rowTarget.active
-                        ? "border-b border-slate-100 bg-slate-50/80 last:border-b-0"
+                      rowHighlighted && !isActiveTarget
+                        ? "border-b border-slate-100 bg-slate-100/80 last:border-b-0"
                         : "border-b border-slate-100 last:border-b-0"
                     }
                   >
-                    {headers.map((_, cIdx) => (
+                    {colIndexes.map((cIdx) => (
                       <td
                         key={cIdx}
-                        className={`px-3 py-2 align-top text-slate-700 leading-relaxed tabular-nums ${alignClass(cIdx)}`}
+                        className={`px-3 py-2 align-top leading-relaxed tabular-nums text-slate-700 ${alignClass(block.alignments[cIdx])}`}
                       >
                         {renderInline(
                           row.cells[cIdx] ?? "",
-                          citations,
-                          activeSectionId,
-                          onOpenCitation,
-                          accentColor,
-                          accentSoftColor,
+                          ctx,
+                          `${key}-td-${rIdx}-${cIdx}`,
                         )}
                       </td>
                     ))}
@@ -340,154 +284,65 @@ function renderFlowBlocks(
               })}
             </tbody>
           </table>
-        </div>,
+        </div>
       );
-      continue;
     }
 
-    // Bullet list
-    if (/^[-*•]\s+/.test(trimmed)) {
-      const items: string[] = [];
-      while (i < lines.length && /^[-*•]\s+/.test(lines[i].trim())) {
-        items.push(lines[i].trim().replace(/^[-*•]\s+/, ""));
-        i += 1;
-      }
-      const blockEndLine = lineOffset + i - 1;
-      blocks.push(
-        wrapIfHighlighted(
-          <ul key={key++} className={`list-disc space-y-1.5 pl-5 leading-[1.7] ${baseTextSize}`}>
-            {items.map((item, idx) => (
-              <li key={idx}>
-                {renderInline(
-                  item,
-                  citations,
-                  activeSectionId,
-                  onOpenCitation,
-                  accentColor,
-                  accentSoftColor,
-                )}
+    case "list": {
+      const ListTag = block.ordered ? "ol" : "ul";
+      const baseListClass = block.ordered ? "list-decimal" : "list-disc";
+      return (
+        <ListTag
+          key={key}
+          className={`${baseListClass} space-y-1.5 pl-5 leading-[1.7] text-slate-800 ${baseTextSize}`}
+        >
+          {block.items.map((item, idx) => {
+            const nestedDepth = Math.min(item.depth, 5);
+            const nestedMarker =
+              !block.ordered && nestedDepth === 1
+                ? "list-[circle]"
+                : !block.ordered && nestedDepth >= 2
+                  ? "list-[square]"
+                  : "";
+            return (
+              <li
+                key={idx}
+                style={
+                  nestedDepth > 0
+                    ? { marginLeft: `${nestedDepth * 16}px` }
+                    : undefined
+                }
+                className={nestedMarker || undefined}
+              >
+                {renderInline(item.text, ctx, `${key}-li-${idx}`)}
               </li>
-            ))}
-          </ul>,
-          blockStartLine,
-          blockEndLine,
-        ),
+            );
+          })}
+        </ListTag>
       );
-      continue;
     }
 
-    // Ordered list
-    if (/^\d+[.)]\s+/.test(trimmed)) {
-      const items: string[] = [];
-      while (i < lines.length && /^\d+[.)]\s+/.test(lines[i].trim())) {
-        items.push(lines[i].trim().replace(/^\d+[.)]\s+/, ""));
-        i += 1;
-      }
-      const blockEndLine = lineOffset + i - 1;
-      blocks.push(
-        wrapIfHighlighted(
-          <ol key={key++} className={`list-decimal space-y-1.5 pl-5 leading-[1.7] ${baseTextSize}`}>
-            {items.map((item, idx) => (
-              <li key={idx}>
-                {renderInline(
-                  item,
-                  citations,
-                  activeSectionId,
-                  onOpenCitation,
-                  accentColor,
-                  accentSoftColor,
-                )}
-              </li>
-            ))}
-          </ol>,
-          blockStartLine,
-          blockEndLine,
-        ),
+    case "blockquote":
+      return (
+        <blockquote
+          key={key}
+          style={{ borderColor: ctx.accentColor }}
+          className="border-l-[3px] pl-3.5 text-[13.5px] leading-relaxed text-slate-600"
+        >
+          {renderInline(block.lines.join(" "), ctx, `${key}-bq`)}
+        </blockquote>
       );
-      continue;
-    }
 
-    // Blockquote
-    if (trimmed.startsWith("> ")) {
-      const quotes: string[] = [];
-      while (i < lines.length && lines[i].trim().startsWith("> ")) {
-        quotes.push(lines[i].trim().slice(2));
-        i += 1;
-      }
-      const blockEndLine = lineOffset + i - 1;
-      blocks.push(
-        wrapIfHighlighted(
-          <blockquote
-            key={key++}
-            style={{ borderColor: accentColor }}
-            className="border-l-[3px] pl-3.5 text-[13.5px] leading-relaxed text-slate-600"
-          >
-            {quotes.join(" ")}
-          </blockquote>,
-          blockStartLine,
-          blockEndLine,
-        ),
+    case "paragraph":
+      return (
+        <p key={key} className={`leading-[1.75] text-slate-800 ${baseTextSize}`}>
+          {renderInline(block.text, ctx, `${key}-p`)}
+        </p>
       );
-      continue;
-    }
 
-    // Headings inside general chat responses
-    const hMatch = /^(#{1,3})\s+(.+)$/.exec(trimmed);
-    if (hMatch) {
-      const level = hMatch[1].length;
-      const Tag = level === 1 ? "h2" : level === 2 ? "h3" : "h4";
-      blocks.push(
-        wrapIfHighlighted(
-          <Tag
-            key={key++}
-            className={
-              level === 1
-                ? "mt-1 text-lg font-bold tracking-tight text-slate-950"
-                : "mt-3 text-[15px] font-bold leading-snug text-slate-900"
-            }
-          >
-            {hMatch[2].trim()}
-          </Tag>,
-          blockStartLine,
-          blockStartLine,
-        ),
-      );
-      i += 1;
-      continue;
-    }
-
-    // Paragraph
-    const paraLines: string[] = [trimmed];
-    i += 1;
-    while (
-      i < lines.length &&
-      lines[i].trim() &&
-      !/^(#{1,3}\s+|[-*•]\s+|\d+[.)]\s+|>\s+)/.test(lines[i].trim()) &&
-      !(lines[i].trim().includes("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1]))
-    ) {
-      paraLines.push(lines[i].trim());
-      i += 1;
-    }
-    const blockEndLine = lineOffset + i - 1;
-    blocks.push(
-      wrapIfHighlighted(
-        <p key={key++} className={`leading-[1.75] text-slate-800 ${baseTextSize}`}>
-          {renderInline(
-            paraLines.join(" "),
-            citations,
-            activeSectionId,
-            onOpenCitation,
-            accentColor,
-            accentSoftColor,
-          )}
-        </p>,
-        blockStartLine,
-        blockEndLine,
-      ),
-    );
+    default:
+      return null;
   }
-
-  return blocks;
 }
 
 export function RagMarkdown({
@@ -498,50 +353,142 @@ export function RagMarkdown({
   highlightHeading,
   highlightLineSpan,
   highlightTargets,
+  highlightEdgeBleed = false,
+  baseTextSize,
   accentColor = "#1d4354",
   accentSoftColor = "#e9f2f6",
 }: RagMarkdownProps) {
-  const lines = text.split(/\r?\n/);
+  const ctx: InlineRenderContext = {
+    citations,
+    activeSectionId,
+    onOpenCitation,
+    accentColor,
+    accentSoftColor,
+  };
 
-  const normalizedLineTargets: NormalizedLineTarget[] = (highlightTargets ?? []).flatMap(
-    (target): NormalizedLineTarget[] => {
-      const span = normalizeLineSpan(target.lineSpan);
-      if (!span) return [];
-      return [
-        {
-          id: target.id,
-          label: target.label,
-          span,
-          active: Boolean(target.active),
-        },
-      ];
-    },
-  );
+  // 행 범위 하이라이트 타깃 해석 (highlightTargets가 highlightLineSpan보다 우선)
+  const effectiveTargets: Array<RagHighlightTarget & { span: [number, number] }> = [];
+  if (highlightTargets && highlightTargets.length > 0) {
+    for (const target of highlightTargets) {
+      const normalized = normalizeLineSpan(target.span ?? target.lineSpan);
+      if (normalized) {
+        effectiveTargets.push({ ...target, span: normalized, lineSpan: normalized });
+      }
+    }
+  } else if (highlightLineSpan) {
+    const normalized = normalizeLineSpan(highlightLineSpan);
+    if (normalized) {
+      effectiveTargets.push({
+        id: "active-line-span",
+        span: normalized,
+        lineSpan: normalized,
+        active: true,
+      });
+    }
+  }
 
-  // 라인 범위 하이라이트 모드: 공시 원문 전체를 블록 단위로 렌더링하며 활성/형제 발췌 구간을 강조한다.
-  if (normalizedLineTargets.length > 0 || highlightLineSpan !== undefined) {
+  // 모드 1: 행 범위 연속 단일 하이라이트 밴드 모드
+  if (effectiveTargets.length > 0) {
+    const docTextSize = baseTextSize ?? "text-[13.5px]";
+    const blocks = parseMarkdownBlocks(text, 1);
+    const groups = groupHighlightedBlocks(blocks, effectiveTargets);
+
     return (
-      <div className="grid gap-3 break-words [overflow-wrap:anywhere]">
-        {renderFlowBlocks(
-          lines,
-          citations,
-          activeSectionId,
-          onOpenCitation,
-          accentColor,
-          accentSoftColor,
-          "text-[13.5px]",
-          1,
-          highlightLineSpan,
-          normalizedLineTargets,
-        )}
+      <div className="space-y-3 break-words [overflow-wrap:anywhere]">
+        {groups.map((group, gIdx) => {
+          if (!group.target) {
+            return (
+              <div key={`plain-${gIdx}`} className="space-y-2.5">
+                {group.blocks.map((block, bIdx) =>
+                  renderMarkdownBlock(
+                    block,
+                    `g-${gIdx}-b-${bIdx}`,
+                    ctx,
+                    docTextSize,
+                  ),
+                )}
+              </div>
+            );
+          }
+
+          const isActive = Boolean(group.target.active);
+          const bandLabel = group.target.label
+            ? sanitizeInlineLabel(group.target.label)
+            : "근거 발췌";
+          const normalizedSpan = normalizeLineSpan(
+            group.target.span ?? group.target.lineSpan,
+          );
+          const spanLabel = normalizedSpan
+            ? formatLineSpanLabel(normalizedSpan)
+            : null;
+
+          const activeBandPadding = highlightEdgeBleed
+            ? "-mx-4 border-l-[3px] py-2.5 pl-[13px] pr-4"
+            : "-mx-3 rounded-r-lg border-l-[3px] py-2.5 pl-[9px] pr-3";
+          const inactiveBandPadding = highlightEdgeBleed
+            ? "-mx-4 border-l-2 border-slate-300 bg-slate-50/85 py-2.5 pl-[14px] pr-4"
+            : "-mx-3 rounded-r-lg border-l-2 border-slate-300 bg-slate-50/85 py-2.5 pl-[10px] pr-3";
+
+          return (
+            <div
+              key={`band-${group.target.id}-${gIdx}`}
+              data-highlighted="true"
+              data-active-highlight={isActive ? "true" : undefined}
+              style={
+                isActive
+                  ? {
+                      borderColor: accentColor,
+                      backgroundColor: accentSoftColor,
+                    }
+                  : undefined
+              }
+              className={`scroll-mt-4 transition-colors ${
+                isActive ? activeBandPadding : inactiveBandPadding
+              }`}
+            >
+              <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                <span
+                  style={
+                    isActive
+                      ? { backgroundColor: accentColor, color: "#ffffff" }
+                      : undefined
+                  }
+                  className={
+                    isActive
+                      ? "inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-bold leading-none tabular-nums"
+                      : "inline-flex items-center rounded bg-slate-200 px-1.5 py-0.5 text-[11px] font-bold leading-none tabular-nums text-slate-700"
+                  }
+                >
+                  {bandLabel}
+                </span>
+                {spanLabel ? (
+                  <span className="text-[11px] font-medium tabular-nums text-slate-500">
+                    {spanLabel}
+                  </span>
+                ) : null}
+              </div>
+              <div className="space-y-2.5">
+                {group.blocks.map((block, bIdx) =>
+                  renderMarkdownBlock(
+                    block,
+                    `g-${gIdx}-b-${bIdx}`,
+                    ctx,
+                    docTextSize,
+                    group.target,
+                  ),
+                )}
+              </div>
+            </div>
+          );
+        })}
       </div>
     );
   }
 
-  const headingTargets = (highlightTargets ?? []).filter((t) => Boolean(t.heading));
-
-  // Document viewer / studio preview mode: group ## headings into highlightable section cards
-  if (highlightHeading !== undefined || headingTargets.length > 0) {
+  // 모드 2: 하위 호환 헤딩 기반 섹션 카드 뷰어 모드
+  if (highlightHeading !== undefined) {
+    const docTextSize = baseTextSize ?? "text-[13.5px]";
+    const lines = text.split(/\r?\n/);
     const sections: Array<{ heading: string | null; bodyLines: string[] }> = [];
     let current: { heading: string | null; bodyLines: string[] } = {
       heading: null,
@@ -565,45 +512,46 @@ export function RagMarkdown({
       sections.push(current);
     }
 
+    const normalizedHighlight = highlightHeading
+      ? sanitizeInlineLabel(highlightHeading)
+      : null;
+
     return (
       <div className="grid gap-3 break-words [overflow-wrap:anywhere]">
         {sections.map((sec, idx) => {
+          const secBlocks = parseMarkdownBlocks(sec.bodyLines.join("\n"), 1);
           if (!sec.heading) {
             return (
-              <div key={idx} className="grid gap-2.5">
-                {renderFlowBlocks(
-                  sec.bodyLines,
-                  citations,
-                  activeSectionId,
-                  onOpenCitation,
-                  accentColor,
-                  accentSoftColor,
-                  "text-[13.5px]",
+              <div key={idx} className="space-y-2.5">
+                {secBlocks.map((block, bIdx) =>
+                  renderMarkdownBlock(
+                    block,
+                    `sec-${idx}-b-${bIdx}`,
+                    ctx,
+                    docTextSize,
+                  ),
                 )}
               </div>
             );
           }
 
-          const matchedTargets = headingTargets.filter(
-            (target) =>
-              target.heading &&
-              (sec.heading === target.heading || sec.heading!.includes(target.heading)),
-          );
-          const matchedTarget =
-            matchedTargets.find((t) => t.active) ?? matchedTargets[0] ?? null;
-          const legacyHighlighted = Boolean(
+          const cleanHeading = sanitizeInlineLabel(sec.heading);
+          const isHighlighted = Boolean(
             highlightHeading &&
-              (sec.heading === highlightHeading || sec.heading.includes(highlightHeading)),
+              (sec.heading === highlightHeading ||
+                sec.heading.includes(highlightHeading) ||
+                (normalizedHighlight &&
+                  (cleanHeading === normalizedHighlight ||
+                    cleanHeading.includes(normalizedHighlight)))),
           );
-          const isHighlighted = Boolean(matchedTarget || legacyHighlighted);
-          const isActive = Boolean(matchedTarget?.active || (!matchedTarget && legacyHighlighted));
+
           return (
             <section
               key={idx}
               data-highlighted={isHighlighted ? "true" : undefined}
-              data-active-highlight={isActive ? "true" : undefined}
+              data-active-highlight={isHighlighted ? "true" : undefined}
               style={
-                isActive
+                isHighlighted
                   ? {
                       backgroundColor: accentSoftColor,
                       borderColor: accentColor,
@@ -611,42 +559,25 @@ export function RagMarkdown({
                   : undefined
               }
               className={
-                isActive
-                  ? "rounded-xl border p-4 transition-colors"
-                  : isHighlighted
-                    ? "rounded-xl border border-slate-300 bg-slate-50/90 p-4 transition-colors"
-                    : "rounded-xl border border-slate-200/80 bg-white p-4"
+                isHighlighted
+                  ? "scroll-mt-4 rounded-xl border p-4 transition-colors"
+                  : "rounded-xl border border-slate-200/80 bg-white p-4"
               }
             >
-              <div className="flex items-center gap-2">
-                {matchedTarget?.label ? (
-                  <span
-                    style={
-                      isActive
-                        ? { backgroundColor: accentColor, color: "#ffffff" }
-                        : { backgroundColor: "#e2e8f0", color: "#334155" }
-                    }
-                    className="inline-flex h-5 shrink-0 items-center rounded-md px-1.5 text-[10px] font-bold tabular-nums"
-                  >
-                    {matchedTarget.label}
-                  </span>
-                ) : null}
-                <h3
-                  style={isActive ? { color: accentColor } : undefined}
-                  className="text-[14px] font-bold leading-snug text-slate-900"
-                >
-                  {sec.heading}
-                </h3>
-              </div>
-              <div className="mt-2.5 grid gap-2.5 text-slate-700">
-                {renderFlowBlocks(
-                  sec.bodyLines,
-                  citations,
-                  activeSectionId,
-                  onOpenCitation,
-                  accentColor,
-                  accentSoftColor,
-                  "text-[13.5px]",
+              <h3
+                style={isHighlighted ? { color: accentColor } : undefined}
+                className="text-[14px] font-bold leading-snug text-slate-900"
+              >
+                {renderInline(sec.heading, ctx, `sec-${idx}-h`)}
+              </h3>
+              <div className="mt-2.5 space-y-2.5 text-slate-700">
+                {secBlocks.map((block, bIdx) =>
+                  renderMarkdownBlock(
+                    block,
+                    `sec-${idx}-b-${bIdx}`,
+                    ctx,
+                    docTextSize,
+                  ),
                 )}
               </div>
             </section>
@@ -656,17 +587,13 @@ export function RagMarkdown({
     );
   }
 
-  // Standard chat message rendering
+  // 모드 3: 일반 채팅 메시지 렌더링
+  const chatTextSize = baseTextSize ?? "text-[15px]";
+  const blocks = parseMarkdownBlocks(text, 1);
   return (
-    <div className="grid gap-3 break-words [overflow-wrap:anywhere]">
-      {renderFlowBlocks(
-        lines,
-        citations,
-        activeSectionId,
-        onOpenCitation,
-        accentColor,
-        accentSoftColor,
-        "text-[15px]",
+    <div className="space-y-3 break-words [overflow-wrap:anywhere]">
+      {blocks.map((block, bIdx) =>
+        renderMarkdownBlock(block, `chat-b-${bIdx}`, ctx, chatTextSize),
       )}
     </div>
   );

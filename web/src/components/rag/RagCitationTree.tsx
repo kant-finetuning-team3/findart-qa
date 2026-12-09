@@ -1,231 +1,330 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowUpRight, ChevronDown, ChevronRight } from "lucide-react";
 import { groupCitations } from "./citationGrouping";
+import {
+  formatSnippetPreview,
+  normalizeLineSpan,
+  sanitizeInlineLabel,
+} from "./markdownParser";
 import type {
   RagCitation,
   RagCitationGroupBy,
   RagCitationNumbering,
-  RagThemeConfig,
+  RagNumberedCitation,
 } from "./types";
 
 export interface RagCitationTreeProps {
   citations: RagCitation[];
-  activeSectionId?: string | null;
   activeCitationId?: string | null;
+  activeSectionId?: string | null;
+  onOpenCitation: (citation: RagCitation, trigger: HTMLButtonElement) => void;
   groupBy?: RagCitationGroupBy;
   numbering?: RagCitationNumbering;
-  theme: RagThemeConfig;
-  onOpenCitation: (citation: RagCitation, trigger: HTMLButtonElement) => void;
+  accentColor?: string;
+  accentSoftColor?: string;
+  title?: string;
 }
 
-function formatExcerptPrimaryLabel(citation: RagCitation): string {
-  if (citation.excerptLabel?.trim()) {
-    return citation.excerptLabel.trim();
+function isItemActive(
+  item: RagNumberedCitation,
+  activeCitationId?: string | null,
+  activeSectionId?: string | null,
+): boolean {
+  if (activeSectionId) {
+    return item.citation.sectionId === activeSectionId;
   }
-  if (citation.lineSpan && citation.lineSpan.length >= 2) {
-    const start = Math.min(citation.lineSpan[0], citation.lineSpan[1]);
-    const end = Math.max(citation.lineSpan[0], citation.lineSpan[1]);
-    return `${start}~${end}행`;
+  if (activeCitationId) {
+    return item.citation.id === activeCitationId;
   }
-  return citation.sectionHeading.split(" · ")[0] || citation.sectionHeading;
+  return false;
 }
 
-function formatSnippetPreview(snippet: string): string {
-  return snippet
-    .replace(/[#>*`|]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+function resolveExcerptHeading(citation: RagCitation): string {
+  const raw =
+    citation.excerptLabel ||
+    citation.sectionHeading?.split(" · ")[0] ||
+    citation.sectionHeading ||
+    "본문 발췌";
+  return sanitizeInlineLabel(raw);
+}
+
+function formatLineSpanText(
+  lineSpan?: [number, number] | number[] | null,
+): string | null {
+  const normalized = normalizeLineSpan(lineSpan);
+  if (!normalized) return null;
+  return normalized[0] === normalized[1]
+    ? `${normalized[0]}행`
+    : `${normalized[0]}~${normalized[1]}행`;
 }
 
 export function RagCitationTree({
   citations,
-  activeSectionId,
   activeCitationId,
+  activeSectionId,
+  onOpenCitation,
   groupBy = "docId",
   numbering = "hierarchical",
-  theme,
-  onOpenCitation,
+  accentColor = "#1d4354",
+  accentSoftColor = "#e9f2f6",
+  title = "참고한 원문",
 }: RagCitationTreeProps) {
   const groups = useMemo(
     () => groupCitations(citations, { groupBy, numbering }),
     [citations, groupBy, numbering],
   );
+
+  // 기본 펼침 상태: 사용자가 명시적으로 접은 그룹 키만 기록
   const [collapsedKeys, setCollapsedKeys] = useState<Record<string, boolean>>({});
 
-  // 본문 인라인 [1]/[S2] 클릭 등으로 외부 활성 발췌가 바뀌면 접힌 부모 그룹을 자동 펼친다.
+  // 외부에서 활성 인용이 바뀌면 접혀 있던 부모 그룹을 자동으로 펼친다.
   useEffect(() => {
-    if (!activeSectionId && !activeCitationId) return;
-    const ownerGroup = groups.find((group) =>
-      group.items.some(
-        (item) =>
-          (activeSectionId && item.citation.sectionId === activeSectionId) ||
-          (activeCitationId && item.citation.id === activeCitationId),
-      ),
+    if (!activeCitationId && !activeSectionId) return;
+    const activeGroup = groups.find(
+      (group) =>
+        group.items.length >= 2 &&
+        group.items.some((item) =>
+          isItemActive(item, activeCitationId, activeSectionId),
+        ),
     );
-    if (!ownerGroup) return;
+    if (!activeGroup) return;
+    const gKey = activeGroup.groupKey ?? activeGroup.key;
     setCollapsedKeys((prev) => {
-      if (!prev[ownerGroup.key]) return prev;
+      if (!prev[gKey]) return prev;
       const next = { ...prev };
-      delete next[ownerGroup.key];
+      delete next[gKey];
       return next;
     });
-  }, [activeSectionId, activeCitationId, groups]);
+  }, [activeCitationId, activeSectionId, groups]);
 
   if (groups.length === 0) return null;
 
-  const isCitationActive = (citation: RagCitation): boolean => {
-    if (activeSectionId) return citation.sectionId === activeSectionId;
-    if (activeCitationId) return citation.id === activeCitationId;
-    return false;
-  };
-
-  const toggleGroup = (key: string) => {
+  const toggleGroup = (groupKey: string) => {
     setCollapsedKeys((prev) => ({
       ...prev,
-      [key]: !prev[key],
+      [groupKey]: !prev[groupKey],
     }));
   };
 
   return (
-    <div className="grid max-w-full min-w-0 gap-2">
-      {groups.map((group) => {
-        // 발췌 1건 문서는 토글 없이 1클릭 직행 행으로 표시한다.
-        if (group.items.length === 1) {
-          const item = group.items[0]!;
-          const c = item.citation;
-          const isSelected = isCitationActive(c);
-          const metaLabel = formatExcerptPrimaryLabel(c);
-          return (
-            <button
-              key={`${group.key}-${c.sectionId}`}
-              type="button"
-              onClick={(e) => onOpenCitation(c, e.currentTarget)}
-              aria-current={isSelected || undefined}
-              style={
-                isSelected
-                  ? {
-                      borderColor: theme.accent,
-                      backgroundColor: theme.accentSoft,
-                    }
-                  : undefined
-              }
-              className="flex min-h-9 w-full max-w-full min-w-0 cursor-pointer items-center gap-2 overflow-hidden rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-xs text-slate-800 transition-colors hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2"
-            >
-              <span
-                style={{
-                  backgroundColor: theme.accentSoft,
-                  color: theme.accent,
-                }}
-                className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-md px-1 text-[11px] font-bold tabular-nums"
+    <div className="mt-1 min-w-0 max-w-full border-t border-slate-100 pt-3">
+      <p className="mb-2 text-[11px] font-semibold text-slate-500">{title}</p>
+
+      <div className="grid min-w-0 max-w-full gap-2">
+        {groups.map((group) => {
+          const gKey = group.groupKey ?? group.key;
+          const cleanDocTitle = sanitizeInlineLabel(group.docTitle);
+          const metaParts = [group.company, group.department, group.docType]
+            .filter((part): part is string => Boolean(part && part.trim()))
+            .map((part) => sanitizeInlineLabel(part));
+
+          // 단일 발췌 문서: 트리 토글 없이 1클릭 바로 열기
+          if (group.items.length === 1) {
+            const item = group.items[0];
+            const active = isItemActive(item, activeCitationId, activeSectionId);
+            const headingLabel = resolveExcerptHeading(item.citation);
+            const preview = formatSnippetPreview(item.citation.snippet);
+            const spanText = formatLineSpanText(item.citation.lineSpan);
+            const badgeNum = item.displayIndex ?? item.displayNumber;
+
+            return (
+              <button
+                key={`${gKey}-${item.citation.sectionId || item.citation.id || item.globalIndex}`}
+                type="button"
+                onClick={(e) => onOpenCitation(item.citation, e.currentTarget)}
+                aria-current={active ? "true" : undefined}
+                style={
+                  active
+                    ? {
+                        borderColor: accentColor,
+                        backgroundColor: accentSoftColor,
+                      }
+                    : undefined
+                }
+                className="group flex w-full min-w-0 max-w-full cursor-pointer items-start gap-2.5 overflow-hidden rounded-xl border border-slate-200 bg-white px-3 py-2 text-left transition-colors hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2"
               >
-                {item.displayNumber}
-              </span>
-              <span className="min-w-0 flex-1 truncate font-semibold text-slate-900">
-                {c.docTitle}
-              </span>
-              {metaLabel ? (
-                <span className="hidden shrink-0 text-[11px] text-slate-500 tabular-nums sm:inline">
-                  {metaLabel}
+                <span
+                  style={
+                    active
+                      ? { backgroundColor: accentColor, color: "#ffffff" }
+                      : { backgroundColor: accentSoftColor, color: accentColor }
+                  }
+                  className="mt-0.5 inline-flex min-h-5 min-w-5 shrink-0 items-center justify-center rounded px-1 text-[11px] font-bold leading-none tabular-nums"
+                >
+                  {badgeNum}
                 </span>
-              ) : null}
-              <ArrowUpRight className="size-3.5 shrink-0 text-slate-400" aria-hidden="true" />
-            </button>
+
+                <span className="min-w-0 flex-1">
+                  <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                    <span className="truncate text-xs font-semibold text-slate-900">
+                      {cleanDocTitle}
+                    </span>
+                    {headingLabel && headingLabel !== cleanDocTitle ? (
+                      <span className="truncate text-[11px] text-slate-500">
+                        {headingLabel}
+                      </span>
+                    ) : null}
+                    {spanText ? (
+                      <span className="shrink-0 text-[11px] tabular-nums text-slate-400">
+                        {spanText}
+                      </span>
+                    ) : null}
+                  </span>
+                  {preview ? (
+                    <span className="mt-0.5 line-clamp-1 block text-[11.5px] leading-relaxed text-slate-500">
+                      {preview}
+                    </span>
+                  ) : null}
+                </span>
+
+                <ArrowUpRight
+                  className="mt-0.5 size-3.5 shrink-0 text-slate-400 transition-colors group-hover:text-slate-700"
+                  aria-hidden="true"
+                />
+              </button>
+            );
+          }
+
+          // 다중 발췌 문서: 접이식 번호 트리 (기본 펼침)
+          const isExpanded = !collapsedKeys[gKey];
+          const hasActiveChild = group.items.some((item) =>
+            isItemActive(item, activeCitationId, activeSectionId),
           );
-        }
 
-        const isCollapsed = Boolean(collapsedKeys[group.key]);
-        const hasActiveChild = group.items.some((item) => isCitationActive(item.citation));
-
-        return (
-          <div
-            key={group.key}
-            style={hasActiveChild ? { borderColor: theme.accent } : undefined}
-            className="max-w-full min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white transition-colors"
-          >
-            <button
-              type="button"
-              aria-expanded={!isCollapsed}
-              onClick={() => toggleGroup(group.key)}
-              className="flex min-h-9 w-full max-w-full min-w-0 cursor-pointer items-center gap-2 px-3 py-2 text-left text-xs text-slate-800 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
+          return (
+            <div
+              key={gKey}
+              style={hasActiveChild ? { borderColor: accentColor } : undefined}
+              className="min-w-0 max-w-full overflow-hidden rounded-xl border border-slate-200 bg-white transition-colors"
             >
-              <span
-                style={{
-                  backgroundColor: theme.accentSoft,
-                  color: theme.accent,
-                }}
-                className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-md px-1 text-[11px] font-bold tabular-nums"
+              <button
+                type="button"
+                aria-expanded={isExpanded}
+                onClick={() => toggleGroup(gKey)}
+                className="flex w-full min-w-0 cursor-pointer items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
               >
-                {group.groupIndex}
-              </span>
-              <span className="min-w-0 flex-1 truncate font-semibold text-slate-900">
-                {group.docTitle}
-              </span>
-              <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 tabular-nums">
-                발췌 {group.items.length}건
-              </span>
-              {isCollapsed ? (
-                <ChevronRight className="size-3.5 shrink-0 text-slate-400" aria-hidden="true" />
-              ) : (
-                <ChevronDown className="size-3.5 shrink-0 text-slate-400" aria-hidden="true" />
-              )}
-            </button>
+                {isExpanded ? (
+                  <ChevronDown
+                    className="size-3.5 shrink-0 text-slate-500"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <ChevronRight
+                    className="size-3.5 shrink-0 text-slate-500"
+                    aria-hidden="true"
+                  />
+                )}
 
-            {!isCollapsed ? (
-              <div className="border-t border-slate-100 bg-slate-50/40 px-2.5 py-2">
-                <div className="grid min-w-0 gap-1 border-l border-slate-200 pl-2.5">
-                  {group.items.map((item) => {
-                    const c = item.citation;
-                    const isSelected = isCitationActive(c);
-                    const primaryLabel = formatExcerptPrimaryLabel(c);
-                    const preview = formatSnippetPreview(c.snippet);
-                    return (
-                      <button
-                        key={`${group.key}-${c.sectionId}`}
-                        type="button"
-                        onClick={(e) => onOpenCitation(c, e.currentTarget)}
-                        aria-current={isSelected || undefined}
-                        style={
-                          isSelected
-                            ? {
-                                borderColor: theme.accent,
-                                backgroundColor: theme.accentSoft,
-                              }
-                            : undefined
-                        }
-                        className="flex min-h-8 w-full max-w-full min-w-0 cursor-pointer items-center gap-2 overflow-hidden rounded-lg border border-transparent bg-white px-2.5 py-1.5 text-left text-xs text-slate-800 transition-colors hover:border-slate-200 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2"
-                      >
-                        <span
-                          style={{
-                            backgroundColor: isSelected ? theme.accent : theme.accentSoft,
-                            color: isSelected ? "#ffffff" : theme.accent,
-                          }}
-                          className="inline-flex h-5 shrink-0 items-center justify-center rounded-md px-1.5 text-[11px] font-bold tabular-nums"
+                <span
+                  style={{
+                    backgroundColor: accentSoftColor,
+                    color: accentColor,
+                  }}
+                  className="inline-flex min-h-5 min-w-5 shrink-0 items-center justify-center rounded px-1 text-[11px] font-bold leading-none tabular-nums"
+                >
+                  {group.groupIndex}
+                </span>
+
+                <span className="min-w-0 flex-1 truncate text-xs font-semibold text-slate-900">
+                  {cleanDocTitle}
+                </span>
+
+                {metaParts.length > 0 ? (
+                  <span className="hidden max-w-[140px] shrink-0 truncate text-[11px] text-slate-500 sm:inline">
+                    {metaParts[0]}
+                  </span>
+                ) : null}
+
+                <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-slate-600">
+                  발췌 {group.items.length}건
+                </span>
+              </button>
+
+              {isExpanded ? (
+                <div className="border-t border-slate-100 bg-slate-50/40 px-3 py-2">
+                  <div className="ml-2 grid min-w-0 gap-1.5 border-l-2 border-slate-200 pl-3">
+                    {group.items.map((item) => {
+                      const active = isItemActive(
+                        item,
+                        activeCitationId,
+                        activeSectionId,
+                      );
+                      const headingLabel = resolveExcerptHeading(item.citation);
+                      const preview = formatSnippetPreview(
+                        item.citation.snippet,
+                      );
+                      const spanText = formatLineSpanText(
+                        item.citation.lineSpan,
+                      );
+                      const badgeNum = item.displayIndex ?? item.displayNumber;
+
+                      return (
+                        <button
+                          key={`${gKey}-${item.citation.sectionId || item.citation.id || item.itemIndex}`}
+                          type="button"
+                          onClick={(e) =>
+                            onOpenCitation(item.citation, e.currentTarget)
+                          }
+                          aria-current={active ? "true" : undefined}
+                          style={
+                            active
+                              ? {
+                                  borderColor: accentColor,
+                                  backgroundColor: accentSoftColor,
+                                }
+                              : undefined
+                          }
+                          className="group flex w-full min-w-0 max-w-full cursor-pointer items-start gap-2 overflow-hidden rounded-lg border border-slate-200/80 bg-white px-2.5 py-2 text-left transition-colors hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2"
                         >
-                          {item.displayNumber}
-                        </span>
-                        <span className="shrink-0 font-semibold text-slate-800 tabular-nums">
-                          {primaryLabel}
-                        </span>
-                        {preview ? (
-                          <span className="min-w-0 flex-1 truncate text-[11px] text-slate-500">
-                            {preview}
+                          <span
+                            style={
+                              active
+                                ? {
+                                    backgroundColor: accentColor,
+                                    color: "#ffffff",
+                                  }
+                                : {
+                                    backgroundColor: accentSoftColor,
+                                    color: accentColor,
+                                  }
+                            }
+                            className="mt-0.5 inline-flex shrink-0 items-center justify-center rounded px-1.5 py-0.5 text-[11px] font-bold leading-none tabular-nums"
+                          >
+                            {badgeNum}
                           </span>
-                        ) : (
-                          <span className="min-w-0 flex-1" />
-                        )}
-                        <ArrowUpRight
-                          className="size-3.5 shrink-0 text-slate-400"
-                          aria-hidden="true"
-                        />
-                      </button>
-                    );
-                  })}
+
+                          <span className="min-w-0 flex-1">
+                            <span className="flex min-w-0 items-center gap-1.5">
+                              <span className="truncate text-xs font-medium text-slate-900">
+                                {headingLabel}
+                              </span>
+                              {spanText ? (
+                                <span className="shrink-0 text-[11px] tabular-nums text-slate-400">
+                                  {spanText}
+                                </span>
+                              ) : null}
+                            </span>
+                            {preview ? (
+                              <span className="mt-0.5 line-clamp-2 block break-words text-[11.5px] leading-relaxed text-slate-600 [overflow-wrap:anywhere]">
+                                {preview}
+                              </span>
+                            ) : null}
+                          </span>
+
+                          <ArrowUpRight
+                            className="mt-0.5 size-3.5 shrink-0 text-slate-400 transition-colors group-hover:text-slate-700"
+                            aria-hidden="true"
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            ) : null}
-          </div>
-        );
-      })}
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

@@ -1,9 +1,14 @@
-import { useEffect, useRef } from "react";
-import { Building2, FileText, X } from "lucide-react";
+import { useEffect, useMemo, useRef } from "react";
+import { Building2, FilePenLine, X } from "lucide-react";
+import { buildSourceHighlightTargets } from "./citationGrouping";
+import {
+  formatSnippetPreview,
+  normalizeLineSpan,
+  sanitizeInlineLabel,
+} from "./markdownParser";
 import { RagMarkdown } from "./RagMarkdown";
 import type {
   RagCitation,
-  RagHighlightTarget,
   RagNumberedCitation,
   RagPortalDoc,
   RagThemeConfig,
@@ -13,62 +18,51 @@ export interface RagSourcePanelProps {
   citation: RagCitation;
   doc: RagPortalDoc | null;
   theme: RagThemeConfig;
-  canEditDocuments?: boolean;
   siblingCitations?: RagNumberedCitation[];
-  onSelectCitation?: (citation: RagCitation) => void;
+  canEditDocuments?: boolean;
   onClose: () => void;
   onEditDocument?: (docId: string) => void;
+  onSelectCitation?: (citation: RagCitation) => void;
 }
 
 export function RagSourcePanel({
   citation,
   doc,
   theme,
-  siblingCitations = [],
-  onSelectCitation,
+  siblingCitations,
+  canEditDocuments = false,
   onClose,
+  onEditDocument,
+  onSelectCitation,
 }: RagSourcePanelProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
 
+  const highlightTargets = useMemo(
+    () => buildSourceHighlightTargets(citation, siblingCitations),
+    [citation, siblingCitations],
+  );
+
+  const hasSiblingJumpBar = Boolean(
+    siblingCitations && siblingCitations.length > 1 && onSelectCitation,
+  );
+  const headerTitle = sanitizeInlineLabel(doc?.title ?? citation.docTitle);
+
   useEffect(() => {
     const container = viewportRef.current;
     if (!container) return;
-    const raf = window.requestAnimationFrame(() => {
-      const highlighted =
-        container.querySelector<HTMLElement>('[data-active-highlight="true"]') ??
-        container.querySelector<HTMLElement>('[data-highlighted="true"]');
-      if (highlighted) {
-        highlighted.scrollIntoView({ behavior: "smooth", block: "center" });
-      } else {
-        container.scrollTo({ top: 0 });
-      }
-    });
-    return () => window.cancelAnimationFrame(raf);
-  }, [citation]);
-
-  const highlightTargets: RagHighlightTarget[] =
-    siblingCitations.length > 0
-      ? siblingCitations
-          .filter((item) => item.citation.docId === citation.docId)
-          .map((item) => ({
-            id: item.citation.sectionId,
-            label: item.displayNumber,
-            heading: item.citation.sectionHeading,
-            lineSpan: item.citation.lineSpan,
-            active: item.citation.sectionId === citation.sectionId,
-          }))
-      : [
-          {
-            id: citation.sectionId,
-            heading: citation.sectionHeading,
-            lineSpan: citation.lineSpan,
-            active: true,
-          },
-        ];
-
-  const companyLabel = citation.company || doc?.department || "";
-  const docTypeLabel = citation.docType || doc?.category || "";
+    const activeHighlighted = container.querySelector<HTMLElement>(
+      '[data-active-highlight="true"]',
+    );
+    const highlighted =
+      activeHighlighted ??
+      container.querySelector<HTMLElement>('[data-highlighted="true"]');
+    if (highlighted) {
+      highlighted.scrollIntoView({ behavior: "smooth", block: "start" });
+    } else {
+      container.scrollTo({ top: 0 });
+    }
+  }, [citation, doc?.id]);
 
   return (
     <aside
@@ -79,21 +73,29 @@ export function RagSourcePanel({
           onClose();
         }
       }}
-      className="flex h-full w-full flex-col border-l border-slate-200 bg-[#f4f7f9] lg:w-[440px] xl:w-[480px]"
+      className="flex h-full w-full flex-col border-l border-slate-200 bg-[#f4f7f9]"
     >
       <header className="flex min-h-[58px] flex-none items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3">
         <div className="min-w-0">
           <p className="text-[11px] font-semibold text-slate-500">
-            참고 공시 원문
-            {companyLabel ? ` · ${companyLabel}` : ""}
-            {docTypeLabel ? ` · ${docTypeLabel}` : ""}
+            참고 원문{doc ? ` · ${doc.department} · ${doc.version}` : ""}
           </p>
           <h2 className="truncate text-sm font-bold text-slate-900">
-            {doc?.title ?? citation.docTitle}
+            {headerTitle}
           </h2>
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
+          {canEditDocuments && doc && onEditDocument ? (
+            <button
+              type="button"
+              onClick={() => onEditDocument(doc.id)}
+              className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-950"
+            >
+              <FilePenLine className="size-3.5" aria-hidden="true" />
+              <span>문서 편집</span>
+            </button>
+          ) : null}
           <button
             ref={closeRef}
             type="button"
@@ -106,31 +108,63 @@ export function RagSourcePanel({
         </div>
       </header>
 
-      {siblingCitations.length >= 2 && onSelectCitation ? (
-        <div className="flex flex-none flex-wrap items-center gap-1.5 border-b border-slate-200 bg-slate-50/80 px-5 py-2">
+      {hasSiblingJumpBar && siblingCitations ? (
+        <div
+          className="flex flex-none items-center gap-1.5 overflow-x-auto border-b border-slate-200 bg-slate-50/90 px-4 py-2"
+          role="navigation"
+          aria-label="이 문서의 다른 발췌로 이동"
+        >
           {siblingCitations.map((item) => {
-            const isSelected = item.citation.sectionId === citation.sectionId;
+            const isActive =
+              item.citation.sectionId === citation.sectionId ||
+              Boolean(citation.id && item.citation.id === citation.id);
+            const rawLabel =
+              item.citation.excerptLabel ||
+              item.citation.sectionHeading.split(" · ")[0] ||
+              item.citation.sectionHeading ||
+              "본문 발췌";
+            const chipLabel = sanitizeInlineLabel(rawLabel);
+            const span = normalizeLineSpan(item.citation.lineSpan);
+            const spanHint = span
+              ? span[0] === span[1]
+                ? `${span[0]}행`
+                : `${span[0]}~${span[1]}행`
+              : null;
+            const badgeNum = item.displayIndex ?? item.displayNumber;
+
             return (
               <button
-                key={item.citation.sectionId}
+                key={`${item.citation.sectionId || item.citation.id}-${item.itemIndex}`}
                 type="button"
-                onClick={() => onSelectCitation(item.citation)}
-                aria-current={isSelected || undefined}
+                onClick={() => onSelectCitation?.(item.citation)}
+                aria-current={isActive ? "true" : undefined}
+                title={spanHint ? `${chipLabel} (${spanHint})` : chipLabel}
                 style={
-                  isSelected
+                  isActive
                     ? {
-                        backgroundColor: theme.accent,
                         borderColor: theme.accent,
-                        color: "#ffffff",
+                        backgroundColor: theme.accentSoft,
+                        color: theme.accent,
                       }
                     : undefined
                 }
-                className="inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-700 tabular-nums transition-colors hover:border-slate-300 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2"
+                className={`inline-flex min-h-7 max-w-[220px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 ${
+                  isActive
+                    ? "font-semibold"
+                    : "border-slate-200 bg-white font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-100 hover:text-slate-950"
+                }`}
               >
-                <span>[{item.displayNumber}]</span>
-                <span className="max-w-[140px] truncate">
-                  {item.citation.excerptLabel || item.citation.sectionHeading}
+                <span
+                  style={
+                    isActive
+                      ? { backgroundColor: theme.accent, color: "#ffffff" }
+                      : { backgroundColor: theme.accentSoft, color: theme.accent }
+                  }
+                  className="inline-flex min-h-4 min-w-4 shrink-0 items-center justify-center rounded px-1 text-[10px] font-bold leading-none tabular-nums"
+                >
+                  {badgeNum}
                 </span>
+                <span className="truncate">{chipLabel}</span>
               </button>
             );
           })}
@@ -143,58 +177,38 @@ export function RagSourcePanel({
             <div className="rounded-xl border border-slate-200 bg-white p-3.5 text-xs text-slate-600">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
-                  <Building2 className="size-3.5" style={{ color: theme.accent }} aria-hidden="true" />
-                  <span>{companyLabel || doc.contact}</span>
+                  <Building2
+                    className="size-3.5"
+                    style={{ color: theme.accent }}
+                    aria-hidden="true"
+                  />
+                  <span>{doc.contact}</span>
                 </span>
-                {docTypeLabel ? (
-                  <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
-                    <FileText className="size-3" aria-hidden="true" />
-                    {docTypeLabel}
-                  </span>
-                ) : null}
+                <span className="text-[11px] text-slate-500">개정 {doc.updated}</span>
               </div>
-              {citation.lineSpan && citation.lineSpan.length >= 2 ? (
-                <p className="mt-1.5 font-mono text-[11px] text-slate-500 tabular-nums">
-                  근거 구간: {citation.lineSpan[0]}~{citation.lineSpan[1]}행
-                </p>
-              ) : null}
+              <p className="mt-1.5 text-[11px] text-slate-500">처리 경로: {doc.menuPath}</p>
             </div>
 
-            <RagMarkdown
-              text={doc.markdown}
-              highlightHeading={citation.sectionHeading}
-              highlightTargets={highlightTargets}
-              accentColor={theme.accent}
-              accentSoftColor={theme.accentSoft}
-            />
+            <div className="overflow-hidden rounded-xl border border-slate-200 bg-white px-4 py-4">
+              <RagMarkdown
+                text={doc.markdown}
+                highlightHeading={citation.sectionHeading}
+                highlightLineSpan={citation.lineSpan}
+                highlightTargets={highlightTargets}
+                highlightEdgeBleed
+                accentColor={theme.accent}
+                accentSoftColor={theme.accentSoft}
+              />
+            </div>
           </div>
         ) : (
-          <div className="grid gap-3">
-            <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm leading-relaxed text-slate-700">
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                {companyLabel ? (
-                  <span className="font-semibold text-slate-800">{companyLabel}</span>
-                ) : null}
-                {docTypeLabel ? (
-                  <span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
-                    {docTypeLabel}
-                  </span>
-                ) : null}
-                {citation.lineSpan && citation.lineSpan.length >= 2 ? (
-                  <span className="font-mono text-[11px] tabular-nums">
-                    {citation.lineSpan[0]}~{citation.lineSpan[1]}행
-                  </span>
-                ) : null}
-              </div>
-              <h3 className="mt-2 font-bold text-slate-900">{citation.sectionHeading}</h3>
-              <div className="mt-3">
-                <RagMarkdown
-                  text={citation.snippet}
-                  accentColor={theme.accent}
-                  accentSoftColor={theme.accentSoft}
-                />
-              </div>
-            </div>
+          <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm leading-relaxed text-slate-700">
+            <h3 className="font-bold text-slate-900">
+              {sanitizeInlineLabel(citation.sectionHeading)}
+            </h3>
+            <p className="mt-2 whitespace-pre-line">
+              {formatSnippetPreview(citation.snippet) || citation.snippet}
+            </p>
           </div>
         )}
       </div>

@@ -1,3 +1,4 @@
+import { sanitizeInlineLabel } from "@/components/rag/markdownParser";
 import type {
   RagCitation,
   RagHighlightTarget,
@@ -19,8 +20,8 @@ export function buildSourceHighlightTargets(
   if (sameDocSiblings.length > 0) {
     return sameDocSiblings.map((item) => ({
       id: item.citation.sectionId,
-      label: item.displayNumber,
-      heading: item.citation.sectionHeading,
+      label: sanitizeInlineLabel(item.displayNumber),
+      heading: sanitizeInlineLabel(item.citation.sectionHeading),
       lineSpan: item.citation.lineSpan,
       active: item.citation.sectionId === citation.sectionId,
     }));
@@ -29,7 +30,7 @@ export function buildSourceHighlightTargets(
   return [
     {
       id: citation.sectionId,
-      heading: citation.sectionHeading,
+      heading: sanitizeInlineLabel(citation.sectionHeading),
       lineSpan: citation.lineSpan,
       active: true,
     },
@@ -44,9 +45,11 @@ export function formatSiblingChipLabel(citation: RagCitation): string {
   if (span) {
     return `${span[0]}~${span[1]}행`;
   }
-  const trimmedLabel = citation.excerptLabel?.trim();
+  const trimmedLabel = citation.excerptLabel
+    ? sanitizeInlineLabel(citation.excerptLabel)
+    : "";
   if (trimmedLabel) {
     return trimmedLabel;
   }
-  return citation.sectionHeading;
+  return sanitizeInlineLabel(citation.sectionHeading);
 }

@@ -19,7 +19,7 @@ from experimentals.u_10o0o.rag.adaptive_crag.structure_db import (
 from src.baseline import load_baseline
 from src.evaluation.io import text_hash
 from src.evaluation.reporting import is_stripped_header_artifact
-from src.rag import _allocate_char_budgets
+from src.rag import allocate_char_budgets
 
 _MULTIDOC_PRECISION_GUIDE = (
     "다음은 질문과 관련해 정밀 발췌된 후보 공시 근거들입니다. "
@@ -574,7 +574,7 @@ def assemble_precision_payload(
             shares = (0.60, 0.40) if len(selected_evs) == 2 else (0.48, 0.30, 0.22)
             budgets = [
                 min(b, multi_doc_per_doc_cap)
-                for b in _allocate_char_budgets(raw_lens, multi_doc_total_chars, shares)
+                for b in allocate_char_budgets(raw_lens, multi_doc_total_chars, shares)
             ]
 
     contexts: list[dict[str, Any]] = []

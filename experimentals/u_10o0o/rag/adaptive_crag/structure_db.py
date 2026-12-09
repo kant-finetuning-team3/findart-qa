@@ -12,12 +12,12 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 from src.rag import (
-    _is_footnote_line,
-    _is_heading_line,
-    _is_table_line,
-    _is_unit_line,
     document_source_metadata,
     format_document_title,
+    is_footnote_line,
+    is_heading_line,
+    is_table_line,
+    is_unit_line,
     strip_particle,
 )
 
@@ -199,7 +199,7 @@ class FilingStructure:
 
         for idx, norm in enumerate(self.norm_lines):
             raw_s = self.raw_lines[idx].strip()
-            if _is_heading_line(raw_s):
+            if is_heading_line(raw_s):
                 m = _HEADING_LEVEL_RE.fullmatch(norm)
                 if m and m.group(1):
                     title = m.group(2).strip()
@@ -280,11 +280,11 @@ class FilingStructure:
         idx = 0
         table_id = 0
         while idx < n_lines:
-            if not _is_table_line(self.raw_lines[idx]):
+            if not is_table_line(self.raw_lines[idx]):
                 idx += 1
                 continue
             start = idx
-            while idx < n_lines and _is_table_line(self.raw_lines[idx]):
+            while idx < n_lines and is_table_line(self.raw_lines[idx]):
                 idx += 1
             end = idx
             table = self._build_table(table_id, start, end)
@@ -362,11 +362,11 @@ class FilingStructure:
         unit_line: int | None = None
         for probe in range(start - 1, max(-1, start - 6), -1):
             norm_s = self.norm_lines[probe]
-            if _is_table_line(self.raw_lines[probe]) or _is_heading_line(
+            if is_table_line(self.raw_lines[probe]) or is_heading_line(
                 self.raw_lines[probe]
             ):
                 break
-            if _UNIT_RE.match(norm_s) or _is_unit_line(norm_s):
+            if _UNIT_RE.match(norm_s) or is_unit_line(norm_s):
                 unit_line = probe
                 break
 
@@ -376,11 +376,11 @@ class FilingStructure:
             norm_s = self.norm_lines[probe]
             if not norm_s:
                 continue
-            if _is_table_line(self.raw_lines[probe]) or _is_heading_line(
+            if is_table_line(self.raw_lines[probe]) or is_heading_line(
                 self.raw_lines[probe]
             ):
                 break
-            if _NOTE_PREFIX_RE.match(norm_s) or _is_footnote_line(norm_s):
+            if _NOTE_PREFIX_RE.match(norm_s) or is_footnote_line(norm_s):
                 note_lines.append(probe)
             else:
                 break

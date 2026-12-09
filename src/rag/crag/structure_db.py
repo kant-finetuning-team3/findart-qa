@@ -11,13 +11,13 @@ import sqlite3
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from src.rag import (
-    _is_footnote_line,
-    _is_heading_line,
-    _is_table_line,
-    _is_unit_line,
+from src.rag.parsing import (
     document_source_metadata,
     format_document_title,
+    is_footnote_line,
+    is_heading_line,
+    is_table_line,
+    is_unit_line,
     strip_particle,
 )
 
@@ -25,7 +25,7 @@ from src.rag import (
 _BR_TAG_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
 _MULTI_SPACE_RE = re.compile(r"[ \t]{2,}")
 _CODE_RE = re.compile(r"(?:회사코드|종목코드|기업코드|법인코드)[*\s:：|]*(\d{6})(?!\d)")
-_ACRONYM_RE = re.compile(r"(?<![A-Za-z0-9])[A-Z][A-Z0-9&]{1,11}(?![A-Za-z0-9])")
+ACRONYM_RE = re.compile(r"(?<![A-Za-z0-9])[A-Z][A-Z0-9&]{1,11}(?![A-Za-z0-9])")
 _WORD_RE = re.compile(r"[a-z]+(?:&[a-z]+)?|\d+(?:[,.]\d+)*|[가-힣]+", re.I)
 
 _HEADING_LEVEL_RE = re.compile(r"^(#{1,6})\s+(.+)|^\*\*([^*]{2,100})\*\*$")
@@ -44,7 +44,7 @@ _KEY_COORDS = {
 }
 
 # 검증된 한국어 약칭 카탈로그 (모호한 'SK' 등은 의도적으로 제외)
-_VERIFIED_ALIASES = {
+VERIFIED_ALIASES = {
     "한전": "한국전력",
     "현대차": "현대자동차",
     "엘지전자": "LG전자",
@@ -178,7 +178,7 @@ class FilingStructure:
 
         for idx, norm in enumerate(self.norm_lines):
             raw_s = self.raw_lines[idx].strip()
-            if _is_heading_line(raw_s):
+            if is_heading_line(raw_s):
                 m = _HEADING_LEVEL_RE.fullmatch(norm)
                 if m and m.group(1):
                     level = len(m.group(1))
@@ -259,11 +259,11 @@ class FilingStructure:
         idx = 0
         table_id = 0
         while idx < n_lines:
-            if not _is_table_line(self.raw_lines[idx]):
+            if not is_table_line(self.raw_lines[idx]):
                 idx += 1
                 continue
             start = idx
-            while idx < n_lines and _is_table_line(self.raw_lines[idx]):
+            while idx < n_lines and is_table_line(self.raw_lines[idx]):
                 idx += 1
             end = idx
             table = self._build_table(table_id, start, end)
@@ -341,11 +341,11 @@ class FilingStructure:
         unit_line: int | None = None
         for probe in range(start - 1, max(-1, start - 6), -1):
             norm_s = self.norm_lines[probe]
-            if _is_table_line(self.raw_lines[probe]) or _is_heading_line(
+            if is_table_line(self.raw_lines[probe]) or is_heading_line(
                 self.raw_lines[probe]
             ):
                 break
-            if _UNIT_RE.match(norm_s) or _is_unit_line(norm_s):
+            if _UNIT_RE.match(norm_s) or is_unit_line(norm_s):
                 unit_line = probe
                 break
 
@@ -355,11 +355,11 @@ class FilingStructure:
             norm_s = self.norm_lines[probe]
             if not norm_s:
                 continue
-            if _is_table_line(self.raw_lines[probe]) or _is_heading_line(
+            if is_table_line(self.raw_lines[probe]) or is_heading_line(
                 self.raw_lines[probe]
             ):
                 break
-            if _NOTE_PREFIX_RE.match(norm_s) or _is_footnote_line(norm_s):
+            if _NOTE_PREFIX_RE.match(norm_s) or is_footnote_line(norm_s):
                 note_lines.append(probe)
             else:
                 break
@@ -501,7 +501,7 @@ class StructureCatalog:
                 )
             for code in set(_CODE_RE.findall(doc["text"])):
                 labeled_codes.append((did, code))
-            acronyms.update(_ACRONYM_RE.findall(doc["text"]))
+            acronyms.update(ACRONYM_RE.findall(doc["text"]))
 
             for sec in filing.sections:
                 sec_rows.append(
@@ -642,8 +642,8 @@ class StructureCatalog:
     ) -> tuple[list[dict[str, Any]], bool]:
         """오타·약칭 후보 문자열을 발행사 카탈로그와 대조해 순위와 단독 확정 여부를 반환한다."""
         clean = (raw or "").strip()
-        if clean in _VERIFIED_ALIASES and _VERIFIED_ALIASES[clean] in self.companies:
-            mapped = _VERIFIED_ALIASES[clean]
+        if clean in VERIFIED_ALIASES and VERIFIED_ALIASES[clean] in self.companies:
+            mapped = VERIFIED_ALIASES[clean]
             return [{"company": mapped, "similarity": 1.0}], True
 
         ranks = sorted(

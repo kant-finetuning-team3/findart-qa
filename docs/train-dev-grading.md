@@ -42,7 +42,7 @@ python3 scripts/evaluate.py check-key --key "$KEY"
 - ID 중복, 빈 목록, 다른 분할 ID 혼합은 오류로 중단된다. 키 해시는 정렬된 문항 기준이므로 ID 순서는 무관하다.
 - 새 문항의 키 초안을 만들 때는 `make-key --split test --ids … --version … --out …`를 쓰며, `--endpoint`/`--model`/`--revision`을 주면 초안을 자동 작성한다. 서명 감사는 `check-key --key … --require-reviewed`를 사용한다.
 - 다른 위치의 준비 데이터를 쓰면 `select-key`, `make-key`, `check-key`, `prepare`에 `--prepared`를 전달한다.
-- **고정 RAG 평가 입력 생성 (`scripts/prepare_rag_eval.py`)**: 공용 `src/rag.py`의 `top1_p0`(단일문서 P0 호환, 5,200자) 및 `top3_multidoc`(상위 3후보, 10,800자) 프리셋으로 모델 입력과 헤더 포함 `contexts`를 고정 JSONL로 생성한다(기본 출력 `data/evaluation/rag_eval_sets/`). `build-inputs`에서 `--split dev`는 개인 Dev ID 파일(`--ids`) 지정이 필수이며, `--ids` 생략 시 `--split test`는 `test-200.json`, `--split calibration`은 `calibration.json`을 기본 사용한다.
+- **고정 RAG 평가 입력 생성 (`scripts/prepare_rag_eval.py`)**: 공용 `src/rag/`(`src/rag/bm25.py`)의 `top1_p0`(단일문서 P0 호환, 5,200자) 및 `top3_multidoc`(상위 3후보, 10,800자) 프리셋으로 모델 입력과 헤더 포함 `contexts`를 고정 JSONL로 생성한다(기본 출력 `data/evaluation/rag_eval_sets/`). `build-inputs`에서 `--split dev`는 개인 Dev ID 파일(`--ids`) 지정이 필수이며, `--ids` 생략 시 `--split test`는 `test-200.json`, `--split calibration`은 `calibration.json`을 기본 사용한다.
 
 ```bash
 # 개인 무누수 RAG Dev 세트 추출(Test·Calibration 및 팀 합의 v14 학습 공시 그룹 자동 격리)

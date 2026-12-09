@@ -56,8 +56,7 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 │   ├── baseline.py
 │   ├── corpus.py
 │   ├── postthink.py
-│   ├── rag.py
-│   ├── rag_crag/                # 승격된 Bounded H3 Adaptive-CRAG 코어 및 교체형 DenseEncoder
+│   ├── rag/                     # 통합 공용 RAG 패키지 (parsing.py·bm25.py + 승격된 Bounded H3 Adaptive-CRAG 코어 crag/)
 │   ├── service/                 # FastAPI HTTP/SSE 서버, SQLite 스레드/예산/레이트리밋, PII 마스킹, Langfuse 트레이서
 │   ├── evaluation/              # 계층형 평가 패키지 (io, constants, catalog, packet, numeric, grading, calibration, reporting)
 │   └── evaluation_reports.py    # 하위 호환 리포팅 파사드

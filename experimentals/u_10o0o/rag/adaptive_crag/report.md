@@ -2,7 +2,7 @@
 
 - **실행 ID / 날짜**: `adaptive-crag-v1` + `precision-span-v6` + `sft-e2e-v14` · `2026-12-09`
 - **배포 SFT 모델 (고정)**: [`aicampusLLM/team03`](https://huggingface.co/aicampusLLM/team03) (`v14_a1_postthink_dual`, Base `qwen3-14b-base`, vLLM 0.11.0 `--max-model-len 8192`)
-- **비교 기준선**: [`src/rag.py`](../../../../src/rag.py) (`BM25RetrieverAssembler`: `top1_p0` / `top3_multidoc`) 및 [`company_resolution/report.md`](../company_resolution/report.md) (`issuer-rag-structure-v5`)
+- **비교 기준선**: [`src/rag/`](../../../../src/rag/) (`BM25RetrieverAssembler`: `top1_p0` / `top3_multidoc`) 및 [`company_resolution/report.md`](../company_resolution/report.md) (`issuer-rag-structure-v5`)
 - **핵심 코드·설정**:
   - 설정: [`experiments.json`](configs/experiments.json) · [`dev_v2_120_ids.json`](configs/dev_v2_120_ids.json) · [`dialogues_v2.json`](configs/dialogues_v2.json)
   - 1차(고회수 `H1~H4`): [`structure_db.py`](structure_db.py) · [`hybrid_retriever.py`](hybrid_retriever.py) · [`assembler.py`](assembler.py) · [`routing_v2.py`](routing_v2.py) · [`graph.py`](graph.py)

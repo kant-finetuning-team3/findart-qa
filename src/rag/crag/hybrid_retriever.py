@@ -14,19 +14,19 @@ from typing import Any
 
 import numpy as np
 
-from src.rag import detect_filter_company
-from src.rag_crag.chunking import Chunk, build_chunks
-from src.rag_crag.encoders import (
+from src.rag.crag.chunking import Chunk, build_chunks
+from src.rag.crag.encoders import (
     DenseEncoder,
     KureEncoder,
     OpenAIDenseEncoder,
     build_dense_encoder,
 )
-from src.rag_crag.structure_db import (
+from src.rag.crag.structure_db import (
     FilingStructure,
     StructureCatalog,
     tokenize_hybrid_lexical,
 )
+from src.rag.parsing import detect_filter_company
 
 __all__ = [
     "DenseChunkStore",

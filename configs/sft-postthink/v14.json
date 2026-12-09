@@ -44,6 +44,7 @@
       "total_examples": 529,
       "oracle_clean_uncompressed": 419,
       "rag_multidoc_disambiguation": 110,
+      "train_ids_path": "configs/sft-postthink/v14_train_ids.json",
       "leakage_checked": true,
       "strictly_excluded": [
         "data/prepared/qa_test_candidates.jsonl",

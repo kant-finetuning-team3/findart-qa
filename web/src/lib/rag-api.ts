@@ -1,0 +1,505 @@
+import { z } from "zod";
+
+export const ChatStatusSchema = z.enum([
+  "sufficient",
+  "clarify",
+  "evidence_insufficient",
+  "model_call_failed",
+  "blocked",
+]);
+export type ChatStatus = z.infer<typeof ChatStatusSchema>;
+
+export const RagProfileSchema = z.enum([
+  "adaptive_crag",
+  "hybrid_no_luna",
+  "bm25_top3",
+]);
+export type RagProfile = z.infer<typeof RagProfileSchema>;
+
+export const FeedbackRatingSchema = z.enum(["up", "down"]);
+export type FeedbackRating = z.infer<typeof FeedbackRatingSchema>;
+
+export const SourceCitationSchema = z.object({
+  source_id: z.string().nullable().optional(),
+  rank: z.number().int().nullable().optional(),
+  document_id: z.string(),
+  company: z.string(),
+  doc_type: z.string(),
+  title: z.string(),
+  excerpt: z.string(),
+  line_span: z.array(z.number().int()).default([]),
+  score: z.number().nullable().optional(),
+});
+export type SourceCitation = z.infer<typeof SourceCitationSchema>;
+
+export const CandidateTelemetrySchema = z.object({
+  rank: z.number().int(),
+  document_id: z.string(),
+  company: z.string().default(""),
+  doc_type: z.string().default(""),
+  title: z.string().default(""),
+  rrf_score: z.number().nullable().optional(),
+  bm25_rank: z.number().int().nullable().optional(),
+  dense_rank: z.number().int().nullable().optional(),
+  selected: z.boolean().default(false),
+});
+export type CandidateTelemetry = z.infer<typeof CandidateTelemetrySchema>;
+
+export const LatencyBreakdownSchema = z.object({
+  total_ms: z.number().default(0),
+  routing_ms: z.number().nullable().optional(),
+  retrieval_ms: z.number().nullable().optional(),
+  luna_ms: z.number().nullable().optional(),
+  ttft_ms: z.number().nullable().optional(),
+  generation_ms: z.number().nullable().optional(),
+});
+export type LatencyBreakdown = z.infer<typeof LatencyBreakdownSchema>;
+
+export const ChatDiagnosticsSchema = z.object({
+  profile: RagProfileSchema,
+  routing_action: z.string().nullable().optional(),
+  tracked_slots: z.record(z.string(), z.unknown()).default({}),
+  standalone_query: z.string().nullable().optional(),
+  candidates: z.array(CandidateTelemetrySchema).default([]),
+  margin_gap: z.number().nullable().optional(),
+  adaptive_skip: z.boolean().nullable().optional(),
+  crag_action: z.string().nullable().optional(),
+  hop_count: z.number().int().default(0),
+  fallback_used: z.boolean().default(false),
+  fallback_reason: z.string().nullable().optional(),
+  model_version: z.string().nullable().optional(),
+  latency_breakdown: LatencyBreakdownSchema.default({ total_ms: 0 }),
+  thinking_text: z.string().nullable().optional(),
+  usage: z.record(z.string(), z.number()).default({}),
+  trace_id: z.string().nullable().optional(),
+  langfuse_trace_url: z.string().nullable().optional(),
+});
+export type ChatDiagnostics = z.infer<typeof ChatDiagnosticsSchema>;
+
+export const ChatResponseSchema = z.object({
+  answer: z.string(),
+  sources: z.array(SourceCitationSchema).default([]),
+  model_version: z.string(),
+  latency_ms: z.number(),
+  trace_id: z.string(),
+  status: ChatStatusSchema,
+  thread_id: z.string(),
+  profile: RagProfileSchema.default("adaptive_crag"),
+  langfuse_trace_url: z.string().nullable().optional(),
+  thinking: z.string().nullable().optional(),
+  error_code: z.string().nullable().optional(),
+  error_message: z.string().nullable().optional(),
+  diagnostics: ChatDiagnosticsSchema.nullable().optional(),
+});
+export type ChatResponse = z.infer<typeof ChatResponseSchema>;
+
+export const DocumentOutlineItemSchema = z.object({
+  section_id: z.number().int(),
+  title: z.string(),
+  level: z.number().int().default(1),
+  start_line: z.number().int(),
+  end_line: z.number().int(),
+});
+export type DocumentOutlineItem = z.infer<typeof DocumentOutlineItemSchema>;
+
+export const DocumentResponseSchema = z.object({
+  document_id: z.string(),
+  company: z.string(),
+  doc_type: z.string(),
+  title: z.string(),
+  text: z.string(),
+  line_count: z.number().int(),
+  outline: z.array(DocumentOutlineItemSchema).default([]),
+  source_references: z.array(z.record(z.string(), z.unknown())).default([]),
+});
+export type DocumentResponse = z.infer<typeof DocumentResponseSchema>;
+
+export const FeedbackResponseSchema = z.object({
+  ok: z.boolean().default(true),
+  feedback_id: z.number().int(),
+  trace_id: z.string(),
+  rating: FeedbackRatingSchema,
+  langfuse_exported: z.boolean().default(false),
+});
+export type FeedbackResponse = z.infer<typeof FeedbackResponseSchema>;
+
+export const HealthResponseSchema = z.object({
+  status: z.enum(["ready", "not_ready"]),
+  ready: z.boolean(),
+  default_profile: RagProfileSchema,
+  available_profiles: z.array(RagProfileSchema).default([]),
+  document_count: z.number().int().default(0),
+  model_version: z.string().default(""),
+  llm_provider: z.string().default(""),
+  langfuse_enabled: z.boolean().default(false),
+  pin_required: z.boolean().default(false),
+  daily_chat_used: z.number().int().default(0),
+  daily_chat_limit: z.number().int().default(0),
+  reason: z.string().nullable().optional(),
+});
+export type HealthResponse = z.infer<typeof HealthResponseSchema>;
+
+export const ThreadDeleteResponseSchema = z.object({
+  deleted: z.boolean(),
+  thread_id: z.string(),
+});
+export type ThreadDeleteResponse = z.infer<typeof ThreadDeleteResponseSchema>;
+
+export const DebugPinVerifyResponseSchema = z.object({
+  ok: z.boolean(),
+  pin_required: z.boolean(),
+});
+export type DebugPinVerifyResponse = z.infer<typeof DebugPinVerifyResponseSchema>;
+
+// SSE 이벤트 스키마
+export const SSEStatusPayloadSchema = z.object({
+  stage: z.string().default("retrieving"),
+  message: z.string().default("관련 공시를 찾고 있습니다."),
+  thread_id: z.string().optional(),
+  trace_id: z.string().optional(),
+  profile: RagProfileSchema.optional(),
+});
+
+export const SSESourcesPayloadSchema = z.object({
+  sources: z.array(SourceCitationSchema).default([]),
+});
+
+export const SSEDeltaPayloadSchema = z.object({
+  delta: z.string(),
+});
+
+export type ChatStreamEvent =
+  | { event: "status"; data: z.infer<typeof SSEStatusPayloadSchema> }
+  | { event: "sources"; data: z.infer<typeof SSESourcesPayloadSchema> }
+  | { event: "thinking_delta"; data: z.infer<typeof SSEDeltaPayloadSchema> }
+  | { event: "delta"; data: z.infer<typeof SSEDeltaPayloadSchema> }
+  | { event: "diagnostics"; data: ChatDiagnostics }
+  | { event: "done"; data: ChatResponse }
+  | { event: "error"; data: ChatResponse };
+
+export class RagApiError extends Error {
+  readonly status: number;
+  readonly isRateLimit: boolean;
+  readonly detail?: string;
+
+  constructor(message: string, status: number, detail?: string) {
+    super(message);
+    this.name = "RagApiError";
+    this.status = status;
+    this.isRateLimit = status === 429;
+    this.detail = detail;
+  }
+}
+
+export interface StreamChatParams {
+  question: string;
+  threadId?: string | null;
+  profile?: RagProfile;
+  includeDiagnostics?: boolean;
+  includeThinking?: boolean;
+  debugPin?: string;
+  signal?: AbortSignal;
+  onEvent: (event: ChatStreamEvent) => void;
+}
+
+/** 단일 SSE 프레임(빈 줄로 구분된 블록)을 이벤트명과 원시 데이터 문자열로 파싱한다. */
+export function parseSseFrame(frame: string): { event: string; data: string } | null {
+  const lines = frame.replace(/\r\n/g, "\n").split("\n");
+  let eventName = "message";
+  const dataLines: string[] = [];
+
+  for (const rawLine of lines) {
+    if (!rawLine || rawLine.startsWith(":")) continue;
+    const colonIdx = rawLine.indexOf(":");
+    const field = colonIdx === -1 ? rawLine : rawLine.slice(0, colonIdx);
+    const value =
+      colonIdx === -1
+        ? ""
+        : rawLine[colonIdx + 1] === " "
+          ? rawLine.slice(colonIdx + 2)
+          : rawLine.slice(colonIdx + 1);
+
+    if (field === "event") {
+      eventName = value.trim();
+    } else if (field === "data") {
+      dataLines.push(value);
+    }
+  }
+
+  if (dataLines.length === 0) return null;
+  return { event: eventName, data: dataLines.join("\n") };
+}
+
+/** 파싱된 SSE 프레임을 Zod 스키마로 검증해 타입 안전한 ChatStreamEvent로 변환한다. */
+export function decodeSseEvent(eventName: string, rawData: string): ChatStreamEvent | null {
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(rawData);
+  } catch {
+    return null;
+  }
+
+  switch (eventName) {
+    case "status": {
+      const res = SSEStatusPayloadSchema.safeParse(parsedJson);
+      return res.success ? { event: "status", data: res.data } : null;
+    }
+    case "sources": {
+      const res = SSESourcesPayloadSchema.safeParse(parsedJson);
+      return res.success ? { event: "sources", data: res.data } : null;
+    }
+    case "thinking_delta": {
+      const res = SSEDeltaPayloadSchema.safeParse(parsedJson);
+      return res.success ? { event: "thinking_delta", data: res.data } : null;
+    }
+    case "delta": {
+      const res = SSEDeltaPayloadSchema.safeParse(parsedJson);
+      return res.success ? { event: "delta", data: res.data } : null;
+    }
+    case "diagnostics": {
+      const res = ChatDiagnosticsSchema.safeParse(parsedJson);
+      return res.success ? { event: "diagnostics", data: res.data } : null;
+    }
+    case "done": {
+      const res = ChatResponseSchema.safeParse(parsedJson);
+      return res.success ? { event: "done", data: res.data } : null;
+    }
+    case "error": {
+      const res = ChatResponseSchema.safeParse(parsedJson);
+      return res.success ? { event: "error", data: res.data } : null;
+    }
+    default:
+      return null;
+  }
+}
+
+async function extractErrorDetail(res: Response): Promise<string | undefined> {
+  try {
+    const body = (await res.json()) as { detail?: unknown; message?: unknown };
+    if (typeof body.detail === "string" && body.detail.trim()) return body.detail;
+    if (typeof body.message === "string" && body.message.trim()) return body.message;
+  } catch {
+    // 본문이 JSON이 아닐 수 있으므로 무시한다.
+  }
+  return undefined;
+}
+
+function buildFriendlyHttpError(status: number, detail?: string): RagApiError {
+  if (status === 429) {
+    return new RagApiError(
+      detail || "잠시 요청이 몰려 응답을 제한하고 있습니다. 잠시 후 다시 질문해 주세요.",
+      429,
+      detail,
+    );
+  }
+  if (status === 403) {
+    return new RagApiError(
+      "점검 모드 비밀번호 확인이 필요합니다.",
+      403,
+      detail,
+    );
+  }
+  if (status === 503) {
+    return new RagApiError(
+      "공시 검색 준비가 아직 완료되지 않았습니다. 잠시 후 다시 시도해 주세요.",
+      503,
+      detail,
+    );
+  }
+  return new RagApiError(
+    detail || "요청을 처리하는 중 일시적인 오류가 발생했습니다. 다시 시도해 주세요.",
+    status,
+    detail,
+  );
+}
+
+/** POST /api/v1/chat/stream SSE 스트림을 구독하고 Zod 검증된 이벤트를 전달한다. */
+export async function streamChat({
+  question,
+  threadId,
+  profile,
+  includeDiagnostics = false,
+  includeThinking = false,
+  debugPin,
+  signal,
+  onEvent,
+}: StreamChatParams): Promise<ChatResponse | null> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Accept: "text/event-stream",
+  };
+  if (debugPin) {
+    headers["X-Debug-Pin"] = debugPin;
+  }
+
+  const payload: Record<string, unknown> = {
+    question,
+    include_diagnostics: includeDiagnostics,
+    include_thinking: includeThinking,
+  };
+  if (threadId) payload.thread_id = threadId;
+  if (profile) payload.profile = profile;
+
+  const res = await fetch("/api/v1/chat/stream", {
+    method: "POST",
+    headers,
+    body: JSON.stringify(payload),
+    signal,
+  });
+
+  if (!res.ok) {
+    const detail = await extractErrorDetail(res);
+    throw buildFriendlyHttpError(res.status, detail);
+  }
+
+  if (!res.body) {
+    throw new RagApiError("응답 스트림을 읽을 수 없습니다. 다시 시도해 주세요.", 500);
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let buffer = "";
+  let finalResponse: ChatResponse | null = null;
+
+  const flushFrames = (isFinal: boolean) => {
+    const normalized = buffer.replace(/\r\n/g, "\n");
+    const parts = normalized.split("\n\n");
+    buffer = isFinal ? "" : (parts.pop() ?? "");
+
+    for (const part of parts) {
+      if (!part.trim()) continue;
+      const frame = parseSseFrame(part);
+      if (!frame) continue;
+      const decoded = decodeSseEvent(frame.event, frame.data);
+      if (!decoded) continue;
+      if (decoded.event === "done" || decoded.event === "error") {
+        finalResponse = decoded.data;
+      }
+      onEvent(decoded);
+    }
+  };
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) {
+        buffer += decoder.decode();
+        flushFrames(true);
+        break;
+      }
+      buffer += decoder.decode(value, { stream: true });
+      flushFrames(false);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  return finalResponse;
+}
+
+/** GET /api/v1/docs/{document_id} 온디맨드 공시 원문을 조회한다. */
+export async function fetchDocument(
+  documentId: string,
+  signal?: AbortSignal,
+): Promise<DocumentResponse> {
+  const res = await fetch(`/api/v1/docs/${encodeURIComponent(documentId)}`, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+    signal,
+  });
+  if (!res.ok) {
+    const detail = await extractErrorDetail(res);
+    if (res.status === 404) {
+      throw new RagApiError("해당 공시 원문을 찾을 수 없습니다.", 404, detail);
+    }
+    throw buildFriendlyHttpError(res.status, detail);
+  }
+  const data: unknown = await res.json();
+  return DocumentResponseSchema.parse(data);
+}
+
+/** POST /api/v1/feedback 사용자 평가를 전송한다. */
+export async function sendFeedback(params: {
+  traceId: string;
+  threadId?: string | null;
+  rating: FeedbackRating;
+  comment?: string;
+}): Promise<FeedbackResponse> {
+  const res = await fetch("/api/v1/feedback", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({
+      trace_id: params.traceId,
+      thread_id: params.threadId ?? null,
+      rating: params.rating,
+      comment: params.comment ?? null,
+    }),
+  });
+  if (!res.ok) {
+    const detail = await extractErrorDetail(res);
+    throw buildFriendlyHttpError(res.status, detail);
+  }
+  const data: unknown = await res.json();
+  return FeedbackResponseSchema.parse(data);
+}
+
+/** DELETE /api/v1/threads/{thread_id} 서버에 저장된 대화 맥락을 삭제한다. */
+export async function deleteThread(threadId: string): Promise<ThreadDeleteResponse> {
+  const res = await fetch(`/api/v1/threads/${encodeURIComponent(threadId)}`, {
+    method: "DELETE",
+    headers: { Accept: "application/json" },
+  });
+  if (!res.ok) {
+    const detail = await extractErrorDetail(res);
+    throw buildFriendlyHttpError(res.status, detail);
+  }
+  const data: unknown = await res.json();
+  return ThreadDeleteResponseSchema.parse(data);
+}
+
+/** POST /api/v1/debug/verify 점검 모드 비밀번호를 검증한다. */
+export async function verifyDebugPin(pin: string): Promise<DebugPinVerifyResponse> {
+  const res = await fetch("/api/v1/debug/verify", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({ pin }),
+  });
+  if (res.status === 403) {
+    try {
+      const data: unknown = await res.json();
+      const parsed = DebugPinVerifyResponseSchema.safeParse(data);
+      if (parsed.success) return parsed.data;
+    } catch {
+      // JSON 파싱 실패 시 아래 공통 오류 처리로 넘긴다.
+    }
+    throw buildFriendlyHttpError(403);
+  }
+  if (!res.ok) {
+    const detail = await extractErrorDetail(res);
+    throw buildFriendlyHttpError(res.status, detail);
+  }
+  const data: unknown = await res.json();
+  return DebugPinVerifyResponseSchema.parse(data);
+}
+
+/** GET /api/health/ready 서비스 준비 상태를 조회한다. */
+export async function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
+  const res = await fetch("/api/health/ready", {
+    method: "GET",
+    headers: { Accept: "application/json" },
+    signal,
+  });
+  let data: unknown;
+  try {
+    data = await res.json();
+  } catch {
+    throw buildFriendlyHttpError(res.status);
+  }
+  return HealthResponseSchema.parse(data);
+}

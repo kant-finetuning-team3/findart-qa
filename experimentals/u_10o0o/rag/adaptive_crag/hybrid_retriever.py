@@ -198,6 +198,8 @@ class DocCandidate:
     dense_rank: int | None
     top_chunks: list[Chunk]
     source_references: list[dict[str, Any]]
+    bm25_score: float = 0.0
+    dense_score: float = 0.0
 
 
 class HybridContextualRetriever:
@@ -399,12 +401,17 @@ class HybridContextualRetriever:
         else:
             margin_gap = 0.0
 
-        # BM25 기준 문서 점수 격차 및 BM25-Dense 1순위 합의 여부를 함께 산출한다.
+        # BM25·Dense 원시 문서 최고 점수 및 BM25-Dense 1순위 합의 여부를 함께 산출한다.
         bm25_doc_scores: dict[int, float] = {}
         for cid, sc in bm25_hits:
             d_idx = self.chunks[cid].doc_idx
             if d_idx not in bm25_doc_scores:
-                bm25_doc_scores[d_idx] = sc
+                bm25_doc_scores[d_idx] = float(sc)
+        dense_doc_scores: dict[int, float] = {}
+        for cid, sc in dense_hits:
+            d_idx = self.chunks[cid].doc_idx
+            if d_idx not in dense_doc_scores:
+                dense_doc_scores[d_idx] = float(sc)
         bm25_sorted = sorted(bm25_doc_scores.values(), reverse=True)
         if len(bm25_sorted) >= 2 and bm25_sorted[0] > 0:
             bm25_margin_gap = round(max(0.0, (bm25_sorted[0] - bm25_sorted[1]) / bm25_sorted[0]), 6)
@@ -441,6 +448,8 @@ class HybridContextualRetriever:
                     dense_rank=doc_best_dense.get(d_idx),
                     top_chunks=doc_chunks[d_idx],
                     source_references=refs or list(doc["source_references"]),
+                    bm25_score=round(bm25_doc_scores.get(d_idx, 0.0), 6),
+                    dense_score=round(dense_doc_scores.get(d_idx, 0.0), 6),
                 )
             )
 

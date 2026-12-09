@@ -224,8 +224,13 @@ def assemble_line_span_excerpt(
     touched_tables: set[int] = set()
 
     def _attach_table_header_invariants(tbl: Any) -> None:
-        if tbl.unit_line is not None:
-            structural_invariants.add(tbl.unit_line)
+        eff_unit = (
+            tbl.unit_line
+            if tbl.unit_line is not None
+            else getattr(tbl, "inherited_unit_line", None)
+        )
+        if eff_unit is not None:
+            structural_invariants.add(eff_unit)
         structural_invariants.update(tbl.header_lines)
         structural_invariants.update(filing.line_section_ancestors[tbl.start_line])
 
@@ -344,6 +349,22 @@ def assemble_line_span_excerpt(
                 if lo - 2 in filing.line_section_ancestors[idx]:
                     pad_zero.add(lo - 2)
 
+    # 발췌에 표나 수치 행이 포함되었으나 연결/별도 기준 문구가 빠진 경우 문서 상단 기준선 1줄을 원문 그대로 보존한다.
+    if getattr(filing, "scope_lines", ()):
+        cur_check = core_zero | structural_invariants
+        has_table_or_num = any(
+            (i in filing.line_to_table) or bool(re.search(r"\d", raw_lines[i]))
+            for i in cur_check
+        )
+        has_scope_word = any(
+            ("연결" in raw_lines[i] or "별도" in raw_lines[i]) for i in cur_check
+        )
+        if has_table_or_num and not has_scope_word:
+            min_core = min(core_zero) if core_zero else n_lines
+            preceding = [si for si in filing.scope_lines if si <= min_core]
+            chosen_scope = preceding[-1] if preceding else filing.scope_lines[0]
+            structural_invariants.add(chosen_scope)
+
     # balanced 정책: 이미 선택된 동일 문서 안에서 질문 핵심어가 누락된 경우,
     # 예산 여유 범위 내에서 그 핵심어가 밀집된 절·표 앵커를 최대 2회 보강한다(타사 노이즈 0% 증가).
     anchor_expand: set[int] = set()
@@ -379,8 +400,13 @@ def assemble_line_span_excerpt(
             cand_add.update(filing.line_section_ancestors[best_i])
             t2 = filing.line_to_table.get(best_i)
             if t2 is not None:
-                if t2.unit_line is not None:
-                    cand_add.add(t2.unit_line)
+                eff_u2 = (
+                    t2.unit_line
+                    if t2.unit_line is not None
+                    else getattr(t2, "inherited_unit_line", None)
+                )
+                if eff_u2 is not None:
+                    cand_add.add(eff_u2)
                 cand_add.update(t2.header_lines)
                 cand_add.update(filing.line_section_ancestors[t2.start_line])
                 p_row2 = _find_first_cell_parent_row(filing, t2, best_i)

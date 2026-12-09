@@ -24,7 +24,30 @@ import {
   type ChatStatus,
   type RagProfile,
   type SourceCitation,
+  type ThinkingMode,
 } from "@/lib/rag-api";
+
+const THINKING_MODE_OPTIONS: ReadonlyArray<{ value: ThinkingMode; label: string }> = [
+  { value: "postthink_b512g", label: "2-Stage Post-Think" },
+  { value: "adaptive_postthink", label: "Adaptive Post-Think" },
+  { value: "b512g", label: "Single Think" },
+  { value: "p0lock", label: "직답 p0lock" },
+];
+
+function formatStreamStatusMessage(stage: string, message?: string): string {
+  const cleaned = message?.trim();
+  if (cleaned) return cleaned;
+  switch (stage) {
+    case "warming_up":
+      return "추론 서버를 깨우고 있습니다. 첫 요청은 잠시 걸릴 수 있습니다…";
+    case "thinking":
+      return "공시 근거를 검산하고 있습니다…";
+    case "generating":
+      return "답변을 작성하고 있습니다…";
+    default:
+      return "관련 공시를 찾고 있습니다…";
+  }
+}
 
 const STORAGE_KEY_THREADS = "findart:chat:threads:v1";
 const STORAGE_KEY_ACTIVE_THREAD = "findart:chat:active-thread:v1";
@@ -173,6 +196,9 @@ export function FindartChatPortal() {
   const [debugPin, setDebugPin] = useState<string>("");
   const [showPinDialog, setShowPinDialog] = useState(false);
   const [selectedProfile, setSelectedProfile] = useState<RagProfile>("adaptive_crag");
+  const [selectedThinkingMode, setSelectedThinkingMode] =
+    useState<ThinkingMode>("postthink_b512g");
+  const thinkingModeEditedRef = useRef(false);
 
   const healthQuery = useQuery({
     queryKey: ["findart-health"],
@@ -180,6 +206,17 @@ export function FindartChatPortal() {
     staleTime: 60_000,
     retry: 1,
   });
+
+  useEffect(() => {
+    const serverDefault = healthQuery.data?.default_thinking_mode;
+    if (
+      !thinkingModeEditedRef.current &&
+      serverDefault &&
+      THINKING_MODE_OPTIONS.some((opt) => opt.value === serverDefault)
+    ) {
+      setSelectedThinkingMode(serverDefault);
+    }
+  }, [healthQuery.data?.default_thinking_mode]);
 
   const availableProfiles = useMemo<RagProfile[]>(() => {
     const list = healthQuery.data?.available_profiles;
@@ -335,6 +372,7 @@ export function FindartChatPortal() {
           question: cleaned,
           threadId: resolvedThreadId,
           profile: debugMode ? selectedProfile : undefined,
+          thinkingMode: debugMode ? selectedThinkingMode : undefined,
           includeDiagnostics: debugMode,
           includeThinking: debugMode,
           debugPin: debugMode && debugPin ? debugPin : undefined,
@@ -347,7 +385,7 @@ export function FindartChatPortal() {
               }
               updateTurn(resolvedThreadId, turnId, (turn) => ({
                 ...turn,
-                progressText: ev.data.message || "관련 공시를 찾고 있습니다…",
+                progressText: formatStreamStatusMessage(ev.data.stage, ev.data.message),
                 traceId: ev.data.trace_id ?? turn.traceId,
                 profile: ev.data.profile ?? turn.profile,
               }));
@@ -365,6 +403,7 @@ export function FindartChatPortal() {
               updateTurn(resolvedThreadId, turnId, (turn) => ({
                 ...turn,
                 thinking: (turn.thinking ?? "") + ev.data.delta,
+                progressText: "공시 근거를 검산하고 있습니다…",
               }));
             } else if (ev.event === "delta") {
               updateTurn(resolvedThreadId, turnId, (turn) => ({
@@ -498,7 +537,7 @@ export function FindartChatPortal() {
         setIsRunning(false);
       }
     },
-    [debugMode, debugPin, rekeyThreadId, selectedProfile, updateTurn],
+    [debugMode, debugPin, rekeyThreadId, selectedProfile, selectedThinkingMode, updateTurn],
   );
 
   const handleSendQuestion = useCallback(
@@ -633,23 +672,43 @@ export function FindartChatPortal() {
   }, [debugMode, debugPin, healthQuery.data?.pin_required]);
 
   const headerExtra = (
-    <div className="flex items-center gap-1.5">
+    <div className="flex flex-wrap items-center justify-end gap-1.5">
       {debugMode ? (
-        <label className="inline-flex items-center">
-          <span className="sr-only">RAG 프로파일 선택</span>
-          <select
-            aria-label="RAG 프로파일 선택"
-            value={selectedProfile}
-            onChange={(e) => setSelectedProfile(e.target.value as RagProfile)}
-            className="min-h-8 cursor-pointer rounded-lg border border-[#1d4354]/30 bg-[#e9f2f6] px-2 font-mono text-[11px] font-semibold text-[#1d4354] focus-visible:outline-2 focus-visible:outline-offset-2"
-          >
-            {availableProfiles.map((prof) => (
-              <option key={prof} value={prof}>
-                {prof}
-              </option>
-            ))}
-          </select>
-        </label>
+        <>
+          <label className="inline-flex items-center">
+            <span className="sr-only">RAG 프로파일 선택</span>
+            <select
+              aria-label="RAG 프로파일 선택"
+              value={selectedProfile}
+              onChange={(e) => setSelectedProfile(e.target.value as RagProfile)}
+              className="min-h-8 cursor-pointer rounded-lg border border-[#1d4354]/30 bg-[#e9f2f6] px-2 font-mono text-[11px] font-semibold text-[#1d4354] focus-visible:outline-2 focus-visible:outline-offset-2"
+            >
+              {availableProfiles.map((prof) => (
+                <option key={prof} value={prof}>
+                  {prof}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="inline-flex items-center">
+            <span className="sr-only">추론 모드 선택</span>
+            <select
+              aria-label="추론 모드 선택"
+              value={selectedThinkingMode}
+              onChange={(e) => {
+                thinkingModeEditedRef.current = true;
+                setSelectedThinkingMode(e.target.value as ThinkingMode);
+              }}
+              className="min-h-8 cursor-pointer rounded-lg border border-[#1d4354]/30 bg-[#e9f2f6] px-2 text-[11px] font-semibold text-[#1d4354] focus-visible:outline-2 focus-visible:outline-offset-2"
+            >
+              {THINKING_MODE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </>
       ) : null}
       <button
         type="button"

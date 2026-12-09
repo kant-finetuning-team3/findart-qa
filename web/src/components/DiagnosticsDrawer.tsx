@@ -51,6 +51,11 @@ export function DiagnosticsDrawer({
   const effectiveProfile = diagnostics?.profile ?? profile ?? null;
   const effectiveModel = diagnostics?.model_version ?? modelVersion ?? null;
   const effectiveTotalMs = diagnostics?.latency_breakdown?.total_ms ?? latencyMs ?? null;
+  const effectiveThinkingMode = diagnostics?.effective_thinking_mode ?? null;
+  const thinkingFallbackReason = diagnostics?.thinking_fallback_reason ?? null;
+  const maxTokensClamped = Boolean(diagnostics?.max_tokens_clamped);
+  const effectiveMaxTokens = diagnostics?.effective_max_tokens ?? null;
+  const coldStartRetries = diagnostics?.cold_start_retries ?? 0;
 
   if (!diagnostics && !effectiveThinking && !effectiveTraceId) {
     return null;
@@ -99,6 +104,29 @@ export function DiagnosticsDrawer({
           {diagnostics?.crag_action ? (
             <span className="rounded bg-slate-200/80 px-1.5 py-0.5 font-mono text-[11px] text-slate-700">
               {diagnostics.crag_action}
+            </span>
+          ) : null}
+          {effectiveThinkingMode ? (
+            <span
+              className={`rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
+                thinkingFallbackReason
+                  ? "border border-amber-200 bg-[#fffbeb] text-[#b45309]"
+                  : "bg-slate-200/80 text-slate-700"
+              }`}
+            >
+              {effectiveThinkingMode}
+            </span>
+          ) : null}
+          {maxTokensClamped ? (
+            <span className="rounded border border-amber-200 bg-[#fffbeb] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#b45309] tabular-nums">
+              {effectiveMaxTokens !== null
+                ? `clamped: ${effectiveMaxTokens}`
+                : "max_tokens clamped"}
+            </span>
+          ) : null}
+          {coldStartRetries > 0 ? (
+            <span className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[11px] font-medium text-slate-700 tabular-nums">
+              cold-start ×{coldStartRetries}
             </span>
           ) : null}
           {effectiveTotalMs !== null ? (
@@ -186,6 +214,43 @@ export function DiagnosticsDrawer({
                     {effectiveModel ?? "—"}
                   </dd>
                 </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-slate-500">effective_thinking_mode</dt>
+                  <dd className="font-mono text-[11px] font-semibold text-slate-900">
+                    {effectiveThinkingMode ?? "—"}
+                  </dd>
+                </div>
+                {diagnostics?.thinking_mode_requested &&
+                diagnostics.thinking_mode_requested !== effectiveThinkingMode ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <dt className="text-slate-500">requested_thinking_mode</dt>
+                    <dd className="font-mono text-[11px] text-slate-600">
+                      {diagnostics.thinking_mode_requested}
+                    </dd>
+                  </div>
+                ) : null}
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-slate-500">effective_max_tokens</dt>
+                  <dd className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-slate-900 tabular-nums">
+                    <span>{effectiveMaxTokens !== null ? effectiveMaxTokens : "—"}</span>
+                    {maxTokensClamped ? (
+                      <span className="rounded border border-amber-200 bg-[#fffbeb] px-1 py-0.5 text-[10px] font-semibold text-[#b45309]">
+                        clamped
+                      </span>
+                    ) : null}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-slate-500">cold_start_retries</dt>
+                  <dd className="font-mono font-semibold text-slate-900 tabular-nums">
+                    {coldStartRetries}
+                  </dd>
+                </div>
+                {thinkingFallbackReason ? (
+                  <div className="mt-1 rounded border border-amber-200 bg-[#fffbeb] px-2 py-1 text-[11px] text-[#b45309]">
+                    Thinking Fallback: {thinkingFallbackReason}
+                  </div>
+                ) : null}
                 {diagnostics?.fallback_used ? (
                   <div className="mt-1 rounded border border-amber-200 bg-[#fffbeb] px-2 py-1 text-[11px] text-[#b45309]">
                     Fallback 사용: {diagnostics.fallback_reason || "상세 사유 없음"}

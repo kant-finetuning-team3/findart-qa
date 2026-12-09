@@ -16,6 +16,15 @@ export const RagProfileSchema = z.enum([
 ]);
 export type RagProfile = z.infer<typeof RagProfileSchema>;
 
+export const ThinkingModeSchema = z.enum([
+  "postthink_b512g",
+  "adaptive_postthink",
+  "b512g",
+  "p0lock",
+  "endpoint_default",
+]);
+export type ThinkingMode = z.infer<typeof ThinkingModeSchema>;
+
 export const FeedbackRatingSchema = z.enum(["up", "down"]);
 export type FeedbackRating = z.infer<typeof FeedbackRatingSchema>;
 
@@ -68,6 +77,12 @@ export const ChatDiagnosticsSchema = z.object({
   fallback_used: z.boolean().default(false),
   fallback_reason: z.string().nullable().optional(),
   model_version: z.string().nullable().optional(),
+  thinking_mode_requested: z.string().nullable().optional(),
+  effective_thinking_mode: z.string().nullable().optional(),
+  thinking_fallback_reason: z.string().nullable().optional(),
+  max_tokens_clamped: z.boolean().default(false),
+  effective_max_tokens: z.number().int().nullable().optional(),
+  cold_start_retries: z.number().int().default(0),
   latency_breakdown: LatencyBreakdownSchema.default({ total_ms: 0 }),
   thinking_text: z.string().nullable().optional(),
   usage: z.record(z.string(), z.number()).default({}),
@@ -75,6 +90,7 @@ export const ChatDiagnosticsSchema = z.object({
   langfuse_trace_url: z.string().nullable().optional(),
 });
 export type ChatDiagnostics = z.infer<typeof ChatDiagnosticsSchema>;
+export type DiagnosticsPayload = ChatDiagnostics;
 
 export const ChatResponseSchema = z.object({
   answer: z.string(),
@@ -131,6 +147,8 @@ export const HealthResponseSchema = z.object({
   document_count: z.number().int().default(0),
   model_version: z.string().default(""),
   llm_provider: z.string().default(""),
+  default_thinking_mode: ThinkingModeSchema.default("postthink_b512g"),
+  tutor_endpoint_host: z.string().nullable().optional(),
   langfuse_enabled: z.boolean().default(false),
   pin_required: z.boolean().default(false),
   daily_chat_used: z.number().int().default(0),
@@ -138,6 +156,7 @@ export const HealthResponseSchema = z.object({
   reason: z.string().nullable().optional(),
 });
 export type HealthResponse = z.infer<typeof HealthResponseSchema>;
+export type HealthReadyResponse = HealthResponse;
 
 export const ThreadDeleteResponseSchema = z.object({
   deleted: z.boolean(),
@@ -191,15 +210,45 @@ export class RagApiError extends Error {
   }
 }
 
+export interface ChatStreamRequest {
+  question: string;
+  thread_id?: string;
+  profile?: RagProfile;
+  thinking_mode?: ThinkingMode;
+  include_diagnostics: boolean;
+  include_thinking: boolean;
+}
+
 export interface StreamChatParams {
   question: string;
   threadId?: string | null;
   profile?: RagProfile;
+  thinkingMode?: ThinkingMode;
   includeDiagnostics?: boolean;
   includeThinking?: boolean;
   debugPin?: string;
   signal?: AbortSignal;
   onEvent: (event: ChatStreamEvent) => void;
+}
+
+/** 채팅 스트리밍 API 요청 본문(ChatStreamRequest)을 직렬화한다. */
+export function buildChatStreamRequest({
+  question,
+  threadId,
+  profile,
+  thinkingMode,
+  includeDiagnostics = false,
+  includeThinking = false,
+}: Omit<StreamChatParams, "debugPin" | "signal" | "onEvent">): ChatStreamRequest {
+  const payload: ChatStreamRequest = {
+    question,
+    include_diagnostics: includeDiagnostics,
+    include_thinking: includeThinking,
+  };
+  if (threadId) payload.thread_id = threadId;
+  if (profile) payload.profile = profile;
+  if (thinkingMode) payload.thinking_mode = thinkingMode;
+  return payload;
 }
 
 /** 단일 SSE 프레임(빈 줄로 구분된 블록)을 이벤트명과 원시 데이터 문자열로 파싱한다. */
@@ -318,6 +367,7 @@ export async function streamChat({
   question,
   threadId,
   profile,
+  thinkingMode,
   includeDiagnostics = false,
   includeThinking = false,
   debugPin,
@@ -332,13 +382,14 @@ export async function streamChat({
     headers["X-Debug-Pin"] = debugPin;
   }
 
-  const payload: Record<string, unknown> = {
+  const payload = buildChatStreamRequest({
     question,
-    include_diagnostics: includeDiagnostics,
-    include_thinking: includeThinking,
-  };
-  if (threadId) payload.thread_id = threadId;
-  if (profile) payload.profile = profile;
+    threadId,
+    profile,
+    thinkingMode,
+    includeDiagnostics,
+    includeThinking,
+  });
 
   const res = await fetch("/api/v1/chat/stream", {
     method: "POST",

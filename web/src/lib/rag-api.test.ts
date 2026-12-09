@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import {
   ChatDiagnosticsSchema,
   DocumentResponseSchema,
+  HealthResponseSchema,
+  ThinkingModeSchema,
   applyStreamEvent,
+  buildChatStreamRequest,
   createInitialStreamState,
   decodeSseEvent,
   isLineRangeOverlapping,
@@ -11,6 +14,7 @@ import {
   parseSseFrame,
   streamChat,
   type ChatStreamEvent,
+  type ThinkingMode,
 } from "./rag-api";
 
 test("parseSseFrame parses multi-line data and ignores comments", () => {
@@ -198,4 +202,119 @@ test("DocumentResponseSchema and line-span overlap helpers work correctly", () =
   const diag = ChatDiagnosticsSchema.parse({ profile: "bm25_top3" });
   assert.equal(diag.profile, "bm25_top3");
   assert.deepEqual(diag.candidates, []);
+  assert.equal(diag.max_tokens_clamped, false);
+  assert.equal(diag.cold_start_retries, 0);
+});
+
+test("ThinkingModeSchema and buildChatStreamRequest serialize thinking_mode properly", async () => {
+  const validModes: ThinkingMode[] = [
+    "postthink_b512g",
+    "adaptive_postthink",
+    "b512g",
+    "p0lock",
+    "endpoint_default",
+  ];
+  for (const mode of validModes) {
+    assert.equal(ThinkingModeSchema.parse(mode), mode);
+  }
+  assert.equal(ThinkingModeSchema.safeParse("invalid_mode").success, false);
+
+  const reqWithMode = buildChatStreamRequest({
+    question: "삼성전자 배당?",
+    threadId: "th-1",
+    profile: "adaptive_crag",
+    thinkingMode: "adaptive_postthink",
+    includeDiagnostics: true,
+    includeThinking: true,
+  });
+  assert.equal(reqWithMode.thinking_mode, "adaptive_postthink");
+  assert.equal(reqWithMode.profile, "adaptive_crag");
+  assert.equal(reqWithMode.thread_id, "th-1");
+
+  const reqWithoutMode = buildChatStreamRequest({
+    question: "삼성전자 배당?",
+  });
+  assert.equal("thinking_mode" in reqWithoutMode, false);
+
+  // streamChat이 실제로 thinking_mode를 POST body에 직렬화하는지 검증한다.
+  const originalFetch = globalThis.fetch;
+  let capturedBody: Record<string, unknown> | undefined;
+  globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+    capturedBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          encoder.encode(
+            'event: status\ndata: {"stage":"warming_up","message":"추론 서버를 깨우고 있습니다…"}\n\n' +
+              'event: status\ndata: {"stage":"thinking","message":"공시 근거를 검산하고 있습니다…"}\n\n' +
+              'event: done\ndata: {"answer":"확인됨","sources":[],"model_version":"qwen3-14b","latency_ms":100,"trace_id":"tr-2","status":"sufficient","thread_id":"th-2","profile":"adaptive_crag"}\n\n',
+          ),
+        );
+        controller.close();
+      },
+    });
+    return new Response(stream, {
+      status: 200,
+      headers: { "Content-Type": "text/event-stream" },
+    });
+  }) as typeof fetch;
+
+  try {
+    const stages: string[] = [];
+    await streamChat({
+      question: "배당금?",
+      thinkingMode: "p0lock",
+      debugPin: "9999",
+      onEvent: (ev) => {
+        if (ev.event === "status") stages.push(ev.data.stage);
+      },
+    });
+    assert.equal(capturedBody?.thinking_mode, "p0lock");
+    assert.deepEqual(stages, ["warming_up", "thinking"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("extended diagnostics and health schemas decode thinking, clamping, and cold-start fields", () => {
+  const diagEvent = decodeSseEvent(
+    "diagnostics",
+    JSON.stringify({
+      profile: "adaptive_crag",
+      thinking_mode_requested: "postthink_b512g",
+      effective_thinking_mode: "b512g_fallback",
+      thinking_fallback_reason: "base_model_unavailable",
+      max_tokens_clamped: true,
+      effective_max_tokens: 612,
+      cold_start_retries: 2,
+      latency_breakdown: { total_ms: 4820 },
+    }),
+  );
+  assert.ok(diagEvent);
+  assert.equal(diagEvent.event, "diagnostics");
+  assert.equal(diagEvent.data.thinking_mode_requested, "postthink_b512g");
+  assert.equal(diagEvent.data.effective_thinking_mode, "b512g_fallback");
+  assert.equal(diagEvent.data.thinking_fallback_reason, "base_model_unavailable");
+  assert.equal(diagEvent.data.max_tokens_clamped, true);
+  assert.equal(diagEvent.data.effective_max_tokens, 612);
+  assert.equal(diagEvent.data.cold_start_retries, 2);
+
+  const health = HealthResponseSchema.parse({
+    status: "ready",
+    ready: true,
+    default_profile: "adaptive_crag",
+    available_profiles: ["adaptive_crag", "hybrid_no_luna"],
+    default_thinking_mode: "postthink_b512g",
+    tutor_endpoint_host: "https://example.endpoints.huggingface.cloud",
+  });
+  assert.equal(health.default_thinking_mode, "postthink_b512g");
+  assert.equal(health.tutor_endpoint_host, "https://example.endpoints.huggingface.cloud");
+
+  const healthFallback = HealthResponseSchema.parse({
+    status: "ready",
+    ready: true,
+    default_profile: "adaptive_crag",
+  });
+  assert.equal(healthFallback.default_thinking_mode, "postthink_b512g");
 });

@@ -8,7 +8,7 @@
 - In git worktrees where `web/node_modules` is absent, symlinking `web/node_modules` to the main repo's `web/node_modules` enables offline sandboxed `npm --prefix web` checks.
 
 ## Story Learnings
-- **US-003**: Avoid `[<url>](<url>)` literal markdown syntax even inside backticks in tracked docs because `test_tracked_markdown_relative_links_resolve` treats it as a broken relative link; symlink `data` in worktrees for `check-key`.
+- **US-003**: Avoid literal angle-bracketed URL markdown link syntax (`[<url>]` + `(<url>)`) even inside backticks in tracked docs because `test_tracked_markdown_relative_links_resolve` treats it as a broken relative link; symlink `data` in worktrees for `check-key`.
 
 ## Evaluator Findings
 - **[Minor][quality] `tasks/prd-ui-ux-polish-and-table-ergonomics.md`** — Untracked PRD file left in the working tree -> Commit it or remove it

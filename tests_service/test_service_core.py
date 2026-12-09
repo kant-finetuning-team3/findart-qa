@@ -605,5 +605,102 @@ class ServiceTracerTest(unittest.TestCase):
             tracer.shutdown()
 
 
+class ServiceV2ContractsAndScopedRateLimitTest(unittest.TestCase):
+    """추론 모드 스키마 확장 및 스코프별 IP 레이트리밋 격리를 검증한다."""
+
+    def test_thinking_mode_diagnostics_and_health_schema_fields(self) -> None:
+        req = ChatRequest(
+            question="HMM 매출액은?",
+            thinking_mode="adaptive_postthink",
+        )
+        self.assertEqual(req.thinking_mode, "adaptive_postthink")
+
+        with self.assertRaises(ValidationError):
+            ChatRequest(question="HMM 매출액은?", thinking_mode="invalid_mode")  # type: ignore[arg-type]
+
+        diag = ChatDiagnostics(
+            profile="adaptive_crag",
+            thinking_mode_requested="postthink_b512g",
+            effective_thinking_mode="b512g_fallback",
+            thinking_fallback_reason="base_model_unavailable",
+            max_tokens_clamped=True,
+            effective_max_tokens=512,
+            cold_start_retries=2,
+        )
+        self.assertEqual(diag.thinking_mode_requested, "postthink_b512g")
+        self.assertEqual(diag.effective_thinking_mode, "b512g_fallback")
+        self.assertEqual(diag.thinking_fallback_reason, "base_model_unavailable")
+        self.assertTrue(diag.max_tokens_clamped)
+        self.assertEqual(diag.effective_max_tokens, 512)
+        self.assertEqual(diag.cold_start_retries, 2)
+
+        health = HealthResponse(
+            status="ready",
+            ready=True,
+            default_profile="adaptive_crag",
+            default_thinking_mode="postthink_b512g",
+            tutor_endpoint_host="https://6b1793659790a466df7a5b9d.endpoints.huggingface.cloud",
+        )
+        self.assertEqual(health.default_thinking_mode, "postthink_b512g")
+        self.assertEqual(
+            health.tutor_endpoint_host,
+            "https://6b1793659790a466df7a5b9d.endpoints.huggingface.cloud",
+        )
+
+    def test_scoped_rate_limits_isolate_chat_debug_pin_and_feedback(self) -> None:
+        clock = _FakeClock()
+        with TemporaryDirectory() as tmp:
+            storage = ServiceStorage(
+                Path(tmp) / "scoped.sqlite3",
+                rate_limit_per_min=2,
+                debug_pin_rate_limit_per_min=2,
+                feedback_rate_limit_per_min=3,
+                clock=clock,
+            )
+            try:
+                ip = "203.0.113.77"
+                # debug_pin 한도(2회)를 소진해도 chat·feedback 스코프는 영향받지 않아야 한다.
+                self.assertTrue(
+                    storage.check_and_record_rate_limit(ip, scope="debug_pin").allowed
+                )
+                self.assertTrue(
+                    storage.check_and_record_rate_limit(ip, scope="debug_pin").allowed
+                )
+                blocked_pin = storage.check_and_record_rate_limit(ip, scope="debug_pin")
+                self.assertFalse(blocked_pin.allowed)
+                self.assertGreaterEqual(blocked_pin.retry_after_seconds, 1)
+
+                # chat 스코프는 여전히 2회 허용되어야 한다.
+                self.assertTrue(
+                    storage.check_and_record_rate_limit(ip, scope="chat").allowed
+                )
+                self.assertTrue(
+                    storage.check_and_record_rate_limit(ip, scope="chat").allowed
+                )
+                self.assertFalse(
+                    storage.check_and_record_rate_limit(ip, scope="chat").allowed
+                )
+
+                # feedback 스코프는 독립적으로 3회 허용 후 4회차에 차단되어야 한다.
+                for _ in range(3):
+                    self.assertTrue(
+                        storage.check_and_record_rate_limit(ip, scope="feedback").allowed
+                    )
+                self.assertFalse(
+                    storage.check_and_record_rate_limit(ip, scope="feedback").allowed
+                )
+
+                # 61초 경과 후 모든 스코프가 복구되어야 한다.
+                clock.advance(61.0)
+                self.assertTrue(
+                    storage.check_and_record_rate_limit(ip, scope="debug_pin").allowed
+                )
+                self.assertTrue(
+                    storage.check_and_record_rate_limit(ip, scope="feedback").allowed
+                )
+            finally:
+                storage.close()
+
+
 if __name__ == "__main__":
     unittest.main()

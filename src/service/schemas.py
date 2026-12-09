@@ -14,6 +14,13 @@ ChatStatus = Literal[
     "blocked",
 ]
 RagProfile = Literal["adaptive_crag", "hybrid_no_luna", "bm25_top3"]
+ThinkingMode = Literal[
+    "postthink_b512g",
+    "adaptive_postthink",
+    "b512g",
+    "p0lock",
+    "endpoint_default",
+]
 FeedbackRating = Literal["up", "down"]
 
 
@@ -23,6 +30,7 @@ class ChatRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=2000)
     thread_id: str | None = Field(default=None, max_length=128)
     profile: RagProfile | None = None
+    thinking_mode: ThinkingMode | None = None
     include_diagnostics: bool = False
     include_thinking: bool = False
 
@@ -101,6 +109,12 @@ class ChatDiagnostics(BaseModel):
     fallback_used: bool = False
     fallback_reason: str | None = None
     model_version: str | None = None
+    thinking_mode_requested: str | None = None
+    effective_thinking_mode: str | None = None
+    thinking_fallback_reason: str | None = None
+    max_tokens_clamped: bool = False
+    effective_max_tokens: int | None = None
+    cold_start_retries: int = 0
     latency_breakdown: LatencyBreakdown = Field(default_factory=LatencyBreakdown)
     thinking_text: str | None = None
     usage: dict[str, int] = Field(default_factory=dict)
@@ -194,11 +208,16 @@ class HealthResponse(BaseModel):
     document_count: int = 0
     model_version: str = ""
     llm_provider: str = ""
+    default_thinking_mode: ThinkingMode = "postthink_b512g"
+    tutor_endpoint_host: str | None = None
     langfuse_enabled: bool = False
     pin_required: bool = False
     daily_chat_used: int = 0
     daily_chat_limit: int = 0
     reason: str | None = None
+
+
+HealthReadyResponse = HealthResponse
 
 
 class ThreadTurnRecord(BaseModel):

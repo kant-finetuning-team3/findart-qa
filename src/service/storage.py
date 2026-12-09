@@ -81,6 +81,8 @@ class ServiceStorage:
         thread_ttl_hours: int = 24,
         daily_chat_limit: int = 300,
         rate_limit_per_min: int = 20,
+        debug_pin_rate_limit_per_min: int = 5,
+        feedback_rate_limit_per_min: int = 30,
         clock: Callable[[], float] | None = None,
     ) -> None:
         self.db_path = Path(db_path)
@@ -93,6 +95,13 @@ class ServiceStorage:
         self.thread_ttl_seconds = max(1, int(thread_ttl_hours)) * 3600.0
         self.daily_chat_limit = max(0, int(daily_chat_limit))
         self.rate_limit_per_min = max(0, int(rate_limit_per_min))
+        self.debug_pin_rate_limit_per_min = max(0, int(debug_pin_rate_limit_per_min))
+        self.feedback_rate_limit_per_min = max(0, int(feedback_rate_limit_per_min))
+        self._scope_limits: dict[str, int] = {
+            "chat": self.rate_limit_per_min,
+            "debug_pin": self.debug_pin_rate_limit_per_min,
+            "feedback": self.feedback_rate_limit_per_min,
+        }
         self._clock: Callable[[], float] = clock or time.time
         self._lock = threading.RLock()
 
@@ -134,6 +143,7 @@ class ServiceStorage:
 
                 CREATE TABLE IF NOT EXISTS rate_limits (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    scope TEXT NOT NULL DEFAULT 'chat',
                     client_ip TEXT NOT NULL,
                     ts REAL NOT NULL
                 );
@@ -152,6 +162,19 @@ class ServiceStorage:
                 CREATE INDEX IF NOT EXISTS idx_feedback_trace_id
                     ON feedback (trace_id);
                 """
+            )
+            # 기존 SQLite DB와의 하위 호환을 위해 rate_limits.scope 컬럼 누락 시 마이그레이션한다.
+            cols = {
+                str(r["name"])
+                for r in self._conn.execute("PRAGMA table_info(rate_limits)").fetchall()
+            }
+            if "scope" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE rate_limits ADD COLUMN scope TEXT NOT NULL DEFAULT 'chat'"
+                )
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_rate_limits_scope_ip_ts "
+                "ON rate_limits (scope, client_ip, ts)"
             )
             self._conn.commit()
 
@@ -296,25 +319,77 @@ class ServiceStorage:
             self._conn.commit()
             return cur.rowcount > 0
 
-    def check_and_record_rate_limit(
+    def _resolve_scope_limit(self, scope: str, limit_per_min: int | None) -> int:
+        """스코프별 기본 레이트리밋 한도를 반환한다."""
+        if limit_per_min is not None:
+            return max(0, int(limit_per_min))
+        return self._scope_limits.get(scope, self.rate_limit_per_min)
+
+    def check_rate_limit(
         self,
         client_ip: str,
         *,
+        scope: str = "chat",
         limit_per_min: int | None = None,
         window_seconds: float = 60.0,
     ) -> RateLimitDecision:
-        """IP별 슬라이딩 윈도우 요청 횟수를 검사하고 허용 시 타임스탬프를 기록한다."""
-        limit = self.rate_limit_per_min if limit_per_min is None else max(0, limit_per_min)
+        """타임스탬프를 기록하지 않고 스코프·IP별 슬라이딩 윈도우 잔여 한도만 검사한다."""
+        limit = self._resolve_scope_limit(scope, limit_per_min)
         if limit == 0:
             return RateLimitDecision(allowed=True, remaining=0, limit=0, retry_after_seconds=0)
 
         now = self._clock()
         cutoff = now - window_seconds
         with self._lock:
-            self._conn.execute("DELETE FROM rate_limits WHERE ts <= ?", (cutoff,))
+            self._conn.execute(
+                "DELETE FROM rate_limits WHERE scope = ? AND ts <= ?",
+                (scope, cutoff),
+            )
             rows = self._conn.execute(
-                "SELECT ts FROM rate_limits WHERE client_ip = ? ORDER BY ts ASC",
-                (client_ip,),
+                "SELECT ts FROM rate_limits WHERE scope = ? AND client_ip = ? ORDER BY ts ASC",
+                (scope, client_ip),
+            ).fetchall()
+            count = len(rows)
+            self._conn.commit()
+            if count >= limit:
+                oldest_ts = float(rows[0]["ts"])
+                retry_after = max(1, math.ceil(oldest_ts + window_seconds - now))
+                return RateLimitDecision(
+                    allowed=False,
+                    remaining=0,
+                    limit=limit,
+                    retry_after_seconds=retry_after,
+                )
+            return RateLimitDecision(
+                allowed=True,
+                remaining=max(0, limit - count),
+                limit=limit,
+                retry_after_seconds=0,
+            )
+
+    def check_and_record_rate_limit(
+        self,
+        client_ip: str,
+        *,
+        scope: str = "chat",
+        limit_per_min: int | None = None,
+        window_seconds: float = 60.0,
+    ) -> RateLimitDecision:
+        """스코프·IP별 슬라이딩 윈도우 요청 횟수를 검사하고 허용 시 타임스탬프를 기록한다."""
+        limit = self._resolve_scope_limit(scope, limit_per_min)
+        if limit == 0:
+            return RateLimitDecision(allowed=True, remaining=0, limit=0, retry_after_seconds=0)
+
+        now = self._clock()
+        cutoff = now - window_seconds
+        with self._lock:
+            self._conn.execute(
+                "DELETE FROM rate_limits WHERE scope = ? AND ts <= ?",
+                (scope, cutoff),
+            )
+            rows = self._conn.execute(
+                "SELECT ts FROM rate_limits WHERE scope = ? AND client_ip = ? ORDER BY ts ASC",
+                (scope, client_ip),
             ).fetchall()
             count = len(rows)
             if count >= limit:
@@ -329,8 +404,8 @@ class ServiceStorage:
                 )
 
             self._conn.execute(
-                "INSERT INTO rate_limits (client_ip, ts) VALUES (?, ?)",
-                (client_ip, now),
+                "INSERT INTO rate_limits (scope, client_ip, ts) VALUES (?, ?, ?)",
+                (scope, client_ip, now),
             )
             self._conn.commit()
             return RateLimitDecision(

@@ -168,9 +168,8 @@ def _assert_strict_sse_order(
     *,
     expect_error: bool = False,
 ) -> None:
-    """SSE 이벤트가 status -> sources -> thinking_delta -> delta -> diagnostics -> done|error 순서를 지키는지 검증한다."""
+    """SSE 이벤트가 status(retrieving) -> sources -> status(warming_up|thinking)/thinking_delta -> delta -> diagnostics -> done|error 순서를 지키는지 검증한다."""
     order_map = {
-        "status": 0,
         "sources": 1,
         "thinking_delta": 2,
         "delta": 3,
@@ -178,11 +177,20 @@ def _assert_strict_sse_order(
         "done": 5,
         "error": 5,
     }
+
+    def _event_rank(ev: SSEEvent) -> int:
+        if ev.event == "status":
+            stage = ev.data.get("stage")
+            if stage in {"warming_up", "thinking", "generating"}:
+                return 2
+            return 0
+        return order_map[ev.event]
+
     names = [ev.event for ev in events]
     testcase.assertGreaterEqual(len(names), 3)
     testcase.assertEqual(names[0], "status")
     testcase.assertIn("sources", names)
-    ranks = [order_map[name] for name in names]
+    ranks = [_event_rank(ev) for ev in events]
     testcase.assertEqual(ranks, sorted(ranks), f"SSE 순서 위반: {names}")
     if expect_error:
         testcase.assertEqual(names[-1], "error")
@@ -945,6 +953,237 @@ class LiveMockOpenAICompatServerTest(unittest.TestCase):
                 )
                 self.assertEqual(resp.status, "model_call_failed")
                 self.assertEqual(resp.sources[0].document_id, "doc_hmm_1")
+            finally:
+                asyncio.run(orch.shutdown())
+
+
+class OrchestratorContextBudgetAndTelemetryTest(unittest.TestCase):
+    """8192 선제 문맥 상한, thinking_mode 전달, SSE 상태 이벤트 및 Langfuse 메타데이터를 검증한다."""
+
+    def test_proactive_context_cap_enforced_across_all_three_profiles(self) -> None:
+        long_body = "\n".join(
+            f"| 항목{i} | 연결 | {100000 + i:,} | {90000 + i:,} | 비고{i} |"
+            for i in range(250)
+        )
+        long_docs = [
+            {
+                "document_id": "doc_hmm_long_1",
+                "text": (
+                    "## 1. 영업실적 요약\n"
+                    "(단위 : 백만원)\n"
+                    "| 사업부문 | 구분 | 당기 매출액 | 전기 매출액 | 비고 |\n"
+                    "| --- | --- | ---: | ---: | --- |\n"
+                    f"{long_body}\n"
+                ),
+                "source_references": [
+                    {"source_doc_id": 2001, "company": "HMM", "doc_type": "사업보고서"}
+                ],
+            },
+            {
+                "document_id": "doc_hmm_long_2",
+                "text": (
+                    "## 2. 지역별 매출\n"
+                    f"{long_body}\n"
+                ),
+                "source_references": [
+                    {"source_doc_id": 2002, "company": "HMM", "doc_type": "분기보고서"}
+                ],
+            },
+        ]
+        captured_messages: dict[str, list[dict[str, str]]] = {}
+
+        class _CapturingLLM(DeterministicMockTutorLLM):
+            async def stream_chat(
+                self,
+                messages: list[dict[str, str]],
+                **kwargs: Any,
+            ):
+                captured_messages["last"] = messages
+                async for ch in super().stream_chat(messages, **kwargs):
+                    yield ch
+
+        with TemporaryDirectory() as tmp:
+            settings = ServiceSettings(
+                runtime_dir=Path(tmp) / "runtime",
+                dense_backend="none",
+                langfuse_enabled=False,
+                tutor_llm_max_context_chars=1200,
+            )
+            orch = FinDartChatOrchestrator(
+                settings,
+                docs=long_docs,
+                llm_client=_CapturingLLM(model_version="mock-cap-v1"),
+                use_dense=False,
+            )
+            orch.initialize()
+            try:
+                for profile in ("adaptive_crag", "hybrid_no_luna", "bm25_top3"):
+                    captured_messages.clear()
+                    resp = asyncio.run(
+                        orch.chat(
+                            ChatRequest(
+                                question="HMM 당기 매출액은?",
+                                profile=profile,  # type: ignore[arg-type]
+                            )
+                        )
+                    )
+                    self.assertEqual(resp.status, "sufficient", profile)
+                    user_msg = captured_messages["last"][-1]["content"]
+                    # 원문 전체(>12,000자)가 아니라 선제 상한(1200자 + 헤더·가이드 여유) 내로 축약되어야 한다.
+                    self.assertLess(
+                        len(user_msg),
+                        2200,
+                        f"{profile} 문맥 길이 초과: {len(user_msg)}",
+                    )
+            finally:
+                asyncio.run(orch.shutdown())
+
+    def test_thinking_mode_forwarding_status_events_and_langfuse_metadata(self) -> None:
+        from langfuse import Langfuse
+        from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+            InMemorySpanExporter,
+        )
+        from src.service.llm_client import LLMStreamChunk
+        from src.service.tracing import ServiceTracer
+
+        recorded_calls: list[dict[str, Any]] = []
+
+        class _TelemetryMockLLM:
+            model_version = "mock-telemetry-v1"
+            provider_name = "mock"
+
+            async def stream_chat(
+                self,
+                messages: list[dict[str, str]],
+                *,
+                max_tokens: int | None = None,
+                temperature: float | None = None,
+                extra_body: dict[str, Any] | None = None,
+                thinking_mode: Any = None,
+                generation_mode_hint: str | None = None,
+            ):
+                recorded_calls.append(
+                    {
+                        "thinking_mode": thinking_mode,
+                        "generation_mode_hint": generation_mode_hint,
+                    }
+                )
+                yield LLMStreamChunk(
+                    kind="status",
+                    status="warming_up",
+                    text="추론 서버를 깨우고 있습니다…",
+                )
+                yield LLMStreamChunk(
+                    kind="status",
+                    status="thinking",
+                    text="공시 근거를 검산하고 있습니다…",
+                )
+                yield LLMStreamChunk(kind="thinking_delta", text="표 수치 검산 완료")
+                yield LLMStreamChunk(kind="delta", text="HMM 기타 매출액은 215,063백만원입니다.")
+                yield LLMStreamChunk(
+                    kind="usage",
+                    usage={"input": 320, "output": 85, "total": 405},
+                )
+                yield LLMStreamChunk(
+                    kind="meta",
+                    metadata={
+                        "thinking_mode_requested": thinking_mode or "postthink_b512g",
+                        "effective_thinking_mode": "b512g_fallback",
+                        "thinking_fallback_reason": "base_model_unavailable",
+                        "max_tokens_clamped": True,
+                        "effective_max_tokens": 640,
+                        "cold_start_retries": 1,
+                        "think_tokens": 45,
+                        "answer_tokens": 40,
+                    },
+                )
+
+            async def close(self) -> None:
+                return
+
+        exporter = InMemorySpanExporter()
+        with TemporaryDirectory() as tmp:
+            settings = ServiceSettings(
+                runtime_dir=Path(tmp) / "runtime",
+                dense_backend="none",
+                langfuse_enabled=True,
+                langfuse_public_key="pk-test-telemetry-us009",
+                langfuse_secret_key="sk-test-telemetry-us009",
+                langfuse_host="https://lf.example.com",
+            )
+            lf_client = Langfuse(
+                public_key="pk-test-telemetry-us009",
+                secret_key="sk-test-telemetry-us009",
+                host="https://lf.example.com",
+                tracing_enabled=True,
+                span_exporter=exporter,
+            )
+            tracer = ServiceTracer(settings, client=lf_client)
+            orch = FinDartChatOrchestrator(
+                settings,
+                docs=_sample_docs(),
+                tracer=tracer,
+                llm_client=_TelemetryMockLLM(),
+                use_dense=False,
+            )
+            orch.initialize()
+            try:
+                events = asyncio.run(
+                    _collect_from(
+                        orch,
+                        ChatRequest(
+                            question="HMM 기타 부문 당기 매출액은?",
+                            profile="adaptive_crag",
+                            thinking_mode="adaptive_postthink",
+                            include_diagnostics=True,
+                            include_thinking=True,
+                        ),
+                    )
+                )
+                status_stages = [
+                    ev.data.get("stage") for ev in events if ev.event == "status"
+                ]
+                self.assertIn("retrieving", status_stages)
+                self.assertIn("warming_up", status_stages)
+                self.assertIn("thinking", status_stages)
+
+                self.assertEqual(len(recorded_calls), 1)
+                self.assertEqual(recorded_calls[0]["thinking_mode"], "adaptive_postthink")
+                self.assertIn(recorded_calls[0]["generation_mode_hint"], {"b512g", "p0lock"})
+
+                done = ChatResponse.model_validate(events[-1].data)
+                self.assertIsNotNone(done.diagnostics)
+                assert done.diagnostics is not None
+                self.assertEqual(
+                    done.diagnostics.thinking_mode_requested, "adaptive_postthink"
+                )
+                self.assertEqual(
+                    done.diagnostics.effective_thinking_mode, "b512g_fallback"
+                )
+                self.assertEqual(
+                    done.diagnostics.thinking_fallback_reason, "base_model_unavailable"
+                )
+                self.assertTrue(done.diagnostics.max_tokens_clamped)
+                self.assertEqual(done.diagnostics.effective_max_tokens, 640)
+                self.assertEqual(done.diagnostics.cold_start_retries, 1)
+
+                # Langfuse answer_14b span 메타데이터에 추론·클램핑·토큰 필드가 기록되어야 한다.
+                lf_client.flush()
+                spans = exporter.get_finished_spans()
+                ans_span = next(s for s in spans if s.name == "answer_14b")
+                attrs_blob = json.dumps(dict(ans_span.attributes or {}), ensure_ascii=False)
+                for key in (
+                    "effective_thinking_mode",
+                    "thinking_fallback_reason",
+                    "max_tokens_clamped",
+                    "effective_max_tokens",
+                    "cold_start_retries",
+                    "think_tokens",
+                    "answer_tokens",
+                ):
+                    self.assertIn(key, attrs_blob)
+                self.assertIn("b512g_fallback", attrs_blob)
+                self.assertIn("base_model_unavailable", attrs_blob)
             finally:
                 asyncio.run(orch.shutdown())
 

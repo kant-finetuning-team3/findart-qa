@@ -475,6 +475,140 @@ class FastAPIEndpointsTests(unittest.TestCase):
                 self.assertEqual(client.get("/openapi.json").status_code, 200)
                 self.assertEqual(client.get("/docs").status_code, 200)
 
+    def test_health_ready_exposes_default_thinking_mode_and_sanitized_host(self) -> None:
+        """/api/health/ready는 default_thinking_mode와 토큰·쿼리가 제거된 tutor_endpoint_host를 반환해야 한다."""
+        with TemporaryDirectory() as tmp:
+            settings = self._build_settings(
+                Path(tmp),
+                tutor_llm_base_url="https://user:secret@6b1793659790a466df7a5b9d.endpoints.huggingface.cloud/v1?api_key=leak",
+                tutor_llm_thinking_mode="postthink_b512g",
+            )
+            orch = self._build_orchestrator(settings)
+            app = create_app(settings=settings, orchestrator=orch, auto_initialize=True)
+            with TestClient(app) as client:
+                resp = client.get("/api/health/ready")
+                self.assertEqual(resp.status_code, 200)
+                body = resp.json()
+                self.assertEqual(body["default_thinking_mode"], "postthink_b512g")
+                self.assertEqual(
+                    body["tutor_endpoint_host"],
+                    "https://6b1793659790a466df7a5b9d.endpoints.huggingface.cloud",
+                )
+                self.assertNotIn("secret", body["tutor_endpoint_host"])
+                self.assertNotIn("leak", body["tutor_endpoint_host"])
+
+    def test_thinking_mode_override_pin_guard_and_pin_brute_force_429(self) -> None:
+        """비기본 thinking_mode는 X-Debug-Pin으로 보호되고, PIN 오입력·검증 남용 시 5회/분 초과 시 429를 반환해야 한다."""
+        with TemporaryDirectory() as tmp:
+            settings = self._build_settings(
+                Path(tmp),
+                debug_pin="7788",
+                tutor_llm_thinking_mode="postthink_b512g",
+                debug_pin_rate_limit_per_min=5,
+                rate_limit_per_min=50,
+            )
+            orch = self._build_orchestrator(settings)
+            app = create_app(settings=settings, orchestrator=orch, auto_initialize=True)
+            with TestClient(app) as client:
+                # 1) 기본 thinking_mode와 동일한 값은 PIN 없이 허용된다.
+                ok_default = client.post(
+                    "/api/v1/chat",
+                    json={"question": "HMM 매출액", "thinking_mode": "postthink_b512g"},
+                    headers={"X-Real-IP": "198.51.100.10"},
+                )
+                self.assertEqual(ok_default.status_code, 200)
+
+                # 2) 비기본 thinking_mode는 PIN 없이 403, 유효 PIN으로는 200이어야 한다.
+                denied = client.post(
+                    "/api/v1/chat",
+                    json={"question": "HMM 매출액", "thinking_mode": "p0lock"},
+                    headers={"X-Real-IP": "198.51.100.11"},
+                )
+                self.assertEqual(denied.status_code, 403)
+
+                allowed = client.post(
+                    "/api/v1/chat",
+                    json={
+                        "question": "HMM 매출액",
+                        "thinking_mode": "p0lock",
+                        "include_diagnostics": True,
+                    },
+                    headers={"X-Real-IP": "198.51.100.12", "X-Debug-Pin": "7788"},
+                )
+                self.assertEqual(allowed.status_code, 200)
+                self.assertEqual(
+                    allowed.json()["diagnostics"]["effective_thinking_mode"], "p0lock"
+                )
+
+                # 3) /api/v1/debug/verify 브루트포스 5회 초과 시 6회차는 HTTP 429
+                attacker_ip = {"X-Real-IP": "198.51.100.99"}
+                for _ in range(5):
+                    r = client.post(
+                        "/api/v1/debug/verify",
+                        json={"pin": "0000"},
+                        headers=attacker_ip,
+                    )
+                    self.assertEqual(r.status_code, 403)
+                throttled_verify = client.post(
+                    "/api/v1/debug/verify",
+                    json={"pin": "7788"},
+                    headers=attacker_ip,
+                )
+                self.assertEqual(throttled_verify.status_code, 429)
+                self.assertIn("retry-after", throttled_verify.headers)
+
+                # 4) 채팅 X-Debug-Pin 오입력 5회 초과 시 6회차는 HTTP 429
+                chat_attacker = {"X-Real-IP": "198.51.100.100", "X-Debug-Pin": "1111"}
+                for _ in range(5):
+                    r = client.post(
+                        "/api/v1/chat",
+                        json={"question": "HMM 매출액", "include_diagnostics": True},
+                        headers=chat_attacker,
+                    )
+                    self.assertEqual(r.status_code, 403)
+                throttled_chat_pin = client.post(
+                    "/api/v1/chat",
+                    json={"question": "HMM 매출액", "include_diagnostics": True},
+                    headers={"X-Real-IP": "198.51.100.100", "X-Debug-Pin": "7788"},
+                )
+                self.assertEqual(throttled_chat_pin.status_code, 429)
+                self.assertIn("retry-after", throttled_chat_pin.headers)
+
+    def test_feedback_endpoint_ip_rate_limit_returns_429(self) -> None:
+        """/api/v1/feedback은 IP별 한도 초과 시 HTTP 429를 반환해야 한다."""
+        with TemporaryDirectory() as tmp:
+            settings = self._build_settings(
+                Path(tmp),
+                feedback_rate_limit_per_min=3,
+            )
+            orch = self._build_orchestrator(settings)
+            app = create_app(settings=settings, orchestrator=orch, auto_initialize=True)
+            with TestClient(app) as client:
+                headers = {"X-Real-IP": "203.0.113.55"}
+                for idx in range(3):
+                    resp = client.post(
+                        "/api/v1/feedback",
+                        json={"trace_id": f"trace-{idx}", "rating": "up"},
+                        headers=headers,
+                    )
+                    self.assertEqual(resp.status_code, 200)
+
+                limited = client.post(
+                    "/api/v1/feedback",
+                    json={"trace_id": "trace-3", "rating": "down"},
+                    headers=headers,
+                )
+                self.assertEqual(limited.status_code, 429)
+                self.assertIn("retry-after", limited.headers)
+
+                # 다른 IP는 영향받지 않아야 한다.
+                other = client.post(
+                    "/api/v1/feedback",
+                    json={"trace_id": "trace-other", "rating": "up"},
+                    headers={"X-Real-IP": "203.0.113.56"},
+                )
+                self.assertEqual(other.status_code, 200)
+
 
 if __name__ == "__main__":
     unittest.main()

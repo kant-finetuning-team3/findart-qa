@@ -98,6 +98,8 @@ class ServiceSettings(BaseModel):
     debug_pin: str | None = None
     daily_chat_limit: int = Field(default=300, ge=0)
     rate_limit_per_min: int = Field(default=20, ge=0)
+    debug_pin_rate_limit_per_min: int = Field(default=5, ge=0)
+    feedback_rate_limit_per_min: int = Field(default=30, ge=0)
     thread_ttl_hours: int = Field(default=24, ge=1)
 
     # 파일시스템 및 API 문서 노출 경로
@@ -237,6 +239,12 @@ class ServiceSettings(BaseModel):
             debug_pin=_get("DEBUG_PIN"),
             daily_chat_limit=_parse_int(_get("DAILY_CHAT_LIMIT"), 300),
             rate_limit_per_min=_parse_int(_get("RATE_LIMIT_PER_MIN"), 20),
+            debug_pin_rate_limit_per_min=_parse_int(
+                _get("DEBUG_PIN_RATE_LIMIT_PER_MIN"), 5
+            ),
+            feedback_rate_limit_per_min=_parse_int(
+                _get("FEEDBACK_RATE_LIMIT_PER_MIN"), 30
+            ),
             thread_ttl_hours=_parse_int(_get("THREAD_TTL_HOURS"), 24),
             data_dir=Path(_get("DATA_DIR") or "data"),
             runtime_dir=Path(_get("RUNTIME_DIR") or "runtime"),

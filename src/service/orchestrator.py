@@ -112,6 +112,7 @@ class _RetrievalStageResult:
     updated_slot_state: dict[str, Any]
     updated_turn_history: list[dict[str, Any]]
     updated_turn_summaries: list[dict[str, Any]]
+    generation_mode: str | None = None
 
 
 def _utc_now_iso() -> str:
@@ -163,10 +164,10 @@ def _build_default_rag_cfg(settings: ServiceSettings) -> dict[str, Any]:
             "use_company_filter": True,
         },
         "assembly": {
-            "top1_max_chars": 5200,
-            "top3_max_chars": 10800,
+            "top1_max_chars": min(5200, settings.tutor_llm_max_context_chars),
+            "top3_max_chars": min(10800, settings.tutor_llm_max_context_chars),
             "top3_shares": [0.48, 0.30, 0.22],
-            "max_doc_chars": 5200,
+            "max_doc_chars": min(5200, settings.tutor_llm_max_context_chars),
             "preview_chars": 1800,
             "context_documents": 3,
         },
@@ -193,6 +194,12 @@ def _build_default_rag_cfg(settings: ServiceSettings) -> dict[str, Any]:
                 cfg[key] = {**cfg[key], **value}
             else:
                 cfg[key] = value
+    # 외부 RAG 설정 파일이 로드되더라도 8192 선제 문맥 상한을 초과하지 않도록 강제 클램핑한다.
+    max_ctx = settings.tutor_llm_max_context_chars
+    asm = cfg.setdefault("assembly", {})
+    asm["top3_max_chars"] = min(int(asm.get("top3_max_chars", max_ctx)), max_ctx)
+    asm["top1_max_chars"] = min(int(asm.get("top1_max_chars", 5200)), max_ctx)
+    asm["max_doc_chars"] = min(int(asm.get("max_doc_chars", 5200)), max_ctx)
     return cfg
 
 
@@ -319,6 +326,8 @@ class FinDartChatOrchestrator:
             thread_ttl_hours=settings.thread_ttl_hours,
             daily_chat_limit=settings.daily_chat_limit,
             rate_limit_per_min=settings.rate_limit_per_min,
+            debug_pin_rate_limit_per_min=settings.debug_pin_rate_limit_per_min,
+            feedback_rate_limit_per_min=settings.feedback_rate_limit_per_min,
         )
         self.tracer: ServiceTracer = tracer or ServiceTracer(settings)
         self.llm_client: TutorLLMClient = llm_client or build_tutor_llm(settings)
@@ -522,6 +531,10 @@ class FinDartChatOrchestrator:
 
         t0 = time.perf_counter()
         use_luna = profile == "adaptive_crag" and self.luna is not None
+        max_ctx_chars = self.settings.tutor_llm_max_context_chars
+        asm_cfg = self.rag_cfg.get("assembly", {})
+        total_budget = min(int(asm_cfg.get("top3_max_chars", max_ctx_chars)), max_ctx_chars)
+        max_doc_chars = min(int(asm_cfg.get("max_doc_chars", 5200)), total_budget)
         run_options: dict[str, Any] = {
             "use_stage_a": use_luna,
             "use_luna": use_luna,
@@ -531,6 +544,8 @@ class FinDartChatOrchestrator:
             "max_hops": int(self.rag_cfg.get("crag", {}).get("max_hops", 1)),
             "use_company_filter": True,
             "retrieval_mode": "rrf",
+            "total_budget": total_budget,
+            "max_doc_chars": max_doc_chars,
         }
 
         fallback_used = False
@@ -682,6 +697,8 @@ class FinDartChatOrchestrator:
 
         if raw_status == "redisplay" and contexts and not messages:
             joined = "\n\n".join(str(c.get("text", "")) for c in contexts)
+            if len(joined) > max_ctx_chars:
+                joined = joined[:max_ctx_chars]
             messages = [
                 {"role": "system", "content": self._baseline["prompt"]["system_prompt"]},
                 {
@@ -689,6 +706,9 @@ class FinDartChatOrchestrator:
                     "content": f"{_REDISPLAY_GUIDE}\n\n{joined}\n\n질문: {question}",
                 },
             ]
+
+        raw_gen_mode = out.get("generation_mode")
+        generation_mode = str(raw_gen_mode) if raw_gen_mode else None
 
         if (
             not contexts
@@ -741,6 +761,7 @@ class FinDartChatOrchestrator:
             updated_slot_state=dict(updated_mem["slot_state"]),
             updated_turn_history=list(updated_mem["turn_history"]),
             updated_turn_summaries=list(updated_mem["turn_summaries"]),
+            generation_mode=generation_mode,
         )
 
     def _run_bm25_top3_sync(
@@ -758,7 +779,10 @@ class FinDartChatOrchestrator:
             question, top_k=5, use_company_filter=True
         )
         assembled = self.bm25_assembler.assemble_top3_multidoc(
-            question, retrieve_k=5, use_company_filter=True
+            question,
+            max_chars=self.settings.tutor_llm_max_context_chars,
+            retrieve_k=5,
+            use_company_filter=True,
         )
         retrieval_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
@@ -908,8 +932,12 @@ class FinDartChatOrchestrator:
         usage: dict[str, int],
         trace_id: str,
         langfuse_trace_url: str | None,
+        llm_meta: dict[str, Any] | None = None,
+        thinking_mode_requested: str | None = None,
     ) -> ChatDiagnostics:
         """디버그/인스펙터 패널에 전달할 ChatDiagnostics 페이로드를 생성한다."""
+        meta = llm_meta or {}
+        eff_max_tokens = meta.get("effective_max_tokens")
         return ChatDiagnostics(
             profile=stage.profile,
             routing_action=stage.routing_plan.get("action"),
@@ -925,6 +953,26 @@ class FinDartChatOrchestrator:
             fallback_used=stage.fallback_used,
             fallback_reason=stage.fallback_reason,
             model_version=self.llm_client.model_version,
+            thinking_mode_requested=(
+                str(meta["thinking_mode_requested"])
+                if meta.get("thinking_mode_requested")
+                else thinking_mode_requested
+            ),
+            effective_thinking_mode=(
+                str(meta["effective_thinking_mode"])
+                if meta.get("effective_thinking_mode")
+                else None
+            ),
+            thinking_fallback_reason=(
+                str(meta["thinking_fallback_reason"])
+                if meta.get("thinking_fallback_reason")
+                else None
+            ),
+            max_tokens_clamped=bool(meta.get("max_tokens_clamped", False)),
+            effective_max_tokens=(
+                int(eff_max_tokens) if eff_max_tokens is not None else None
+            ),
+            cold_start_retries=int(meta.get("cold_start_retries", 0)),
             latency_breakdown=LatencyBreakdown(
                 total_ms=total_ms,
                 retrieval_ms=stage.retrieval_ms,
@@ -999,6 +1047,9 @@ class FinDartChatOrchestrator:
 
         t_start = time.perf_counter()
         profile: RagProfile = request.profile or self.settings.default_profile
+        requested_thinking_mode = (
+            request.thinking_mode or self.settings.tutor_llm_thinking_mode
+        )
         thread_id = request.thread_id or f"thread-{uuid.uuid4().hex[:12]}"
 
         trace = self.tracer.start_turn_trace(
@@ -1112,6 +1163,7 @@ class FinDartChatOrchestrator:
                         usage={},
                         trace_id=trace_id,
                         langfuse_trace_url=trace_url,
+                        thinking_mode_requested=requested_thinking_mode,
                     )
                     if request.include_diagnostics
                     else None
@@ -1158,6 +1210,7 @@ class FinDartChatOrchestrator:
             thinking_parts: list[str] = []
             answer_parts: list[str] = []
             usage: dict[str, int] = {}
+            llm_meta: dict[str, Any] = {}
             t_gen_start = time.perf_counter()
             ttft_ms: float | None = None
 
@@ -1166,11 +1219,39 @@ class FinDartChatOrchestrator:
                 as_type="generation",
                 input={"messages": stage.messages},
                 model=self.llm_client.model_version,
-                metadata={"provider": self.llm_client.provider_name},
+                metadata={
+                    "provider": self.llm_client.provider_name,
+                    "thinking_mode_requested": requested_thinking_mode,
+                },
             ) as gen_span:
                 try:
-                    async for chunk in self.llm_client.stream_chat(stage.messages):
-                        if chunk.kind == "thinking_delta" and chunk.text:
+                    async for chunk in self.llm_client.stream_chat(
+                        stage.messages,
+                        thinking_mode=request.thinking_mode,
+                        generation_mode_hint=stage.generation_mode,
+                    ):
+                        if chunk.kind == "status":
+                            stage_name = chunk.status or "generating"
+                            status_msg = chunk.text or (
+                                "추론 서버를 깨우고 있습니다…"
+                                if stage_name == "warming_up"
+                                else (
+                                    "공시 근거를 검산하고 있습니다…"
+                                    if stage_name == "thinking"
+                                    else "답변을 생성하고 있습니다."
+                                )
+                            )
+                            yield SSEEvent(
+                                event="status",
+                                data={
+                                    "stage": stage_name,
+                                    "message": status_msg,
+                                    "thread_id": thread_id,
+                                    "trace_id": trace_id,
+                                    "profile": profile,
+                                },
+                            )
+                        elif chunk.kind == "thinking_delta" and chunk.text:
                             thinking_parts.append(chunk.text)
                             if emit_thinking:
                                 yield SSEEvent(
@@ -1186,6 +1267,8 @@ class FinDartChatOrchestrator:
                             yield SSEEvent(event="delta", data={"delta": chunk.text})
                         elif chunk.kind == "usage" and chunk.usage:
                             usage = dict(chunk.usage)
+                        elif chunk.kind == "meta" and chunk.metadata:
+                            llm_meta.update(chunk.metadata)
                 except Exception as exc:  # noqa: BLE001
                     err = (
                         exc
@@ -1202,6 +1285,23 @@ class FinDartChatOrchestrator:
                         metadata={
                             "error_code": err.code,
                             "status_code": err.status_code,
+                            "effective_thinking_mode": llm_meta.get(
+                                "effective_thinking_mode"
+                            ),
+                            "thinking_fallback_reason": llm_meta.get(
+                                "thinking_fallback_reason"
+                            ),
+                            "max_tokens_clamped": bool(
+                                llm_meta.get("max_tokens_clamped", False)
+                            ),
+                            "effective_max_tokens": llm_meta.get(
+                                "effective_max_tokens"
+                            ),
+                            "cold_start_retries": int(
+                                llm_meta.get("cold_start_retries", 0)
+                            ),
+                            "think_tokens": int(llm_meta.get("think_tokens", 0)),
+                            "answer_tokens": int(llm_meta.get("answer_tokens", 0)),
                         },
                     )
                     diagnostics = (
@@ -1214,6 +1314,8 @@ class FinDartChatOrchestrator:
                             usage=usage,
                             trace_id=trace_id,
                             langfuse_trace_url=trace_url,
+                            llm_meta=llm_meta,
+                            thinking_mode_requested=requested_thinking_mode,
                         )
                         if request.include_diagnostics
                         else None
@@ -1277,6 +1379,25 @@ class FinDartChatOrchestrator:
                     metadata={
                         "ttft_ms": ttft_ms,
                         "generation_ms": generation_ms,
+                        "thinking_mode_requested": llm_meta.get(
+                            "thinking_mode_requested"
+                        )
+                        or requested_thinking_mode,
+                        "effective_thinking_mode": llm_meta.get(
+                            "effective_thinking_mode"
+                        ),
+                        "thinking_fallback_reason": llm_meta.get(
+                            "thinking_fallback_reason"
+                        ),
+                        "max_tokens_clamped": bool(
+                            llm_meta.get("max_tokens_clamped", False)
+                        ),
+                        "effective_max_tokens": llm_meta.get("effective_max_tokens"),
+                        "cold_start_retries": int(
+                            llm_meta.get("cold_start_retries", 0)
+                        ),
+                        "think_tokens": int(llm_meta.get("think_tokens", 0)),
+                        "answer_tokens": int(llm_meta.get("answer_tokens", 0)),
                     },
                 )
 
@@ -1291,6 +1412,8 @@ class FinDartChatOrchestrator:
                     usage=usage,
                     trace_id=trace_id,
                     langfuse_trace_url=trace_url,
+                    llm_meta=llm_meta,
+                    thinking_mode_requested=requested_thinking_mode,
                 )
                 if request.include_diagnostics
                 else None

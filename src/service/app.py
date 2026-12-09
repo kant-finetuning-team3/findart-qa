@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
@@ -39,11 +40,27 @@ def _verify_pin(provided: str | None, expected: str) -> bool:
     return hmac.compare_digest((provided or "").strip(), expected)
 
 
+def _sanitize_endpoint_host(base_url: str | None) -> str | None:
+    """엔드포인트 URL에서 인증정보·경로·쿼리를 제거하고 scheme+host만 안전하게 반환한다."""
+    if not base_url or not base_url.strip():
+        return None
+    parsed = urlsplit(base_url.strip())
+    if not parsed.scheme or not parsed.hostname:
+        return None
+    host = f"{parsed.hostname}:{parsed.port}" if parsed.port is not None else parsed.hostname
+    return f"{parsed.scheme}://{host}"
+
+
 def _requires_debug_pin(payload: ChatRequest, settings: ServiceSettings) -> bool:
-    """요청이 디버그 진단·사고과정 노출 또는 비기본 RAG 프로필 전환을 요구하는지 판정한다."""
+    """요청이 디버그 진단·사고과정 노출 또는 비기본 RAG 프로필·추론 모드 전환을 요구하는지 판정한다."""
     if payload.include_diagnostics or payload.include_thinking:
         return True
-    return payload.profile is not None and payload.profile != settings.default_profile
+    if payload.profile is not None and payload.profile != settings.default_profile:
+        return True
+    return (
+        payload.thinking_mode is not None
+        and payload.thinking_mode != settings.tutor_llm_thinking_mode
+    )
 
 
 def _resolve_safe_file(base_dir: Path, relative_path: str) -> Path | None:
@@ -130,18 +147,35 @@ def create_app(
         payload: ChatRequest,
         orch: FinDartChatOrchestrator,
     ) -> None:
-        """디버그 PIN, IP 슬라이딩 레이트리밋, 일일 채팅 예산을 순차 검증한다."""
+        """디버그 PIN(오입력 레이트리밋 포함), IP 슬라이딩 레이트리밋, 일일 채팅 예산을 순차 검증한다."""
+        client_host = request.client.host if request.client is not None else None
+        client_ip = extract_client_ip(request.headers, client_host)
+
         if resolved_settings.debug_pin and _requires_debug_pin(payload, resolved_settings):
+            pin_lock = orch.storage.check_rate_limit(client_ip, scope="debug_pin")
+            if not pin_lock.allowed:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="디버그 PIN 시도 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+                    headers={"Retry-After": str(pin_lock.retry_after_seconds)},
+                )
             provided_pin = request.headers.get("x-debug-pin")
             if not _verify_pin(provided_pin, resolved_settings.debug_pin):
+                pin_rl = orch.storage.check_and_record_rate_limit(
+                    client_ip, scope="debug_pin"
+                )
+                if not pin_rl.allowed:
+                    raise HTTPException(
+                        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                        detail="디버그 PIN 시도 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+                        headers={"Retry-After": str(pin_rl.retry_after_seconds)},
+                    )
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="디버그 모드 PIN 인증이 필요합니다.",
                 )
 
-        client_host = request.client.host if request.client is not None else None
-        client_ip = extract_client_ip(request.headers, client_host)
-        rl_decision = orch.storage.check_and_record_rate_limit(client_ip)
+        rl_decision = orch.storage.check_and_record_rate_limit(client_ip, scope="chat")
         if not rl_decision.allowed:
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -187,6 +221,10 @@ def create_app(
                 else resolved_settings.tutor_llm_model_version
             ),
             llm_provider=resolved_settings.tutor_llm_provider,
+            default_thinking_mode=resolved_settings.tutor_llm_thinking_mode,
+            tutor_endpoint_host=_sanitize_endpoint_host(
+                resolved_settings.tutor_llm_base_url
+            ),
             langfuse_enabled=(
                 bool(orch.tracer.enabled)
                 if orch is not None
@@ -258,9 +296,23 @@ def create_app(
         return orch.list_companies()
 
     @application.post("/api/v1/feedback", response_model=FeedbackResponse)
-    async def submit_feedback(payload: FeedbackRequest) -> FeedbackResponse:
-        """사용자 👍/👎 피드백을 저장하고 Langfuse 점수로 내보낸다."""
+    async def submit_feedback(
+        payload: FeedbackRequest,
+        request: Request,
+    ) -> FeedbackResponse:
+        """사용자 👍/👎 피드백을 IP 레이트리밋 검증 후 저장하고 Langfuse 점수로 내보낸다."""
         orch = _get_ready_orchestrator()
+        client_host = request.client.host if request.client is not None else None
+        client_ip = extract_client_ip(request.headers, client_host)
+        rl_decision = orch.storage.check_and_record_rate_limit(
+            client_ip, scope="feedback"
+        )
+        if not rl_decision.allowed:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="피드백 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+                headers={"Retry-After": str(rl_decision.retry_after_seconds)},
+            )
         return orch.record_feedback(payload)
 
     @application.get("/api/v1/threads/{thread_id}", response_model=ThreadResponse)
@@ -297,6 +349,20 @@ def create_app(
         if not resolved_settings.pin_required or resolved_settings.debug_pin is None:
             body = DebugPinVerifyResponse(ok=True, pin_required=False)
             return JSONResponse(status_code=status.HTTP_200_OK, content=body.model_dump())
+
+        orch: FinDartChatOrchestrator | None = application.state.orchestrator
+        if orch is not None:
+            client_host = request.client.host if request.client is not None else None
+            client_ip = extract_client_ip(request.headers, client_host)
+            pin_rl = orch.storage.check_and_record_rate_limit(
+                client_ip, scope="debug_pin"
+            )
+            if not pin_rl.allowed:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="디버그 PIN 시도 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+                    headers={"Retry-After": str(pin_rl.retry_after_seconds)},
+                )
 
         candidate_pin = payload.pin or request.headers.get("x-debug-pin", "")
         if _verify_pin(candidate_pin, resolved_settings.debug_pin):

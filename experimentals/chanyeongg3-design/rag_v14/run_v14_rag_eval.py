@@ -169,11 +169,15 @@ def run_arm(
 
 
 def main() -> None:
-    """STEP 5 Base(p0lock) vs v14_a1(b512g) 평가 CLI 진입점."""
-    parser = argparse.ArgumentParser(description="STEP 5 Base vs v14_a1 RAG 비교 실행")
+    """STEP 5 Base(p0lock) vs v14(p0lock) vs v14(b512g) 평가 CLI 진입점."""
+    parser = argparse.ArgumentParser(description="Base vs v14(p0lock) vs v14(b512g) RAG 비교 실행")
     parser.add_argument("--inputs", type=Path, required=True, help="build-inputs가 만든 *.inputs.jsonl")
     parser.add_argument("--out-dir", type=Path, required=True, help="predictions 출력 디렉터리")
-    parser.add_argument("--arm", choices=("both", "v14", "base"), default="both")
+    parser.add_argument(
+        "--arm",
+        choices=("both", "all3", "v14", "v14_p0lock", "base"),
+        default="both",
+    )
     parser.add_argument("--tag", type=str, default="top3")
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--dry-run", action="store_true")
@@ -186,7 +190,7 @@ def main() -> None:
         model, tokenizer = load_v14_model_and_tokenizer(cfg)
 
     summaries: list[dict[str, Any]] = []
-    if args.arm in ("both", "base"):
+    if args.arm in ("both", "all3", "base"):
         summaries.append(
             run_arm(
                 args.inputs,
@@ -201,7 +205,22 @@ def main() -> None:
                 limit=args.limit,
             )
         )
-    if args.arm in ("both", "v14"):
+    if args.arm in ("all3", "v14_p0lock"):
+        summaries.append(
+            run_arm(
+                args.inputs,
+                args.out_dir / f"predictions_v14_{args.tag}_p0lock.jsonl",
+                arm_name=f"v14_{args.tag}_p0lock",
+                use_adapter=True,
+                mode=MODE_P0_LOCK,
+                cfg=cfg,
+                model=model,
+                tokenizer=tokenizer,
+                dry_run=args.dry_run,
+                limit=args.limit,
+            )
+        )
+    if args.arm in ("both", "all3", "v14"):
         summaries.append(
             run_arm(
                 args.inputs,

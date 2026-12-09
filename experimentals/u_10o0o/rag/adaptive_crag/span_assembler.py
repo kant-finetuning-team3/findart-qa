@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 import re
 from typing import Any
 
@@ -12,6 +13,7 @@ from experimentals.u_10o0o.rag.adaptive_crag.chunking import Chunk
 from experimentals.u_10o0o.rag.adaptive_crag.structure_db import (
     FilingStructure,
     StructureCatalog,
+    table_cells,
     tokenize_hybrid_lexical,
 )
 from src.baseline import load_baseline
@@ -27,6 +29,85 @@ _MULTIDOC_PRECISION_GUIDE = (
 _RATIO_OR_TOTAL_RE = re.compile(
     r"비중|비율|점유율|합계|총계|소계|전체|총\s*매출|증감|대비|차이|합산"
 )
+_QUERY_WORD_RE = re.compile(r"[a-zA-Z][a-zA-Z0-9&./-]{1,}|[가-힣]{2,}|\d+(?:[./]\d+)?")
+_GENERIC_QUERY_WORDS = {
+    "얼마", "얼마인가", "무엇", "무엇인가", "어떻게", "설명", "설명하시오", "설명하세요",
+    "비교", "기준", "대비", "경우", "항목", "현황", "관련", "포함", "각각", "구분",
+    "내용", "여부", "시사점", "변화", "어떠한가", "있는가", "있다면", "따른", "대한",
+    "통해", "위해", "당사", "회사", "연결", "별도", "당기", "전기", "주요", "구체적",
+    "있는", "되는", "하는", "및", "등", "수", "때", "중", "간", "별",
+}
+
+
+def _extract_rare_query_tokens(
+    query: str,
+    filing: FilingStructure,
+    idf_map: dict[str, float] | None,
+) -> dict[str, float]:
+    """질문에서 일반 질의어를 제외한 고-IDF 핵심 토큰과 가중치를 추출한다."""
+    raw_words = [w.lower() for w in _QUERY_WORD_RE.findall(query)]
+    weights: dict[str, float] = {}
+    for w in raw_words:
+        if w in _GENERIC_QUERY_WORDS or len(w) < 2:
+            continue
+        toks = tokenize_hybrid_lexical(w)
+        # 원형 단어가 문서에 존재하면 단어 자체에 높은 가중치를 부여하고, 바이그램도 보조 반영한다.
+        for tok in toks:
+            if tok in _GENERIC_QUERY_WORDS or len(tok) < 2:
+                continue
+            if tok not in filing.local_idf:
+                continue
+            base_w = (idf_map.get(tok, 3.0) if idf_map else 3.0)
+            # 영문·숫자 혼합 고유 토큰이나 원형 어간(>2자)은 변별력이 높으므로 가산한다.
+            if not ("가" <= tok[0] <= "힣"):
+                base_w *= 1.35
+            elif len(tok) >= 3:
+                base_w *= 1.2
+            if base_w >= 2.0:
+                weights[tok] = max(weights.get(tok, 0.0), base_w)
+    return weights
+
+
+def _find_first_cell_parent_row(
+    filing: FilingStructure,
+    tbl: Any,
+    idx: int,
+) -> int | None:
+    """표 데이터 행의 첫 셀이 비어 있으면 바로 위 비공백 첫 셀(기간·부문·구분) 상위 행을 찾아 반환한다."""
+    if idx in tbl.row_groups:
+        return tbl.row_groups[idx]
+    if idx in tbl.header_lines or not (tbl.start_line <= idx < tbl.end_line):
+        return None
+    cells = table_cells(filing.raw_lines[idx])
+    if not cells or cells[0].strip():
+        return None
+    hdr_set = set(tbl.header_lines)
+    for probe in range(idx - 1, tbl.start_line - 1, -1):
+        if probe in hdr_set:
+            break
+        p_cells = table_cells(filing.raw_lines[probe])
+        if p_cells and p_cells[0].strip():
+            return probe
+    return None
+
+
+def _find_parent_table_for_note_line(
+    filing: FilingStructure,
+    idx: int,
+) -> Any | None:
+    """표 바깥 각주 줄이 직전 마크다운 표에 종속되는 경우 해당 부모 표를 반환한다."""
+    for tbl in filing.tables:
+        if idx in tbl.note_lines:
+            return tbl
+        if tbl.end_line <= idx <= tbl.end_line + 3:
+            # 표 종료 직후 3줄 이내에 소제목 경계가 없으면 직전 표의 각주·설명으로 간주한다.
+            has_heading = any(
+                filing.line_section_ancestors[k] != filing.line_section_ancestors[tbl.end_line - 1]
+                for k in range(tbl.end_line, idx + 1)
+            )
+            if not has_heading:
+                return tbl
+    return None
 
 
 def format_numbered_lines(
@@ -113,8 +194,8 @@ def assemble_line_span_excerpt(
     if n_lines == 0:
         return "", []
 
-    # balanced 정책: 원래 짧은 문서(<= min(2600, max_chars))는 60~400자 과절단을 막기 위해 전문 보존한다.
-    if span_policy == "balanced" and len(filing.raw_text) <= min(2600, max_chars):
+    # balanced 정책: 원래 짧은 문서(<= min(3000, max_chars))는 60~400자 과절단을 막기 위해 전문 보존한다.
+    if span_policy == "balanced" and len(filing.raw_text) <= min(3000, max_chars):
         return filing.raw_text, [
             i + 1 for i, ln in enumerate(raw_lines) if ln.strip()
         ]
@@ -133,49 +214,104 @@ def assemble_line_span_excerpt(
             filing, query, fallback_chunks or [], max_chars=max_chars, idf_map=idf_map
         )
 
-    # 표 불변식(소제목, 단위, 표 머리글, 상위 그룹행, 연결 각주, 필요 시 합계행)을 자동 부착한다.
-    # 소형·중형 표(<= 25행)는 부분 행만 잘리지 않도록 표 전체 + 단위 + 각주를 원자 단위로 보존한다.
+    # 표 불변식(전체 상위 소제목 경로, 단위, 표 머리글, 상위 그룹행, 연결 각주, 필요 시 합계행)을 자동 부착한다.
+    # 핵심 불변식(structural_invariants)과 소형표 전체 확장(table_body_expand)을 분리해
+    # 셀이 긴 표가 예산을 넘길 때도 뒤쪽 정답 행이 맹목적 앞단 절단으로 사라지지 않도록 보호한다.
     need_totals = bool(_RATIO_OR_TOTAL_RE.search(query))
-    invariant_zero: set[int] = set()
+    rare_q_weights = _extract_rare_query_tokens(query, filing, idf_map)
+    structural_invariants: set[int] = set()
+    table_body_expand: set[int] = set()
     touched_tables: set[int] = set()
 
+    def _attach_table_header_invariants(tbl: Any) -> None:
+        if tbl.unit_line is not None:
+            structural_invariants.add(tbl.unit_line)
+        structural_invariants.update(tbl.header_lines)
+        structural_invariants.update(filing.line_section_ancestors[tbl.start_line])
+
     for idx in sorted(core_zero):
-        if filing.line_section_ancestors[idx]:
-            invariant_zero.add(filing.line_section_ancestors[idx][-1])
+        # 상위 회사 소제목과 하위 절 제목을 모두 보존하도록 조상 경로 전체를 부착한다.
+        structural_invariants.update(filing.line_section_ancestors[idx])
         tbl = filing.line_to_table.get(idx)
         if tbl is not None:
             touched_tables.add(tbl.table_id)
-            if tbl.unit_line is not None:
-                invariant_zero.add(tbl.unit_line)
-            invariant_zero.update(tbl.header_lines)
-            if idx in tbl.row_groups:
-                invariant_zero.add(tbl.row_groups[idx])
+            _attach_table_header_invariants(tbl)
+            parent_row = _find_first_cell_parent_row(filing, tbl, idx)
+            if parent_row is not None:
+                structural_invariants.add(parent_row)
             if idx in tbl.footnote_links:
-                invariant_zero.update(tbl.footnote_links[idx])
+                structural_invariants.update(tbl.footnote_links[idx])
+        else:
+            # 표 바깥 각주 줄만 커밋된 경우 바로 위 부모 표의 단위·머리글을 자동 부착한다.
+            parent_tbl = _find_parent_table_for_note_line(filing, idx)
+            if parent_tbl is not None:
+                _attach_table_header_invariants(parent_tbl)
 
     for tid in sorted(touched_tables):
         tbl = filing.tables[tid]
         tbl_rows = tbl.end_line - tbl.start_line
         if tbl_rows <= 25:
-            # 25행 이하 소형·중형 표는 전체 행·단위·각주를 통째로 보존해 행 누락을 차단한다.
-            invariant_zero.update(range(tbl.start_line, tbl.end_line))
-            invariant_zero.update(tbl.note_lines)
+            # 25행 이하 소형·중형 표는 전체 행·각주를 확장 후보에 넣되, 예산 초과 시 질의 점수 기반으로 선별한다.
+            table_body_expand.update(range(tbl.start_line, tbl.end_line))
+            table_body_expand.update(tbl.note_lines)
+            if need_totals and tbl.total_rows:
+                structural_invariants.update(tbl.total_rows)
         else:
             if need_totals and tbl.total_rows:
-                invariant_zero.update(tbl.total_rows)
+                structural_invariants.update(tbl.total_rows)
             if len(tbl.note_lines) <= 3:
-                invariant_zero.update(tbl.note_lines)
+                table_body_expand.update(tbl.note_lines)
             # 대형 표도 커밋된 행 앞뒤 2행을 추가해 인접 비교행 손실을 방지한다.
             for idx in sorted(core_zero):
                 if filing.line_to_table.get(idx) == tbl:
                     for off in (-2, -1, 1, 2):
                         nb = idx + off
                         if tbl.start_line <= nb < tbl.end_line:
-                            invariant_zero.add(nb)
+                            table_body_expand.add(nb)
+            # 대형 표 전체에서 질의 핵심어가 강하게 일치하는 누락 행(목록·비교 대상)을 자동 수확한다.
+            if rare_q_weights:
+                scored_rows: list[tuple[float, int]] = []
+                row_freqs: Counter[str] = Counter()
+                for r in range(tbl.start_line, tbl.end_line):
+                    if r in tbl.header_lines:
+                        continue
+                    row_freqs.update(filing.line_tokens[r] & set(rare_q_weights))
+                max_row_freq = max(3, int(tbl_rows * 0.45))
+                for r in range(tbl.start_line, tbl.end_line):
+                    if r in core_zero or r in tbl.header_lines:
+                        continue
+                    matched = [
+                        tok
+                        for tok in (filing.line_tokens[r] & set(rare_q_weights))
+                        if row_freqs[tok] <= max_row_freq
+                    ]
+                    if not matched:
+                        continue
+                    score = sum(rare_q_weights[t] for t in matched)
+                    if len(matched) >= 2 or score >= 4.0:
+                        scored_rows.append((score, r))
+                scored_rows.sort(key=lambda x: (-x[0], x[1]))
+                if scored_rows:
+                    top_score = scored_rows[0][0]
+                    harvest_budget = int(max_chars * 0.96)
+                    cur_probe = set(core_zero | structural_invariants | table_body_expand)
+                    harvested = 0
+                    for sc, r in scored_rows:
+                        if harvested >= 24 or sc < top_score * 0.55:
+                            break
+                        add_set = {r}
+                        p_row = _find_first_cell_parent_row(filing, tbl, r)
+                        if p_row is not None:
+                            add_set.add(p_row)
+                        if r in tbl.footnote_links:
+                            add_set.update(tbl.footnote_links[r])
+                        if _joined_length(raw_lines, sorted(cur_probe | add_set)) <= harvest_budget:
+                            cur_probe.update(add_set)
+                            table_body_expand.update(add_set)
+                            harvested += 1
 
-    # 비표 서술 줄은 빈 줄·소제목·표 경계까지 온전한 문단 단위로 확장한다(최대 ±8줄).
-    # balanced 정책에서는 커밋된 줄이 속한 논리 절 전체가 2,200자 이내면 절 전체를 보존하고,
-    # 최종 스팬이 지나치게 짧으면(< 900자) 커밋 중심 주변 문맥을 부드럽게 보강해 행 누락을 줄인다.
+    # 비표 서술 줄은 빈 줄·소제목·표 경계까지 온전한 문단 단위로 확장한다(최대 ±10줄).
+    # balanced 정책에서는 커밋된 줄이 속한 논리 절 전체가 2,200자 이내면 절 전체를 보존한다.
     pad_zero: set[int] = set()
     if span_policy == "balanced":
         touched_secs = sorted({filing.line_to_section.get(i, 0) for i in core_zero})
@@ -208,7 +344,97 @@ def assemble_line_span_excerpt(
                 if lo - 2 in filing.line_section_ancestors[idx]:
                     pad_zero.add(lo - 2)
 
-    combined = sorted(core_zero | invariant_zero | pad_zero)
+    # balanced 정책: 이미 선택된 동일 문서 안에서 질문 핵심어가 누락된 경우,
+    # 예산 여유 범위 내에서 그 핵심어가 밀집된 절·표 앵커를 최대 2회 보강한다(타사 노이즈 0% 증가).
+    anchor_expand: set[int] = set()
+    if span_policy == "balanced" and rare_q_weights:
+        cur_base = set(core_zero | structural_invariants | table_body_expand | pad_zero)
+        for _ in range(2):
+            cur_len = _joined_length(raw_lines, sorted(cur_base))
+            if max_chars - cur_len < 220:
+                break
+            covered_toks: set[str] = set()
+            for i in cur_base:
+                covered_toks.update(filing.line_tokens[i])
+            uncovered = {
+                t: w for t, w in rare_q_weights.items() if t not in covered_toks
+            }
+            if not uncovered:
+                break
+            best_score = 0.0
+            best_i = -1
+            for i in range(n_lines):
+                if i in cur_base or not raw_lines[i].strip():
+                    continue
+                hit_t = filing.line_tokens[i] & set(uncovered)
+                if not hit_t:
+                    continue
+                sc = sum(uncovered[t] for t in hit_t)
+                if sc > best_score and (len(hit_t) >= 2 or sc >= 3.6):
+                    best_score = sc
+                    best_i = i
+            if best_i < 0:
+                break
+            cand_add: set[int] = {best_i}
+            cand_add.update(filing.line_section_ancestors[best_i])
+            t2 = filing.line_to_table.get(best_i)
+            if t2 is not None:
+                if t2.unit_line is not None:
+                    cand_add.add(t2.unit_line)
+                cand_add.update(t2.header_lines)
+                cand_add.update(filing.line_section_ancestors[t2.start_line])
+                p_row2 = _find_first_cell_parent_row(filing, t2, best_i)
+                if p_row2 is not None:
+                    cand_add.add(p_row2)
+                if t2.end_line - t2.start_line <= 12:
+                    full_t2 = cand_add | set(range(t2.start_line, t2.end_line)) | set(t2.note_lines)
+                    if _joined_length(raw_lines, sorted(cur_base | full_t2)) <= max_chars:
+                        cand_add = full_t2
+                    else:
+                        for off in (-1, 1, 2):
+                            nb = best_i + off
+                            if t2.start_line <= nb < t2.end_line:
+                                cand_add.add(nb)
+                else:
+                    for off in (-1, 1, 2):
+                        nb = best_i + off
+                        if t2.start_line <= nb < t2.end_line:
+                            cand_add.add(nb)
+            else:
+                sec2 = filing.sections[filing.line_to_section.get(best_i, 0)]
+                sec2_indices = list(range(sec2.start_line, sec2.end_line))
+                # 앵커가 소제목 시작 줄이면 바로 아래 표·본문을 포함한 절 전체(<=1,100자)를 함께 확보한다.
+                if (
+                    best_i == sec2.start_line
+                    and _joined_length(raw_lines, sec2_indices) <= 1100
+                    and _joined_length(raw_lines, sorted(cur_base | cand_add | set(sec2_indices))) <= max_chars
+                ):
+                    cand_add.update(sec2_indices)
+                else:
+                    lo2 = best_i
+                    while (
+                        lo2 > max(sec2.start_line, best_i - 4)
+                        and raw_lines[lo2 - 1].strip()
+                        and (lo2 - 1) not in filing.line_to_table
+                    ):
+                        lo2 -= 1
+                    hi2 = best_i
+                    while (
+                        hi2 + 1 < min(sec2.end_line, best_i + 5)
+                        and raw_lines[hi2 + 1].strip()
+                        and (hi2 + 1) not in filing.line_to_table
+                    ):
+                        hi2 += 1
+                    cand_add.update(range(lo2, hi2 + 1))
+            if _joined_length(raw_lines, sorted(cur_base | cand_add)) <= max_chars:
+                cur_base.update(cand_add)
+                anchor_expand.update(cand_add)
+            else:
+                break
+
+    combined = sorted(
+        core_zero | structural_invariants | table_body_expand | pad_zero | anchor_expand
+    )
     if span_policy == "balanced" and _joined_length(raw_lines, combined) < 1100:
         # 발췌가 너무 좁아 인접 항목·조건을 놓치지 않도록 커밋 범위 앞뒤를 최대 1,600자까지 확장한다.
         lo = min(combined)
@@ -230,25 +456,32 @@ def assemble_line_span_excerpt(
             if not progressed:
                 break
         combined = sorted(cur)
-    if _joined_length(raw_lines, combined) > max_chars:
-        combined = sorted(core_zero | invariant_zero)
 
     if _joined_length(raw_lines, combined) > max_chars:
-        # 여전히 예산을 넘으면 불변식(헤더·단위)을 고정하고 핵심 줄을 질의 점수로 선별 축소한다.
-        q_tokens = set(tokenize_hybrid_lexical(query))
-        must_keep = set(invariant_zero)
-        removable = sorted(
-            (core_zero - must_keep),
-            key=lambda i: (len(q_tokens & filing.line_tokens[i]), -i),
-        )
-        cur_set = set(combined)
-        for drop_i in removable:
-            if _joined_length(raw_lines, sorted(cur_set)) <= max_chars:
-                break
-            if len(cur_set) <= len(must_keep) + 1:
-                break
-            cur_set.discard(drop_i)
-        combined = sorted(cur_set)
+        # 우선 패딩을 덜어내고, 여전히 초과하면 불변식(헤더·단위·조상 소제목)만 고정한 채
+        # 질의 핵심어 점수가 낮은 행부터 제거해 정답 행이 앞단 절단으로 잘리지 않도록 한다.
+        trimmed = sorted(core_zero | structural_invariants | table_body_expand | anchor_expand)
+        if _joined_length(raw_lines, trimmed) <= max_chars:
+            combined = trimmed
+        else:
+            q_tokens = set(tokenize_hybrid_lexical(query))
+            must_keep = set(structural_invariants)
+            cur_set = set(trimmed)
+
+            def _line_priority(i: int) -> tuple[float, int, int]:
+                rare_sc = sum(rare_q_weights[t] for t in (filing.line_tokens[i] & set(rare_q_weights)))
+                base_sc = len(q_tokens & filing.line_tokens[i])
+                in_core = 1 if (i in core_zero or i in anchor_expand) else 0
+                return (rare_sc * 2.0 + base_sc, in_core, -i)
+
+            removable = sorted((cur_set - must_keep), key=_line_priority)
+            for drop_i in removable:
+                if _joined_length(raw_lines, sorted(cur_set)) <= max_chars:
+                    break
+                if len(cur_set) <= len(must_keep) + 1:
+                    break
+                cur_set.discard(drop_i)
+            combined = sorted(cur_set)
 
     # 표 내부는 마크다운 연속성을 유지하고, 멀리 떨어진 비표 구간 사이만 빈 줄로 구분한다.
     rendered_parts: list[str] = []
@@ -287,9 +520,9 @@ def assemble_precision_payload(
     fallback_candidates: list[Any] | None = None,
     retrieved_document_ids: list[str] | None = None,
     idf_map: dict[str, float] | None = None,
-    single_doc_max_chars: int = 3200,
-    multi_doc_total_chars: int = 5200,
-    multi_doc_per_doc_cap: int = 2400,
+    single_doc_max_chars: int = 3600,
+    multi_doc_total_chars: int = 5400,
+    multi_doc_per_doc_cap: int = 2600,
     span_policy: str = "balanced",
     baseline: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -335,8 +568,8 @@ def assemble_precision_payload(
     else:
         raw_lens = [len(f.raw_text) for f in filings]
         if span_policy == "balanced" and len(selected_evs) == 2 and not selected_evs[1].get("line_ranges"):
-            # 주 문서(Luna 커밋)는 최대 2,800자, 검색 보조 2위 문서는 1,200자로 비대칭 캡을 적용해 노이즈를 억제한다.
-            budgets = [min(raw_lens[0], 2800), min(raw_lens[1], 1200)]
+            # 주 문서(Luna 커밋)는 최대 2,800자, 검색 보조 2위 문서는 1,600자로 비대칭 캡을 적용해 노이즈를 억제한다.
+            budgets = [min(raw_lens[0], 2800), min(raw_lens[1], 1600)]
         else:
             shares = (0.60, 0.40) if len(selected_evs) == 2 else (0.48, 0.30, 0.22)
             budgets = [

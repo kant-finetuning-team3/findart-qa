@@ -430,6 +430,25 @@ class AdaptiveCRAGWorkflow:
         if not selected and parsed.sufficiency not in {"need_requery", "ambiguous_clarify"}:
             selected = list(sr["candidates"])
 
+        # Pruner Rank-1 보호 가드: 회사명이 확정됐거나 BM25·Dense 1순위가 일치하면 1순위 문서를 실수로 버리지 못하게 보호한다.
+        plan_origin = state["routing_plan"].get("origin")
+        if (
+            strategy == "prune"
+            and sr["candidates"]
+            and parsed.sufficiency not in {"need_requery", "ambiguous_clarify"}
+            and (
+                sr.get("consensus_top1", False)
+                or plan_origin in {"explicit", "code", "alias"}
+            )
+        ):
+            top1 = sr["candidates"][0]
+            if top1.document_id not in {c.document_id for c in selected}:
+                top_n = int(opts.get("top_n", self.cfg.get("assembly", {}).get("context_documents", 3)))
+                if len(selected) >= top_n:
+                    selected = selected[: max(top_n - 1, 1)] + [top1]
+                else:
+                    selected.append(top1)
+
         return {
             "luna_stage_b": {"parsed": parsed.model_dump(), "meta": meta},
             "selected_candidates": selected,

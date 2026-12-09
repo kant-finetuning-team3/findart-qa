@@ -3,7 +3,23 @@
 from __future__ import annotations
 
 from src.service.config import ServiceSettings
+from src.service.llm_client import (
+    DeterministicMockTutorLLM,
+    LLMStreamChunk,
+    ModelCallError,
+    OpenAICompatTutorLLM,
+    SplitDelta,
+    ThinkStreamSplitter,
+    TutorLLMClient,
+    build_tutor_llm,
+)
 from src.service.masking import contains_pii, mask_pii, mask_pii_payload
+from src.service.orchestrator import (
+    AVAILABLE_PROFILES,
+    FinDartChatOrchestrator,
+    SSEEvent,
+    SSEEventName,
+)
 from src.service.schemas import (
     CandidateTelemetry,
     ChatDiagnostics,
@@ -42,6 +58,7 @@ from src.service.tracing import (
 )
 
 __all__ = [
+    "AVAILABLE_PROFILES",
     "STAGE_OBSERVATION_TYPES",
     "BudgetDecision",
     "CandidateTelemetry",
@@ -53,24 +70,35 @@ __all__ = [
     "CompanySummary",
     "DebugPinVerifyRequest",
     "DebugPinVerifyResponse",
+    "DeterministicMockTutorLLM",
     "DocumentOutlineItem",
     "DocumentResponse",
     "FeedbackRating",
     "FeedbackRequest",
     "FeedbackResponse",
+    "FinDartChatOrchestrator",
     "HealthResponse",
+    "LLMStreamChunk",
     "LatencyBreakdown",
+    "ModelCallError",
+    "OpenAICompatTutorLLM",
     "RagProfile",
     "RateLimitDecision",
+    "SSEEvent",
+    "SSEEventName",
     "ServiceSettings",
     "ServiceStorage",
     "ServiceTracer",
     "SourceCitation",
     "SpanHandle",
+    "SplitDelta",
+    "ThinkStreamSplitter",
     "ThreadDeleteResponse",
     "ThreadResponse",
     "ThreadTurnRecord",
     "TurnTraceHandle",
+    "TutorLLMClient",
+    "build_tutor_llm",
     "contains_pii",
     "deterministic_trace_id",
     "extract_client_ip",

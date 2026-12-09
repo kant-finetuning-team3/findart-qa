@@ -62,6 +62,7 @@ python3 scripts/evaluate.py select-key --split test \
 - **`b512g` (기본 Post-Think 모드)**: Stage-1에서는 `model.disable_adapter()`로 LoRA 어댑터를 끄고 Base 모델로 `<think>` 사고(`think_budget=512`, `greedy`)를 추출한 뒤, 학습 시 `-100` 마스킹 경계와 동일한 `<think>\n...\n</think>\n\n`을 주입해 Stage-2에서 LoRA 어댑터로 최종 답변(`max_answer_tokens=768`, `greedy`)을 생성한다 (`sft-test-200`: **`118/200 (59.0%)`**, `Clean-196: 60.20%`, `Pass70 95.7%`).
 - **`p0lock` (Strict `P0` Lock 호환 모드)**: 동일 어댑터로 `thinking=false`, `max_new_tokens=1024`, `greedy` 단일 직답을 생성한다 (`sft-test-200`: **`105/200 (52.5%)`**, `Clean-196: 53.57%`, 평균 `3.25초`).
 - **비공개 Hugging Face Hub 어댑터**: [`aicampusLLM/team03`](https://huggingface.co/aicampusLLM/team03) (`main`, 40자리 커밋 SHA [`622d4cd86939d3f242722c28030d84564f2be809`](https://huggingface.co/aicampusLLM/team03/commit/622d4cd86939d3f242722c28030d84564f2be809), `r=16, lora_alpha=32`, `adapter_model.safetensors` SHA-256 `387b5d31ae0b4609ad0b0213eebdbb347bee812488353b811a98464b62d1b246`).
+- **학습 문항 ID 격리 파일**: [`configs/sft-postthink/v14_train_ids.json`](../configs/sft-postthink/v14_train_ids.json) (`529`건). STEP 5 RAG Dev 추출 시 `scripts/prepare_rag_eval.py select-dev-ids --exclude-ids configs/sft-postthink/v14_train_ids.json`으로 전달해 학습 공시 그룹 누수를 차단한다.
 - 상세 호출 인터페이스: [`src/postthink.py`](../src/postthink.py) (`load_postthink_config`, `generate_postthink_answer`, `build_postthink_run_manifest`).
 
 ---

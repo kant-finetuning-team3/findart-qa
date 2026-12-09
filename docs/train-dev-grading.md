@@ -45,9 +45,9 @@ python3 scripts/evaluate.py check-key --key "$KEY"
 - **고정 RAG 평가 입력 생성 (`scripts/prepare_rag_eval.py`)**: 공용 `src/rag.py`의 `top1_p0`(단일문서 P0 호환, 5,200자) 및 `top3_multidoc`(상위 3후보, 10,800자) 프리셋으로 모델 입력과 헤더 포함 `contexts`를 고정 JSONL로 생성한다(기본 출력 `data/evaluation/rag_eval_sets/`). `build-inputs`에서 `--split dev`는 개인 Dev ID 파일(`--ids`) 지정이 필수이며, `--ids` 생략 시 `--split test`는 `test-200.json`, `--split calibration`은 `calibration.json`을 기본 사용한다.
 
 ```bash
-# 개인 무누수 RAG Dev 세트 추출(Test·Calibration 및 본인 SFT 학습·Dev 매니페스트 공시 그룹 자동 격리)
+# 개인 무누수 RAG Dev 세트 추출(Test·Calibration 및 팀 합의 v14 학습 공시 그룹 자동 격리)
 python3 scripts/prepare_rag_eval.py select-dev-ids \
-  --exclude-ids <본인_학습_train.jsonl_또는_매니페스트.json> \
+  --exclude-ids configs/sft-postthink/v14_train_ids.json \
   --count 120 --seed 20261208 --max-per-group 5 \
   --out data/experiments/<github-id>/my-rag-dev-120.json
 

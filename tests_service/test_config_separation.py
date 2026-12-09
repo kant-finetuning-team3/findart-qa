@@ -369,12 +369,20 @@ class ServiceConfigSeparationTest(unittest.TestCase):
             self.assertNotIn(secret_val, err_text)
 
     def test_gitignore_includes_runtime_directory(self) -> None:
-        """루트 .gitignore에 runtime 항목이 포함되어 로컬 SQLite·로그가 추적되지 않아야 한다."""
+        """루트 .gitignore에 루트 고정 /runtime 항목이 포함되어 로컬 SQLite·로그가 추적되지 않아야 한다."""
         lines = [
             line.strip()
             for line in (REPO_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
         ]
-        self.assertIn("runtime", lines)
+        self.assertTrue(
+            "/runtime" in lines or "/runtime/" in lines,
+            "루트 고정 '/runtime' 또는 '/runtime/' 패턴이 .gitignore에 필요합니다",
+        )
+        self.assertNotIn(
+            "runtime",
+            lines,
+            "비고정 'runtime' 패턴 대신 루트 고정 '/runtime' 패턴을 사용해야 합니다",
+        )
 
     def test_env_example_files_contain_only_six_canonical_keys(self) -> None:
         """루트와 deployment/.env.example은 정확히 6개 표준 키만 포함하고 비민감·별칭·실비밀이 없어야 한다."""
@@ -460,11 +468,51 @@ class ServiceConfigSeparationTest(unittest.TestCase):
         self.assertEqual(set(environment.keys()), {"FINDART_ENV", "HF_HOME"})
 
     def test_dockerfile_api_bakes_configs_service(self) -> None:
-        """Dockerfile.api는 configs/service를 /app/configs/service로 이미지에 포함해야 한다."""
+        """Dockerfile.api는 중복 COPY 없이 configs/(또는 configs/service)를 이미지에 정확히 1회 포함해야 한다."""
         dockerfile_text = (REPO_ROOT / "deployment" / "Dockerfile.api").read_text(
             encoding="utf-8"
         )
-        self.assertIn("COPY configs/service /app/configs/service", dockerfile_text)
+        copy_lines = [
+            " ".join(line.strip().split())
+            for line in dockerfile_text.splitlines()
+            if line.strip().startswith("COPY ")
+        ]
+        matching = [
+            line
+            for line in copy_lines
+            if line
+            in {
+                "COPY configs/ ./configs/",
+                "COPY configs/ /app/configs/",
+                "COPY configs/service ./configs/service",
+                "COPY configs/service /app/configs/service",
+            }
+        ]
+        self.assertEqual(
+            len(matching),
+            1,
+            f"Dockerfile.api에 configs 복사 지시어가 중복 없이 정확히 1개 있어야 합니다: {copy_lines}",
+        )
+
+    def test_load_llm_only_uses_base_yaml_and_requires_only_hf_call_token(self) -> None:
+        """ServiceSettings.load_llm_only()는 프로파일 비밀 없이 base.yaml과 HF_CALL_TOKEN만으로 로드되어야 한다."""
+        settings = ServiceSettings.load_llm_only(
+            env={"FINDART_ENV": "production", "HF_CALL_TOKEN": "hf_only_token_1234"}
+        )
+        self.assertEqual(settings.tutor_llm_provider, "openai_compat")
+        self.assertEqual(settings.tutor_llm_model, "v14_a1_postthink_dual")
+        self.assertEqual(settings.tutor_llm_base_model, "qwen3-14b-base")
+        self.assertEqual(settings.tutor_llm_api_key, "hf_only_token_1234")
+        self.assertIsNone(settings.openai_api_key)
+
+        with self.assertRaises(ConfigValidationError) as ctx_err:
+            ServiceSettings.load_llm_only(env={})
+        self.assertIn("HF_CALL_TOKEN", str(ctx_err.exception))
+
+        no_token = ServiceSettings.load_llm_only(env={}, require_hf_token=False)
+        self.assertEqual(no_token.tutor_llm_model, "v14_a1_postthink_dual")
+        self.assertEqual(no_token.tutor_llm_base_model, "qwen3-14b-base")
+        self.assertIsNone(no_token.tutor_llm_api_key)
 
     def test_production_profile_requires_each_of_five_secrets(self) -> None:
         """production 프로파일은 더미 5종 비밀로 통과하고 5종 중 어느 하나라도 누락되면 즉시 실패해야 한다."""

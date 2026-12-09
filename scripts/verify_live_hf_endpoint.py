@@ -22,7 +22,11 @@ if str(ROOT) not in sys.path:
 
 from dotenv import dotenv_values
 
-from src.service.config import CANONICAL_SECRET_KEYS, ServiceSettings
+from src.service.config import (
+    CANONICAL_SECRET_KEYS,
+    ConfigValidationError,
+    ServiceSettings,
+)
 from src.service.llm_client import OpenAICompatTutorLLM, build_tutor_llm
 
 _SYSTEM_PROMPT = (
@@ -609,45 +613,62 @@ def _load_env_mapping(env_file: Path | None) -> dict[str, str]:
 def main(argv: list[str] | None = None) -> int:
     """CLI 진입점: 4대 검증을 실행하고 표 + JSON 요약을 출력한다."""
     args = _parse_args(argv)
-    env_map = _load_env_mapping(args.env_file)
+    env_map: dict[str, str] = {}
+    secrets: list[str] = []
 
-    if args.mock_local:
-        os.environ.setdefault("NO_PROXY", "127.0.0.1,localhost")
-        os.environ.setdefault("no_proxy", "127.0.0.1,localhost")
-        base_settings = ServiceSettings.load("test", env=env_map)
-        with _LocalMockVLLMServer() as mock_server:
-            settings = base_settings.model_copy(
-                update={
-                    "tutor_llm_provider": "openai_compat",
-                    "tutor_llm_base_url": mock_server.base_url,
-                    "tutor_llm_api_key": "mock-local-token",
-                    "tutor_llm_model": args.model or base_settings.tutor_llm_model,
-                    "tutor_llm_base_model": (
-                        args.base_model or base_settings.tutor_llm_base_model
-                    ),
-                    "tutor_llm_timeout_sec": args.timeout or 30.0,
-                }
+    try:
+        env_map = _load_env_mapping(args.env_file)
+        secrets = _collect_secret_values(None, env_map)
+
+        if args.mock_local:
+            os.environ.setdefault("NO_PROXY", "127.0.0.1,localhost")
+            os.environ.setdefault("no_proxy", "127.0.0.1,localhost")
+            # --mock-local도 base.yaml의 명시 모델 ID(v14_a1_postthink_dual / qwen3-14b-base)를 그대로 사용한다.
+            base_settings = ServiceSettings.load_llm_only(
+                env=env_map, require_hf_token=False
+            )
+            with _LocalMockVLLMServer() as mock_server:
+                settings = base_settings.model_copy(
+                    update={
+                        "tutor_llm_provider": "openai_compat",
+                        "tutor_llm_base_url": mock_server.base_url,
+                        "tutor_llm_api_key": "mock-local-token",
+                        "tutor_llm_model": args.model or base_settings.tutor_llm_model,
+                        "tutor_llm_base_model": (
+                            args.base_model or base_settings.tutor_llm_base_model
+                        ),
+                        "tutor_llm_timeout_sec": args.timeout or 30.0,
+                    }
+                )
+                secrets = _collect_secret_values(
+                    base_settings.secrets.get_hf_call_token(), env_map
+                )
+                report = asyncio.run(run_verification(settings, secrets=secrets))
+        else:
+            # 실엔드포인트 검증은 활성 프로파일과 무관하게 base.yaml + HF_CALL_TOKEN만 요구한다.
+            base_settings = ServiceSettings.load_llm_only(
+                env=env_map, require_hf_token=True
+            )
+            updates: dict[str, Any] = {}
+            if args.base_url:
+                updates["tutor_llm_base_url"] = args.base_url
+            if args.model:
+                updates["tutor_llm_model"] = args.model
+            if args.base_model:
+                updates["tutor_llm_base_model"] = args.base_model
+            if args.timeout is not None:
+                updates["tutor_llm_timeout_sec"] = args.timeout
+            settings = (
+                base_settings.model_copy(update=updates) if updates else base_settings
             )
             secrets = _collect_secret_values(
-                base_settings.secrets.get_hf_call_token(), env_map
+                settings.secrets.get_hf_call_token(), env_map
             )
             report = asyncio.run(run_verification(settings, secrets=secrets))
-    else:
-        base_settings = ServiceSettings.load(env=env_map)
-        updates: dict[str, Any] = {}
-        if args.base_url:
-            updates["tutor_llm_base_url"] = args.base_url
-        if args.model:
-            updates["tutor_llm_model"] = args.model
-        if args.base_model:
-            updates["tutor_llm_base_model"] = args.base_model
-        if args.timeout is not None:
-            updates["tutor_llm_timeout_sec"] = args.timeout
-        settings = base_settings.model_copy(update=updates) if updates else base_settings
-        secrets = _collect_secret_values(
-            settings.secrets.get_hf_call_token(), env_map
-        )
-        report = asyncio.run(run_verification(settings, secrets=secrets))
+    except (ConfigValidationError, ValueError, FileNotFoundError) as exc:
+        safe_msg = _scrub_secrets(str(exc), secrets)
+        print(f"오류: {safe_msg}", file=sys.stderr)
+        return 1
 
     table_text = _scrub_secrets(_format_table(report), secrets)
     json_text = _scrub_secrets(

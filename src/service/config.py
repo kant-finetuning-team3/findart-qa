@@ -264,6 +264,23 @@ class ServiceFileConfig(BaseModel):
     paths: PathsFileConfig = Field(default_factory=PathsFileConfig)
 
     @classmethod
+    def load_base(
+        cls,
+        *,
+        config_dir: Path | str | None = None,
+    ) -> ServiceFileConfig:
+        """프로파일 오버레이 없이 `base.yaml`만 엄격 검증(`extra='forbid'`)해 로드한다."""
+        base_dir = Path(config_dir) if config_dir is not None else DEFAULT_CONFIG_DIR
+        base_data = _load_yaml_mapping(base_dir / "base.yaml", allow_empty=False)
+        try:
+            return cls.model_validate(base_data)
+        except ValidationError as exc:
+            summary = _format_validation_error(exc)
+            raise ConfigValidationError(
+                f"YAML 설정 스키마 검증 실패 (base.yaml):\n- {summary}"
+            ) from exc
+
+    @classmethod
     def load(
         cls,
         env_name: str,
@@ -349,13 +366,13 @@ class ServiceSecrets(BaseModel):
         return _secret_value(self.debug_pin)
 
 
-def validate_runtime_contract(
+def _collect_llm_contract_errors(
     file_cfg: ServiceFileConfig,
     secrets: ServiceSecrets,
     *,
-    env_name: str | None = None,
-) -> None:
-    """활성 YAML 프로파일과 비밀 키의 교차 계약을 기동 시 즉시 검증(Fail-Fast)한다."""
+    require_token: bool = True,
+) -> list[str]:
+    """LLM 엔드포인트 계약(`llm.model`/`base_url`/`base_model` 및 `HF_CALL_TOKEN`) 오류 목록을 수집한다."""
     errors: list[str] = []
 
     llm_model = (file_cfg.llm.model or "").strip()
@@ -365,7 +382,7 @@ def validate_runtime_contract(
         )
 
     if file_cfg.llm.provider == "openai_compat":
-        if not secrets.get_hf_call_token():
+        if require_token and not secrets.get_hf_call_token():
             errors.append(
                 "HF_CALL_TOKEN: llm.provider='openai_compat' 프로파일에서 필수 비밀키가 누락되었습니다."
             )
@@ -379,6 +396,18 @@ def validate_runtime_contract(
                 errors.append(
                     "llm.base_model: Post-Think 추론 모드에서는 1단계 베이스 모델 ID가 필수입니다."
                 )
+
+    return errors
+
+
+def validate_runtime_contract(
+    file_cfg: ServiceFileConfig,
+    secrets: ServiceSecrets,
+    *,
+    env_name: str | None = None,
+) -> None:
+    """활성 YAML 프로파일과 비밀 키의 교차 계약을 기동 시 즉시 검증(Fail-Fast)한다."""
+    errors = _collect_llm_contract_errors(file_cfg, secrets, require_token=True)
 
     if (
         file_cfg.rag.default_profile == "adaptive_crag"
@@ -669,6 +698,23 @@ class ServiceSettings(BaseModel):
         )
 
     @classmethod
+    def load_base(
+        cls,
+        *,
+        config_dir: Path | str | None = None,
+    ) -> ServiceFileConfig:
+        """프로파일 오버레이 없이 `base.yaml`만 엄격 검증(`extra='forbid'`)해 로드한다."""
+        base_dir = Path(config_dir) if config_dir is not None else DEFAULT_CONFIG_DIR
+        base_data = _load_yaml_mapping(base_dir / "base.yaml", allow_empty=False)
+        try:
+            return cls.model_validate(base_data)
+        except ValidationError as exc:
+            summary = _format_validation_error(exc)
+            raise ConfigValidationError(
+                f"YAML 설정 스키마 검증 실패 (base.yaml):\n- {summary}"
+            ) from exc
+
+    @classmethod
     def load(
         cls,
         env_name: str | None = None,
@@ -707,3 +753,31 @@ class ServiceSettings(BaseModel):
             secrets,
             env_name=resolved_env,  # type: ignore[arg-type]
         )
+
+    @classmethod
+    def load_llm_only(
+        cls,
+        *,
+        config_dir: Path | str | None = None,
+        env: Mapping[str, str] | None = None,
+        load_dotenv_file: bool = False,
+        require_hf_token: bool = True,
+    ) -> ServiceSettings:
+        """활성 환경 프로파일(OPENAI/Langfuse/DEBUG_PIN)과 무관하게 `base.yaml`과 `HF_CALL_TOKEN`만 검증해 로드한다."""
+        if env is None:
+            if load_dotenv_file:
+                load_dotenv(override=False)
+            source: Mapping[str, str] = os.environ
+        else:
+            source = env
+
+        file_cfg = ServiceFileConfig.load_base(config_dir=config_dir)
+        secrets = ServiceSecrets.from_mapping(source)
+        errors = _collect_llm_contract_errors(
+            file_cfg, secrets, require_token=require_hf_token
+        )
+        if errors:
+            raise ConfigValidationError(
+                "LLM 엔드포인트 설정 검증 실패 (base.yaml):\n- " + "\n- ".join(errors)
+            )
+        return cls.from_components(file_cfg, secrets, env_name="local")

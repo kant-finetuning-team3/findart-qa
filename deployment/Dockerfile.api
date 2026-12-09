@@ -33,7 +33,6 @@ RUN apt-get update \
 COPY pyproject.toml README.md ./
 COPY src/ ./src/
 COPY configs/ ./configs/
-COPY configs/service /app/configs/service
 
 RUN if [ "$INSTALL_DENSE_LOCAL" = "true" ]; then \
         pip install --no-cache-dir ".[service,dense-local]"; \

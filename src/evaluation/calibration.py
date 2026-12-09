@@ -9,7 +9,14 @@ from pathlib import Path
 import random
 from typing import Any
 
-from .constants import FAIL, FULL, GRADES, load_policy, load_pure_judge_prompt
+from .constants import (
+    FAIL,
+    FULL,
+    GRADES,
+    get_config_dir,
+    load_policy,
+    load_pure_judge_prompt,
+)
 from .io import load, require, rows, unique
 
 DEFAULT_CALIBRATION_THRESHOLDS: dict[str, float | int] = {
@@ -30,7 +37,9 @@ def render_calibrated_prompt(
 ) -> str:
     """순수 LLM Judge 시스템 프롬프트에 보정 앵커 예시를 결합한다."""
     prompt_text = (
-        load_pure_judge_prompt() if base_prompt is None else base_prompt
+        load_pure_judge_prompt(get_config_dir())
+        if base_prompt is None
+        else base_prompt
     ).strip()
     anchor_list = list(anchors or [])
     if not anchor_list:
@@ -97,7 +106,7 @@ def normalize_calibration_row(record: dict[str, Any]) -> dict[str, Any]:
         f"{qid}: invalid human coverage or grounding",
     )
 
-    allowed_errors = load_policy()["errors"]
+    allowed_errors = load_policy(get_config_dir())["errors"]
     errors = human.get("errors", [])
     require(
         isinstance(errors, list) and all(tag in allowed_errors for tag in errors),

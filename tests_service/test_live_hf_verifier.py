@@ -372,6 +372,22 @@ class LiveHFVerifierAndDeployTest(unittest.TestCase):
         )
         self.assertTrue(checks["models_discovery"]["details"]["base_model_available"])
 
+    def test_verifier_fails_when_8192_clamp_is_not_confirmed(self) -> None:
+        """긴 입력 요청에서 실제 max_tokens 자동 클램핑이 발생하지 않으면 long_input_8192_clamp 점검이 실패해야 한다."""
+        # clamp_char_threshold를 매우 크게 설정해 서버가 400 클램핑을 유도하지 않는 상황을 모사한다.
+        with _MockLiveHFServer(
+            models=["qwen3-14b-base", "v14_a1_postthink_dual"],
+            clamp_char_threshold=10_000_000,
+        ) as server:
+            proc = self._run_verifier(["--base-url", server.base_url])
+
+        self.assertNotEqual(proc.returncode, 0)
+        report = _extract_json_summary(proc.stdout)
+        self.assertFalse(report["overall_ok"])
+        checks = {item["name"]: item for item in report["checks"]}
+        self.assertFalse(checks["long_input_8192_clamp"]["ok"])
+        self.assertFalse(checks["long_input_8192_clamp"]["details"]["max_tokens_clamped"])
+
     def test_deploy_my_cloud_script_syntax_executable_and_dry_run(self) -> None:
         """deployment/deploy_my_cloud.sh 문법, 실행 권한 및 --dry-run 안전 계약을 검증한다."""
         self.assertTrue(DEPLOY_SCRIPT.exists(), "deployment/deploy_my_cloud.sh 파일이 필요합니다")

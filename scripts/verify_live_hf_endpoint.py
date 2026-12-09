@@ -464,28 +464,44 @@ async def run_verification(
         # 4) 8192 근접 긴 입력 자동 클램핑 검증
         t0 = time.perf_counter()
         try:
+            requested_max_tokens = 1024
             long_messages = _build_near_8192_messages()
             res = await _consume_stream(
                 client,
                 long_messages,
                 thinking_mode="p0lock",
-                max_tokens=1024,
+                max_tokens=requested_max_tokens,
             )
             elapsed = (time.perf_counter() - t0) * 1000.0
             clamped = bool(res["meta"].get("max_tokens_clamped", False))
             effective_max = res["meta"].get("effective_max_tokens")
-            ok = bool(res["answer_len"] > 0 and not res["think_tag_leaked"])
+            # 긴 입력에서 실제로 max_tokens가 축소 클램핑되었는지 명시적으로 확인한다.
+            clamp_confirmed = bool(
+                clamped
+                and isinstance(effective_max, int)
+                and 0 < effective_max < requested_max_tokens
+            )
+            ok = bool(
+                res["answer_len"] > 0
+                and not res["think_tag_leaked"]
+                and clamp_confirmed
+            )
+            details: dict[str, Any] = {
+                "answer_len": res["answer_len"],
+                "max_tokens_clamped": clamped,
+                "effective_max_tokens": effective_max,
+                "usage": res["usage"],
+            }
+            if not clamp_confirmed:
+                details["error"] = (
+                    "긴 입력 요청에서 max_tokens 자동 클램핑이 확인되지 않았습니다."
+                )
             checks.append(
                 CheckResult(
                     name="long_input_8192_clamp",
                     ok=ok,
                     latency_ms=elapsed,
-                    details={
-                        "answer_len": res["answer_len"],
-                        "max_tokens_clamped": clamped,
-                        "effective_max_tokens": effective_max,
-                        "usage": res["usage"],
-                    },
+                    details=details,
                 )
             )
         except Exception as exc:

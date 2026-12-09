@@ -6,7 +6,13 @@ from pathlib import Path
 from typing import Any
 
 from .catalog import check_key, corpus
-from .constants import ID_FILES, SCORING_VERSION, load_judge_prompt, load_policy
+from .constants import (
+    ID_FILES,
+    SCORING_VERSION,
+    get_config_dir,
+    load_judge_prompt,
+    load_policy,
+)
 from .io import digest, require, rows, text_hash, unique
 
 _LIMIT_FINISH_REASONS = frozenset({"length", "max_new_tokens", "max_tokens"})
@@ -175,10 +181,11 @@ def packet(
     )
 
     key_checked = summary["human_reviewed"] == len(items)
+    cfg_dir = get_config_dir()
     protocol = {
         "key": summary["key_hash"],
-        "policy": digest(load_policy()),
-        "judge_prompt": text_hash(load_judge_prompt()),
+        "policy": digest(load_policy(cfg_dir)),
+        "judge_prompt": text_hash(load_judge_prompt(cfg_dir)),
         "scoring_version": SCORING_VERSION,
         "mode": mode,
         "split": key["split"],
@@ -263,9 +270,10 @@ def packet(
 def verify_packet(pack: dict[str, Any]) -> None:
     """패킷의 프로토콜 해시와 문항별 request_id가 현재 채점 규칙과 일치하는지 검증한다."""
     protocol = pack["protocol"]
+    cfg_dir = get_config_dir()
     require(
-        protocol["policy"] == digest(load_policy())
-        and protocol["judge_prompt"] == text_hash(load_judge_prompt())
+        protocol["policy"] == digest(load_policy(cfg_dir))
+        and protocol["judge_prompt"] == text_hash(load_judge_prompt(cfg_dir))
         and protocol["scoring_version"] == SCORING_VERSION
         and pack["key_checked"] == protocol["key_checked"],
         "Regenerate packet for current grading version",

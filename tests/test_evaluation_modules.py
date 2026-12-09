@@ -119,6 +119,181 @@ class EvaluationPackageArchitectureTest(unittest.TestCase):
             self.assertEqual(constants.get_config_dir(), custom)
         self.assertEqual(constants.get_config_dir(), constants.DEFAULT_CONFIG_DIR)
 
+    def test_config_dir_consistency_across_packet_calibration_and_evaluate_cli(self):
+        """src.evaluation.CONFIG 패치가 packet·calibration·evaluate CLI 전반에 일관 반영되는지 검증한다."""
+        from argparse import Namespace
+        from scripts import evaluate as eval_cli
+        from src.evaluation import calibration
+
+        with TemporaryDirectory() as tmp:
+            cfg_dir = Path(tmp) / "custom_cfg"
+            cfg_dir.mkdir(parents=True)
+            custom_policy = {"errors": ["커스텀 오류 태그"]}
+            (cfg_dir / "policy.json").write_text(
+                json.dumps(custom_policy, ensure_ascii=False), encoding="utf-8"
+            )
+            (cfg_dir / "judge.md").write_text("커스텀 하이브리드 프롬프트", encoding="utf-8")
+            (cfg_dir / "pure_judge.md").write_text("커스텀 순수 프롬프트", encoding="utf-8")
+            (cfg_dir / "key_prompt.md").write_text("커스텀 키 초안 프롬프트", encoding="utf-8")
+
+            with patch("src.evaluation.CONFIG", cfg_dir):
+                # calibration: 커스텀 pure_judge.md와 커스텀 policy.json 오류 태그를 읽어야 한다.
+                rendered = calibration.render_calibrated_prompt()
+                self.assertEqual(rendered, "커스텀 순수 프롬프트")
+                row = calibration.normalize_calibration_row(
+                    {
+                        "question_id": 1,
+                        "grade": FULL,
+                        "coverage": "sufficient",
+                        "grounding": "grounded",
+                        "errors": ["커스텀 오류 태그"],
+                        "reason": "근거 확인",
+                        "reviewed_by": "tester",
+                    }
+                )
+                self.assertEqual(row["human"]["errors"], ["커스텀 오류 태그"])
+
+                # evaluate._resolve_judge_runtime(hybrid): 커스텀 judge.md를 읽어야 한다.
+                prompt_text, _, _ = eval_cli._resolve_judge_runtime(
+                    Namespace(judge_mode="hybrid", prompt=None),
+                    {"endpoint": "http://127.0.0.1:8000/v1/chat/completions", "model": "m", "revision": "r", "temperature": 0},
+                )
+                self.assertEqual(prompt_text, "커스텀 하이브리드 프롬프트")
+
+                # evaluate._resolve_catalog_path(): 커스텀 answer-key.json 경로를 반환해야 한다.
+                self.assertEqual(
+                    eval_cli._resolve_catalog_path(), cfg_dir / "answer-key.json"
+                )
+
+                # packet / verify_packet: 커스텀 policy·judge_prompt 해시를 사용해야 한다.
+                prepared = Path(tmp) / "prepared"
+                prepared.mkdir()
+                doc_text = "매출액 100억원"
+                doc_id = text_hash(doc_text)
+                (prepared / "rag_documents.jsonl").write_text(
+                    json.dumps({"document_id": doc_id, "text": doc_text}, ensure_ascii=False) + "\n",
+                    encoding="utf-8",
+                )
+                (prepared / "qa_train_dev_candidates.jsonl").write_text(
+                    json.dumps(
+                        {
+                            "question_id": 1,
+                            "question": "매출액은?",
+                            "expected_document_ids": [doc_id],
+                        },
+                        ensure_ascii=False,
+                    )
+                    + "\n",
+                    encoding="utf-8",
+                )
+                preds_path = Path(tmp) / "preds.jsonl"
+                preds_path.write_text(
+                    json.dumps(
+                        {
+                            "question_id": 1,
+                            "status": "ok",
+                            "answer": "100억원",
+                            "contexts": [{"document_id": doc_id, "text": doc_text}],
+                        },
+                        ensure_ascii=False,
+                    )
+                    + "\n",
+                    encoding="utf-8",
+                )
+                key = {
+                    "version": "v-custom",
+                    "split": "dev",
+                    "items": [
+                        {
+                            "question_id": 1,
+                            "document_id": doc_id,
+                            "reviewed_by": "tester",
+                            "facts": [{"id": "f1", "expect": "매출액 100억원"}],
+                            "evidence_lines": [1],
+                        }
+                    ],
+                }
+                pack = packet(key, prepared, preds_path, "oracle")
+                self.assertEqual(pack["protocol"]["policy"], io.digest(custom_policy))
+                self.assertEqual(
+                    pack["protocol"]["judge_prompt"],
+                    text_hash("커스텀 하이브리드 프롬프트"),
+                )
+                evaluation_pkg.verify_packet(pack)
+
+    def test_request_json_bypasses_proxy_for_loopback_and_scrubs_decode_errors(self):
+        """request_json이 루프백에서 환경 프록시를 우회하고 JSON 디코드 오류 시 비밀 토큰을 노출하지 않는다."""
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import os
+        import threading
+        from scripts.evaluate import request_json
+
+        secret_token = "secret_judge_token_should_never_leak_12345"
+        response_mode = {"kind": "ok"}
+
+        class _Handler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args) -> None:
+                return
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                _ = self.rfile.read(length)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                if response_mode["kind"] == "ok":
+                    body = json.dumps(
+                        {"choices": [{"message": {"content": json.dumps({"ok": True})}}]}
+                    ).encode("utf-8")
+                elif response_mode["kind"] == "bad_http_json":
+                    body = b"<html>not json</html>"
+                else:
+                    body = json.dumps(
+                        {"choices": [{"message": {"content": "not-json-content"}}]}
+                    ).encode("utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            host, port = server.server_address[:2]
+            settings = {
+                "endpoint": f"http://{host}:{port}/v1/chat/completions",
+                "model": "judge",
+                "revision": "r1",
+                "temperature": 0,
+            }
+            # 의도적으로 동작하지 않는 프록시 환경변수를 주입해 루프백 우회를 검증한다.
+            with patch.dict(
+                os.environ,
+                {
+                    "HTTP_PROXY": "http://127.0.0.1:1",
+                    "http_proxy": "http://127.0.0.1:1",
+                    "FINDART_JUDGE_TOKEN": secret_token,
+                },
+                clear=False,
+            ):
+                parsed = request_json(settings, "sys", {"q": 1})
+                self.assertEqual(parsed, {"ok": True})
+
+                response_mode["kind"] = "bad_http_json"
+                with self.assertRaises(ValueError) as bad_http:
+                    request_json(settings, "sys", {"q": 1})
+                self.assertIn("JSON", str(bad_http.exception))
+                self.assertNotIn(secret_token, str(bad_http.exception))
+
+                response_mode["kind"] = "bad_content_json"
+                with self.assertRaises(ValueError) as bad_content:
+                    request_json(settings, "sys", {"q": 1})
+                self.assertIn("JSON", str(bad_content.exception))
+                self.assertNotIn(secret_token, str(bad_content.exception))
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=3.0)
+
 
 class RagBreakdownAndCleanSubsetTest(unittest.TestCase):
     """원천 헤더 절단 문항 탐지 및 RAG 3단 분리 지표·Clean-N 집계 검증 테스트."""

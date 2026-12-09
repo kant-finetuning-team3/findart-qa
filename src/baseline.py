@@ -62,8 +62,14 @@ def build_oracle_messages(qa_row, docs, baseline=None, *, question=None):
     ]
 
 
-def validate_run_manifest(manifest):
-    """docs/architecture.md가 요구하는 최소 SFT 어댑터 매니페스트 필드를 검증한다."""
+def validate_run_manifest(
+    manifest,
+    *,
+    forbidden_question_ids=None,
+    enforce_baseline_lock=False,
+    baseline_cfg=None,
+):
+    """docs/architecture.md가 요구하는 최소 SFT 어댑터 매니페스트와 선택적 격리·기준선 Lock을 검증한다."""
     require(isinstance(manifest, dict), "run_manifest must be a JSON object")
     missing = _REQUIRED_MANIFEST_KEYS - manifest.keys()
     require(not missing, f"run_manifest missing required keys: {sorted(missing)}")
@@ -87,13 +93,58 @@ def validate_run_manifest(manifest):
         and all(type(q) is int for q in manifest["dev_ids"]),
         "dev_ids must be a list of integers",
     )
+    train_set = set(manifest["train_ids"])
+    dev_set = set(manifest["dev_ids"])
+    overlap = sorted(train_set & dev_set)
+    require(
+        not overlap,
+        f"train_ids and dev_ids must not overlap: {overlap[:5]}",
+    )
     require(
         manifest["leakage_checked"] is True,
         "leakage_checked must be true before publishing manifest",
     )
+    if forbidden_question_ids is not None:
+        forbidden = set(forbidden_question_ids)
+        leaked = sorted((train_set | dev_set) & forbidden)
+        require(
+            not leaked,
+            f"run_manifest contains forbidden question IDs: {leaked[:5]}",
+        )
+    if enforce_baseline_lock:
+        cfg = load_baseline() if baseline_cfg is None else baseline_cfg
+        require(
+            manifest["base_model"] == cfg["model"],
+            "base_model does not match SFT baseline lock",
+        )
+        require(
+            manifest["revision"] == cfg["revision"],
+            "revision does not match SFT baseline lock",
+        )
+        require(
+            manifest["prompt_id"] == cfg["prompt_id"],
+            "prompt_id does not match SFT baseline lock",
+        )
+        gen = manifest["generation"]
+        expected_gen = cfg["generation"]
+        require(
+            gen.get("thinking") is expected_gen["thinking"],
+            "generation.thinking does not match SFT baseline lock",
+        )
+        require(
+            gen.get("do_sample") is expected_gen["do_sample"],
+            "generation.do_sample does not match SFT baseline lock",
+        )
+        temp = gen.get("temperature")
+        require(
+            type(temp) is not bool and temp == expected_gen["temperature"],
+            "generation.temperature does not match SFT baseline lock",
+        )
 
 
-def validate_preference_pair(pair, *, forbidden_doc_ids=None):
+def validate_preference_pair(
+    pair, *, forbidden_doc_ids=None, forbidden_question_ids=None
+):
     """docs/architecture.md 최소 스키마 기준으로 선호쌍(preference pair) 레코드를 검증한다."""
     require(isinstance(pair, dict), "Preference pair must be a JSON object")
     missing = _REQUIRED_PAIR_KEYS - pair.keys()
@@ -119,4 +170,9 @@ def validate_preference_pair(pair, *, forbidden_doc_ids=None):
         require(
             pair["document_id"] not in forbidden_doc_ids,
             "Preference pair uses a forbidden Test document",
+        )
+    if forbidden_question_ids is not None:
+        require(
+            pair["question_id"] not in forbidden_question_ids,
+            "Preference pair uses a forbidden Test question",
         )

@@ -259,6 +259,7 @@ def build_rag_inputs(
     top3_max_chars: int = DEFAULT_TOP3_MAX_CHARS,
     retrieve_k: int = DEFAULT_RETRIEVE_K,
     use_company_filter: bool = True,
+    force: bool = False,
 ) -> list[dict[str, Any]]:
     """고정 문항 세트에 대해 RAG 평가 입력 JSONL과 매니페스트를 생성한다."""
     require(
@@ -266,6 +267,23 @@ def build_rag_inputs(
         f"지원하지 않는 --preset 값입니다: {preset}",
     )
     qids, stem, resolved_ids_path = resolve_build_ids(split, ids_path)
+    presets = (
+        [PRESET_TOP1_P0, PRESET_TOP3_MULTIDOC] if preset == "both" else [preset]
+    )
+    out_root = Path(out_dir)
+    # --force 미지정 시 기존 산출물 덮어쓰기를 조기에 차단한다.
+    if not force:
+        existing = [
+            str(out_root / f"{stem}.{active_preset}.{suffix}")
+            for active_preset in presets
+            for suffix in ("inputs.jsonl", "manifest.json")
+            if (out_root / f"{stem}.{active_preset}.{suffix}").exists()
+        ]
+        require(
+            not existing,
+            f"출력 파일이 이미 존재합니다(--force로 덮어쓰기 가능): {', '.join(existing)}",
+        )
+
     qa, docs = corpus(prepared, split)
 
     missing = [qid for qid in qids if qid not in qa]
@@ -275,10 +293,6 @@ def build_rag_inputs(
     )
 
     assembler = BM25RetrieverAssembler(docs)
-    presets = (
-        [PRESET_TOP1_P0, PRESET_TOP3_MULTIDOC] if preset == "both" else [preset]
-    )
-    out_root = Path(out_dir)
     out_root.mkdir(parents=True, exist_ok=True)
 
     manifests: list[dict[str, Any]] = []
@@ -420,6 +434,11 @@ def _build_parser() -> argparse.ArgumentParser:
         required=True,
         help="추출된 정렬 정수 ID 배열을 저장할 JSON 경로",
     )
+    p_select.add_argument(
+        "--force",
+        action="store_true",
+        help="기존 출력 파일이 있어도 덮어쓴다.",
+    )
 
     p_build = sub.add_parser(
         "build-inputs",
@@ -478,6 +497,11 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="질문 내 회사명 사전 필터를 비활성화한다.",
     )
+    p_build.add_argument(
+        "--force",
+        action="store_true",
+        help="기존 출력 파일이 있어도 덮어쓴다.",
+    )
     return parser
 
 
@@ -485,6 +509,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     """CLI 진입점을 실행하고 요약 JSON을 표준 출력으로 남긴다."""
     args = _build_parser().parse_args(argv)
     if args.command == "select-dev-ids":
+        require(
+            not args.out.exists() or args.force,
+            f"출력 파일이 이미 존재합니다(--force로 덮어쓰기 가능): {args.out}",
+        )
         selected, summary = select_dev_ids(
             prepared=args.prepared,
             exclude_paths=args.exclude_ids,
@@ -511,6 +539,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             top3_max_chars=args.top3_max_chars,
             retrieve_k=args.retrieve_k,
             use_company_filter=not args.no_company_filter,
+            force=args.force,
         )
         print(json.dumps({"manifests": manifests}, ensure_ascii=False, indent=2))
         return 0

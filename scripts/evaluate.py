@@ -11,7 +11,7 @@ import sys
 from typing import Any
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -105,10 +105,30 @@ def request_json(
     request = Request(
         settings["endpoint"], data=json.dumps(body).encode("utf-8"), headers=headers
     )
-    with build_opener(NoRedirect()).open(request, timeout=timeout) as response:
-        content = json.load(response)["choices"][0]["message"]["content"]
+    url = urlsplit(settings["endpoint"])
+    handlers: list[Any] = [NoRedirect()]
+    # 루프백 호스트는 환경 프록시(HTTP_PROXY 등)의 간섭을 받지 않도록 프록시를 우회한다.
+    if url.hostname in _LOCAL_HOSTS:
+        handlers.append(ProxyHandler({}))
 
-    parsed = json.loads(content)
+    with build_opener(*handlers).open(request, timeout=timeout) as response:
+        try:
+            response_obj = json.load(response)
+        except json.JSONDecodeError as exc:
+            raise ValueError(
+                f"Judge HTTP response is not valid JSON "
+                f"(line={exc.lineno}, col={exc.colno}: {exc.msg})"
+            ) from None
+
+    content = response_obj["choices"][0]["message"]["content"]
+    require(isinstance(content, str), "Judge output content must be a JSON string")
+    try:
+        parsed = json.loads(content)
+    except json.JSONDecodeError as exc:
+        raise ValueError(
+            f"Judge content is not valid JSON "
+            f"(line={exc.lineno}, col={exc.colno}: {exc.msg})"
+        ) from None
     require(isinstance(parsed, dict), "Judge output must be one JSON object")
     return parsed
 
@@ -155,7 +175,7 @@ def make_key(args: argparse.Namespace) -> dict[str, Any]:
         else None
     )
     key_prompt = (
-        (DEFAULT_CONFIG_DIR / "key_prompt.md").read_text(encoding="utf-8")
+        (get_config_dir() / "key_prompt.md").read_text(encoding="utf-8")
         if settings
         else None
     )
@@ -211,14 +231,21 @@ def make_key(args: argparse.Namespace) -> dict[str, Any]:
     return result
 
 
+def _resolve_catalog_path() -> Path:
+    """활성 평가 설정 디렉터리 또는 테스트에서 패치된 CATALOG 경로를 반환한다."""
+    if CATALOG != DEFAULT_CONFIG_DIR / "answer-key.json":
+        return Path(CATALOG)
+    return get_config_dir() / "answer-key.json"
+
+
 def _resolve_judge_runtime(
     args: argparse.Namespace, settings: dict[str, Any]
 ) -> tuple[str, Any, dict[str, Any]]:
     """Judge 모드(hybrid / pure_llm)에 따라 프롬프트, 검증 함수, 메타데이터를 결정한다."""
     judge_mode = getattr(args, "judge_mode", "hybrid")
     custom_prompt = getattr(args, "prompt", None)
+    cfg_dir = get_config_dir()
     if judge_mode == "pure_llm":
-        cfg_dir = get_config_dir()
         base_prompt = (
             Path(custom_prompt).read_text(encoding="utf-8")
             if custom_prompt is not None
@@ -243,7 +270,7 @@ def _resolve_judge_runtime(
     prompt = (
         Path(custom_prompt).read_text(encoding="utf-8")
         if custom_prompt is not None
-        else load_judge_prompt()
+        else load_judge_prompt(cfg_dir)
     )
     return prompt, grade, settings
 
@@ -253,7 +280,7 @@ def auto_judge(args: argparse.Namespace) -> dict[str, Any]:
     pack = load(args.packet)
     verify_packet(pack)
     settings = api_settings(args.endpoint, args.model, args.revision)
-    policy = load_policy()
+    policy = load_policy(get_config_dir())
     prompt, grader, judge_meta = _resolve_judge_runtime(args, settings)
 
     results: list[dict[str, Any]] = []
@@ -352,7 +379,7 @@ def build_parser() -> argparse.ArgumentParser:
     check_cmd = cmds.add_parser(
         "check-key", help="Validate the common catalog and ID lists, or one frozen key"
     )
-    check_cmd.add_argument("--key", type=Path, default=CATALOG)
+    check_cmd.add_argument("--key", type=Path, default=None)
     check_cmd.add_argument(
         "--require-reviewed",
         action="store_true",
@@ -468,7 +495,8 @@ def main(argv: list[str] | None = None) -> None:
     args = cli.parse_args(argv)
     try:
         if args.action == "check-key":
-            checked = load(args.key)
+            key_path = args.key if args.key is not None else _resolve_catalog_path()
+            checked = load(key_path)
             if "split" in checked:
                 summary = check_key(
                     checked,
@@ -511,7 +539,7 @@ def main(argv: list[str] | None = None) -> None:
             result: Any = make_key(args)
         elif args.action == "select-key":
             result = select_key(
-                load(CATALOG),
+                load(_resolve_catalog_path()),
                 args.prepared,
                 args.split,
                 load(args.ids) if args.ids else None,

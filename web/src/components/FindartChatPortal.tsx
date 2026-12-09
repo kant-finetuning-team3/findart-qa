@@ -731,8 +731,20 @@ export function FindartChatPortal() {
         onSelectThread={handleSelectThread}
         onDeleteThread={handleDeleteThread}
         onSendFeedback={handleSendFeedback}
-        renderSourcePanel={({ citation, theme, onClose }) => (
-          <FindartSourcePanel citation={citation} theme={theme} onClose={onClose} />
+        renderSourcePanel={({
+          citation,
+          theme,
+          siblingCitations,
+          onSelectCitation,
+          onClose,
+        }) => (
+          <FindartSourcePanel
+            citation={citation}
+            theme={theme}
+            siblingCitations={siblingCitations}
+            onSelectCitation={onSelectCitation}
+            onClose={onClose}
+          />
         )}
         renderTurnFooter={
           debugMode

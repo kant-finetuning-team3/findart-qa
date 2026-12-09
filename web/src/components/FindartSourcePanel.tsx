@@ -11,12 +11,22 @@ import {
   X,
 } from "lucide-react";
 import { RagMarkdown } from "@/components/rag/RagMarkdown";
-import type { RagCitation, RagThemeConfig } from "@/components/rag/types";
+import type {
+  RagCitation,
+  RagNumberedCitation,
+  RagThemeConfig,
+} from "@/components/rag/types";
 import { fetchDocument, normalizeLineSpan } from "@/lib/rag-api";
+import {
+  buildSourceHighlightTargets,
+  formatSiblingChipLabel,
+} from "@/lib/source-panel";
 
 export interface FindartSourcePanelProps {
   citation: RagCitation;
   theme: RagThemeConfig;
+  siblingCitations?: RagNumberedCitation[];
+  onSelectCitation?: (citation: RagCitation) => void;
   onClose: () => void;
 }
 
@@ -25,9 +35,11 @@ type ViewerTab = "excerpt" | "full";
 export function FindartSourcePanel({
   citation,
   theme,
+  siblingCitations = [],
+  onSelectCitation,
   onClose,
 }: FindartSourcePanelProps) {
-  const [viewTab, setViewTab] = useState<ViewerTab>("excerpt");
+  const [viewTab, setViewTab] = useState<ViewerTab>("full");
   const viewportRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
 
@@ -44,10 +56,17 @@ export function FindartSourcePanel({
     [citation.lineSpan],
   );
 
+  const highlightTargets = useMemo(
+    () => buildSourceHighlightTargets(citation, siblingCitations),
+    [citation, siblingCitations],
+  );
+
   const scrollToHighlighted = useCallback(() => {
     const container = viewportRef.current;
     if (!container) return;
-    const highlighted = container.querySelector<HTMLElement>('[data-highlighted="true"]');
+    const highlighted =
+      container.querySelector<HTMLElement>('[data-active-highlight="true"]') ??
+      container.querySelector<HTMLElement>('[data-highlighted="true"]');
     if (highlighted) {
       highlighted.scrollIntoView({ behavior: "smooth", block: "center" });
     } else {
@@ -65,7 +84,14 @@ export function FindartSourcePanel({
     }
     viewportRef.current?.scrollTo({ top: 0 });
     return undefined;
-  }, [citation.id, citation.docId, viewTab, docQuery.data, scrollToHighlighted]);
+  }, [
+    citation.id,
+    citation.sectionId,
+    citation.docId,
+    viewTab,
+    docQuery.data,
+    scrollToHighlighted,
+  ]);
 
   const companyLabel = docQuery.data?.company || citation.company || "";
   const docTypeLabel = docQuery.data?.doc_type || citation.docType || "";
@@ -126,27 +152,13 @@ export function FindartSourcePanel({
           </button>
         </div>
 
-        {/* 발췌 / 전체 원문 전환 탭 */}
+        {/* 전체 원문 / 발췌 전환 탭 */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div
             role="tablist"
             aria-label="공시 보기 방식"
             className="inline-flex rounded-lg border border-slate-200 bg-slate-100/80 p-0.5"
           >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewTab === "excerpt"}
-              onClick={() => setViewTab("excerpt")}
-              className={`inline-flex min-h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 ${
-                viewTab === "excerpt"
-                  ? "bg-white text-slate-950 shadow-2xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <FileText className="size-3" aria-hidden="true" />
-              <span>근거 발췌</span>
-            </button>
             <button
               type="button"
               role="tab"
@@ -160,6 +172,20 @@ export function FindartSourcePanel({
             >
               <BookOpen className="size-3" aria-hidden="true" />
               <span>공시 원문</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewTab === "excerpt"}
+              onClick={() => setViewTab("excerpt")}
+              className={`inline-flex min-h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 ${
+                viewTab === "excerpt"
+                  ? "bg-white text-slate-950 shadow-2xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <FileText className="size-3" aria-hidden="true" />
+              <span>근거 발췌</span>
             </button>
           </div>
 
@@ -183,6 +209,43 @@ export function FindartSourcePanel({
           </div>
         </div>
       </header>
+
+      {siblingCitations.length >= 2 && onSelectCitation ? (
+        <nav
+          aria-label="같은 공시의 다른 발췌로 이동"
+          className="flex flex-none flex-wrap items-center gap-1.5 border-b border-slate-200 bg-slate-50/90 px-5 py-2"
+        >
+          {siblingCitations.map((item) => {
+            const isSelected = item.citation.sectionId === citation.sectionId;
+            const chipLabel = formatSiblingChipLabel(item.citation);
+            const chipTitle = item.citation.excerptLabel
+              ? `${item.citation.excerptLabel} (${chipLabel})`
+              : chipLabel;
+            return (
+              <button
+                key={item.citation.sectionId}
+                type="button"
+                title={chipTitle}
+                onClick={() => onSelectCitation(item.citation)}
+                aria-current={isSelected || undefined}
+                style={
+                  isSelected
+                    ? {
+                        backgroundColor: theme.accent,
+                        borderColor: theme.accent,
+                        color: "#ffffff",
+                      }
+                    : undefined
+                }
+                className="inline-flex min-h-7 max-w-full cursor-pointer items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-700 tabular-nums transition-colors hover:border-slate-300 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2"
+              >
+                <span>[{item.displayNumber}]</span>
+                <span className="max-w-[140px] truncate">{chipLabel}</span>
+              </button>
+            );
+          })}
+        </nav>
+      ) : null}
 
       <div ref={viewportRef} className="flex-1 overflow-y-auto px-5 py-5">
         {viewTab === "excerpt" ? (
@@ -282,7 +345,7 @@ export function FindartSourcePanel({
             <div className="rounded-xl border border-slate-200 bg-white p-4">
               <RagMarkdown
                 text={docQuery.data.text}
-                highlightLineSpan={normalizedSpan ?? []}
+                highlightTargets={highlightTargets}
                 accentColor={theme.accent}
                 accentSoftColor={theme.accentSoft}
               />

@@ -23,10 +23,15 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 ```text
 .
 ├── .env.example                 # 비밀 전용 6키 환경변수 템플릿 (FINDART_ENV + 5종 비밀)
+├── .github/workflows/ci.yml     # GitHub Actions CI (web typecheck/test/build, ruff, unittest, mock 검증)
 ├── .gitignore
+├── .python-version              # 고정 Python 3.12 버전
 ├── AGENTS.md
 ├── CLAUDE.md
+├── DESIGN.md                    # 웹 UI 디자인 토큰·컴포넌트 규칙·Anti-AI-Slop 체크리스트
+├── Makefile                     # setup, dev, dev-mock, lint, format, test, test-e2e, check, verify-hf
 ├── pyproject.toml
+├── uv.lock                      # uv 잠금 파일 (로컬·CI·Docker 재현성 보장)
 ├── README.md
 ├── docs/
 │   ├── architecture.md
@@ -35,14 +40,17 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 │   ├── sft-baseline.md
 │   ├── sft-experiment-guide.md
 │   ├── team-rules.md
-│   └── train-dev-grading.md
+│   ├── train-dev-grading.md
+│   └── solutions/               # 해결 기록·아키텍처 결정 노트
 ├── experimentals/
 │   └── .gitkeep
 ├── configs/
 │   ├── evaluation/v1/
 │   ├── service/                 # 2계층 서비스 YAML 설정 (base.yaml + local/production/test.yaml)
 │   ├── sft-baseline/v1.json
-│   └── sft-postthink/v14.json
+│   └── sft-postthink/
+│       ├── v14.json
+│       └── v14_train_ids.json
 ├── deployment/                  # my-cloud ARM64 단일 컨테이너 배포 자산 (Dockerfile.api, compose, Caddyfile, .env.example, deploy_my_cloud.sh)
 ├── reports/test-results.md
 ├── scripts/
@@ -71,21 +79,22 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 │   ├── test_repo_conventions.py
 │   └── test_shared_utils.py
 ├── tests_service/               # 서비스·Adaptive-CRAG 승격·SSE·재개 가능 Runs API·FastAPI·E2E 스모크 테스트
-└── web/                         # Vite + React 19 + TypeScript + Tailwind v4 공시 챗봇 SPA (재개 가능 스트리밍·근거 원문 트리·즉시 원문 하이라이트 스크롤)
+└── web/                         # Vite + React 19 + TypeScript + Tailwind v4 공시 챗봇 SPA
+    └── AGENTS.md                # 프론트엔드 전용 규약 (DESIGN.md, tsconfig 분리, Vite SSE 프록시)
 ```
 
-공통 모듈(`src.*`)은 루트에서 `pip install -e .`로 편집 가능 설치를 하면 경로 조작(`sys.path`) 없이 어디서든 import할 수 있습니다. 데이터 준비 과정에서 각자 환경에 `data/`가 생성됩니다.
+공통 모듈(`src.*`)은 루트에서 `make setup`(또는 `uv sync`)으로 단일 `.venv`를 동기화하면 경로 조작(`sys.path`) 없이 `uv run python`으로 어디서든 import할 수 있습니다. 데이터 준비 과정에서 각자 환경에 `data/`가 생성됩니다.
 
 ## 공통 채점표
 
-Train/Dev 12,016문항과 Test 1,299문항의 기준은 [공통 채점표](configs/evaluation/v1/answer-key.json)에 문항 ID당 한 번씩 저장합니다. 보정용 57문항은 같은 기준을 참조합니다. 아래 데이터 준비를 마친 뒤 `python3 scripts/evaluate.py check-key`로 전체 채점표를 검증할 수 있습니다. 평소에는 자동 채점하고, 특이사항이 있는 문항만 사후 검토합니다.
+Train/Dev 12,016문항과 Test 1,299문항의 기준은 [공통 채점표](configs/evaluation/v1/answer-key.json)에 문항 ID당 한 번씩 저장합니다. 보정용 57문항은 같은 기준을 참조합니다. 아래 데이터 준비를 마친 뒤 `uv run python scripts/evaluate.py check-key`로 전체 채점표를 검증할 수 있습니다. 평소에는 자동 채점하고, 특이사항이 있는 문항만 사후 검토합니다.
 
 ## 데이터 준비
 
-프로젝트 루트에서 Python 3.10 이상으로 실행합니다. 첫 실행에는 원본을 받을 Hugging Face 접속이 필요합니다.
+프로젝트 루트에서 `uv sync` 완료 후 Python 3.12(`.python-version`) 환경으로 실행합니다. 첫 실행에는 원본을 받을 Hugging Face 접속이 필요합니다.
 
 ```bash
-python3 scripts/prepare_findart.py
+uv run python scripts/prepare_findart.py
 ```
 
 스크립트가 고정 버전의 FinDartBench 원본을 내려받아 SHA-256으로 확인합니다. 이후에는 검증된 로컬 원본을 재사용합니다. 이미 받아 둔 동일 버전의 원본은 `data/raw/data.jsonl`로 옮겨 재사용할 수 있습니다.
@@ -133,7 +142,7 @@ make verify-hf-mock
 make verify-hf
 ```
 
-*(전체 Make 타깃 목록은 `make` 또는 `make help`로 확인할 수 있습니다. `make check`로 회귀·서비스·프론트엔드·채점표 전수 검증을 한 번에 실행합니다.)*
+*(전체 Make 타깃 목록은 `make` 또는 `make help`로 확인할 수 있습니다. `make check`로 린트·타입체크·빌드·회귀·서비스·프론트엔드·채점표 전수 검증을 한 번에 실행하며, `make lint`·`make format`·`make test-e2e`로 개별 검사 및 Playwright E2E 검증을 실행할 수 있습니다.)*
 
 기본 실연동 모드는 [`configs/service/base.yaml`](configs/service/base.yaml)에 정의된 팀 합의 2-Stage Post-Think(`adaptive_postthink`, 명시 모델 `v14_a1_postthink_dual`, 베이스 `qwen3-14b-base`; `qwen3-14b-base` 미존재 시 단일 모델 `b512g_fallback` 자동 폴백)이며 vLLM `8192` 컨텍스트 가드·HTTP 400 자동 클램핑과 Cold-Start 재시도를 내장합니다. 프로덕션 단일 컨테이너 빌드(`web/dist` 통합 서빙) 및 `my-cloud` ARM64 원격 배포([`deployment/deploy_my_cloud.sh`](deployment/deploy_my_cloud.sh)) 절차는 [프로덕션 배포 가이드](deployment/README.md)를 참고합니다.
 

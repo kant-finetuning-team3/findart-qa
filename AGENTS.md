@@ -3,18 +3,20 @@
 상세 배경과 절차는 `docs/`를 따르며, 아래 규칙은 모든 에이전트 작업에 항상 우선 적용한다.
 
 ## 1. 검증 명령 (저장소 루트 기준)
-- 공용 회귀 테스트: `python3 -m unittest discover -s tests -v`
-- 데이터·채점표 무결성 검증: `python3 scripts/evaluate.py check-key`
-- 개인 트랙 테스트: `python3 -m unittest discover -s experimentals/<github-id>/<track>/tests -v`
+- 전체 검증(린트·타입체크·빌드·전체 테스트·채점표): `make check` (`make lint`, `make test-e2e` 개별 실행 가능)
+- 공용 회귀·서비스 테스트: `uv run python -m unittest discover -s tests -v`, `uv run python -m unittest discover -s tests_service -v`
+- 데이터·채점표 무결성 검증: `uv run python scripts/evaluate.py check-key`
+- 개인 트랙 테스트: `uv run python -m unittest discover -s experimentals/<github-id>/<track>/tests -v`
 
 ## 2. 디렉터리 경계 및 승격 원칙 (Strict)
 - **개인 실험 선행**: 검증·팀 합의 전 실험 코드(SFT, RAG, 새 프롬프트, Judge Calibration 등)는 반드시 `experimentals/<github-id>/<track>/` 아래에만 작성한다.
-- **공용 계층 보호**: 사용자가 명시적으로 공용 승격·리팩토링을 요청하거나 검증 및 팀 합의가 끝난 항목만 `src/`, `configs/`, `scripts/`에 반영한다.
-- **공용 코드 재사용**: 데이터 격리(`src/corpus.py`), 기준선/Oracle 빌더(`src/baseline.py`), 채점 계약(`src/evaluation/`)은 복제하지 말고 `src/`에서 직접 import한다. `src/`와 `scripts/`는 절대 `experimentals/`를 import하지 않는다.
+- **공용 계층 보호**: 사용자가 명시적으로 공용 승격·리팩토링을 요청하거나 검증 및 팀 합의가 끝난 항목만 `src/`, `configs/`, `scripts/`, `web/`, `deployment/`에 반영한다. `web/` 수정 시 [DESIGN.md](DESIGN.md)와 [web/AGENTS.md](web/AGENTS.md)를 따른다.
+- **공용 코드 재사용**: 데이터 격리(`src/corpus.py`), 기준선/Oracle 빌더(`src/baseline.py`), 채점 계약(`src/evaluation/`)은 복제하지 말고 `src/`에서 직접 import한다. `src/`, `scripts/`, `tests/`, `tests_service/`는 절대 `experimentals/`를 import하지 않는다.
 - **개인 트랙 표준 구성**: `configs/`, `notebooks/`(얇은 실행 진입점), 역할별 `*.py`, `tests/`, `report.md`([표준 양식](docs/team-rules.md#개인-실험-reportmd-표준-템플릿)).
 
 ## 3. 산출물 · 보안 · 범위 경계
-- **산출물 분리 (Git 제외)**: 팀 공식 평가 결과는 `data/evaluation/<run_id>/`, 개인 실험 산출물·보정 패널·체크포인트는 `data/experiments/<github-id>/<run_id>/`에만 저장한다.
+- **산출물·런타임 분리 (Git 제외)**: 팀 공식 평가 결과는 `data/evaluation/<run_id>/`, 개인 실험 산출물은 `data/experiments/<github-id>/<run_id>/`, 서비스 런타임(SQLite·벡터 캐시)은 `runtime/`에만 저장한다.
+- **설정(YAML)·비밀(`.env`) 2계층 계약**: 비민감 서비스 설정은 `configs/service/{base,local,production,test}.yaml`에만 두고, `.env`는 `FINDART_ENV`와 5종 비밀(`HF_CALL_TOKEN`, `OPENAI_API_KEY`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `DEBUG_PIN`) 6키만 허용한다.
 - **Git 추적 제한**: 소스 코드, 경량 설정(`configs/`), 고정 ID 배열, 요약 `report.md`만 추적한다.
 - **보안 & 서비스 범위**: 접근 토큰·인증정보·개인정보(PII)는 코드·로그·문서에 커밋하지 않는다. 서비스 시연 범위는 검색+모델 답변+출처 반환까지며 자율 도구 호출 에이전트는 범위 외다.
 
@@ -23,10 +25,10 @@
 - **SFT 기준선 Lock** ([configs/sft-baseline/v1.json](configs/sft-baseline/v1.json)): `unsloth/Qwen3-14B-unsloth-bnb-4bit` (`46105e24`), `P0` 프롬프트, `greedy` (`thinking=false`), `NVIDIA L4`, `batch_size=1`, `r<=16`.
 
 ## 5. 작업 완료 전 필수 체크
-- **한국어 주석 규약**: `src/`, `scripts/`, `tests/` 및 활성 개인 트랙의 모든 코드 주석(`#`)과 docstring은 한국어로 작성한다(`tests/test_repo_conventions.py`로 자동 검사).
-- `src/`/`scripts/`/`configs/` 수정 시 `python3 -m unittest discover -s tests -v` 통과 확인 및 관련 `docs/`/`README.md` 동시 갱신.
-- 문서 링크·파일 경로 변경 시 깨진 상대경로 마크다운 링크가 없는지 확인.
+- **한국어 주석 규약**: `src/`, `scripts/`, `tests/`, `tests_service/` 및 활성 개인 트랙의 모든 코드 주석(`#`)과 docstring은 한국어로 작성한다(`tests/test_repo_conventions.py`로 자동 검사).
+- `src/`/`scripts/`/`configs/`/`web/`/`deployment/` 수정 시 `make check` 통과 확인 및 관련 `docs/`/`README.md` 동시 갱신.
+- 문서 링크·파일 경로 변경 시 깨진 상대경로·`#anchor` 마크다운 링크가 없는지 확인.
 
 ## 참고 문서
-- [협업·승격 규약](docs/team-rules.md) · [아키텍처](docs/architecture.md) · [데이터·평가 규약](docs/evaluation.md)
-- [SFT 기준선](docs/sft-baseline.md) · [SFT 실험 가이드](docs/sft-experiment-guide.md) · [채점 기준](docs/judge.md) · [채점 CLI](docs/train-dev-grading.md)
+- [협업·승격 규약](docs/team-rules.md) · [아키텍처](docs/architecture.md) · [데이터·평가 규약](docs/evaluation.md) · [디자인 시스템](DESIGN.md)
+- [SFT 기준선](docs/sft-baseline.md) · [SFT 실험 가이드](docs/sft-experiment-guide.md) · [채점 기준](docs/judge.md) · [채점 CLI](docs/train-dev-grading.md) · [배포 가이드](deployment/README.md)

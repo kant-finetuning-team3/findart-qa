@@ -1,0 +1,102 @@
+{
+  "R_hybrid_v2": {
+    "run_id": "R_hybrid_v2",
+    "num_questions": 100,
+    "doc_recall_at_1": 0.68,
+    "doc_in_context": 0.95,
+    "mrr": 0.8063,
+    "company_hit_at_1": 0.89,
+    "wrong_company_context_rate": 0.36,
+    "unit_preservation_rate": 0.9231,
+    "numeric_fact_coverage": 0.7631,
+    "avg_context_chars": 3844.6,
+    "avg_latency_s": 0.725,
+    "clarification_rate": 0.0,
+    "clarification_tp_generic_rate": 0.0,
+    "clarification_fp_clear_rate": 0.0,
+    "turn1_doc_in_context": 0.95,
+    "turn2_gain_in_context": 0.0,
+    "crag_rewrite_count": 0,
+    "evidence_insufficient_count": 0,
+    "by_stratum": {
+      "explicit": {
+        "count": 30,
+        "doc_recall_at_1": 0.8333,
+        "doc_in_context": 1.0,
+        "company_hit_at_1": 1.0,
+        "clarify_rate": 0.0
+      },
+      "alias_affiliate": {
+        "count": 10,
+        "doc_recall_at_1": 0.8,
+        "doc_in_context": 1.0,
+        "company_hit_at_1": 1.0,
+        "clarify_rate": 0.0
+      },
+      "missing_with_clue": {
+        "count": 30,
+        "doc_recall_at_1": 0.7,
+        "doc_in_context": 0.9667,
+        "company_hit_at_1": 0.9667,
+        "clarify_rate": 0.0
+      },
+      "missing_generic": {
+        "count": 30,
+        "doc_recall_at_1": 0.4667,
+        "doc_in_context": 0.8667,
+        "company_hit_at_1": 0.6667,
+        "clarify_rate": 0.0
+      }
+    }
+  },
+  "M1_hybrid_v2": {
+    "run_id": "M1_hybrid_v2",
+    "num_questions": 100,
+    "doc_recall_at_1": 0.69,
+    "doc_in_context": 0.95,
+    "mrr": 0.8118,
+    "company_hit_at_1": 0.91,
+    "wrong_company_context_rate": 0.32,
+    "unit_preservation_rate": 0.9231,
+    "numeric_fact_coverage": 0.7506,
+    "avg_context_chars": 3811.6,
+    "avg_latency_s": 0.7538,
+    "clarification_rate": 0.04,
+    "clarification_tp_generic_rate": 0.0667,
+    "clarification_fp_clear_rate": 0.0,
+    "turn1_doc_in_context": 0.95,
+    "turn2_gain_in_context": 0.0,
+    "crag_rewrite_count": 0,
+    "evidence_insufficient_count": 0,
+    "by_stratum": {
+      "explicit": {
+        "count": 30,
+        "doc_recall_at_1": 0.8333,
+        "doc_in_context": 1.0,
+        "company_hit_at_1": 1.0,
+        "clarify_rate": 0.0
+      },
+      "alias_affiliate": {
+        "count": 10,
+        "doc_recall_at_1": 0.8,
+        "doc_in_context": 1.0,
+        "company_hit_at_1": 1.0,
+        "clarify_rate": 0.2
+      },
+      "missing_with_clue": {
+        "count": 30,
+        "doc_recall_at_1": 0.7,
+        "doc_in_context": 0.9667,
+        "company_hit_at_1": 0.9667,
+        "clarify_rate": 0.0
+      },
+      "missing_generic": {
+        "count": 30,
+        "doc_recall_at_1": 0.5,
+        "doc_in_context": 0.8667,
+        "company_hit_at_1": 0.7333,
+        "clarify_rate": 0.0667
+      }
+    }
+  }
+}

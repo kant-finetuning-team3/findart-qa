@@ -173,6 +173,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="STEP 5 Base vs v14_a1 RAG 비교 실행")
     parser.add_argument("--inputs", type=Path, required=True, help="build-inputs가 만든 *.inputs.jsonl")
     parser.add_argument("--out-dir", type=Path, required=True, help="predictions 출력 디렉터리")
+    parser.add_argument("--arm", choices=("both", "v14", "base"), default="both")
+    parser.add_argument("--tag", type=str, default="top3")
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
@@ -183,31 +185,38 @@ def main() -> None:
     if not args.dry_run:
         model, tokenizer = load_v14_model_and_tokenizer(cfg)
 
-    s_base = run_arm(
-        args.inputs,
-        args.out_dir / "predictions_base_top3_p0lock.jsonl",
-        arm_name="base_top3_p0lock",
-        use_adapter=False,
-        mode=MODE_P0_LOCK,
-        cfg=cfg,
-        model=model,
-        tokenizer=tokenizer,
-        dry_run=args.dry_run,
-        limit=args.limit,
-    )
-    s_v14 = run_arm(
-        args.inputs,
-        args.out_dir / "predictions_v14_top3_b512g.jsonl",
-        arm_name="v14_top3_b512g",
-        use_adapter=True,
-        mode=MODE_POSTTHINK_B512G,
-        cfg=cfg,
-        model=model,
-        tokenizer=tokenizer,
-        dry_run=args.dry_run,
-        limit=args.limit,
-    )
-    print(json.dumps([s_base, s_v14], ensure_ascii=False, indent=2))
+    summaries: list[dict[str, Any]] = []
+    if args.arm in ("both", "base"):
+        summaries.append(
+            run_arm(
+                args.inputs,
+                args.out_dir / f"predictions_base_{args.tag}_p0lock.jsonl",
+                arm_name=f"base_{args.tag}_p0lock",
+                use_adapter=False,
+                mode=MODE_P0_LOCK,
+                cfg=cfg,
+                model=model,
+                tokenizer=tokenizer,
+                dry_run=args.dry_run,
+                limit=args.limit,
+            )
+        )
+    if args.arm in ("both", "v14"):
+        summaries.append(
+            run_arm(
+                args.inputs,
+                args.out_dir / f"predictions_v14_{args.tag}_b512g.jsonl",
+                arm_name=f"v14_{args.tag}_b512g",
+                use_adapter=True,
+                mode=MODE_POSTTHINK_B512G,
+                cfg=cfg,
+                model=model,
+                tokenizer=tokenizer,
+                dry_run=args.dry_run,
+                limit=args.limit,
+            )
+        )
+    print(json.dumps(summaries, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

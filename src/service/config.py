@@ -465,7 +465,7 @@ def validate_runtime_contract(
 class ServiceSettings(BaseModel):
     """FastAPI·RAG·Langfuse·SQLite 백엔드가 공유하는 불변 통합 서비스 설정."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
     env_name: EnvNameLiteral = "local"
     file_config: ServiceFileConfig | None = None
@@ -721,15 +721,7 @@ class ServiceSettings(BaseModel):
         config_dir: Path | str | None = None,
     ) -> ServiceFileConfig:
         """프로파일 오버레이 없이 `base.yaml`만 엄격 검증(`extra='forbid'`)해 로드한다."""
-        base_dir = Path(config_dir) if config_dir is not None else DEFAULT_CONFIG_DIR
-        base_data = _load_yaml_mapping(base_dir / "base.yaml", allow_empty=False)
-        try:
-            return cls.model_validate(base_data)
-        except ValidationError as exc:
-            summary = _format_validation_error(exc)
-            raise ConfigValidationError(
-                f"YAML 설정 스키마 검증 실패 (base.yaml):\n- {summary}"
-            ) from exc
+        return ServiceFileConfig.load_base(config_dir=config_dir)
 
     @classmethod
     def load(

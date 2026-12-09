@@ -468,6 +468,7 @@ class FinDartChatOrchestrator:
                 vector_cache_dir = self.settings.dense_cache_dir or (
                     self.settings.runtime_dir / "vectors"
                 )
+                openai_api_key = self.settings.secrets.get_openai_api_key()
                 self.hybrid_retriever = HybridContextualRetriever(
                     self.catalog,
                     self.rag_cfg,
@@ -475,9 +476,9 @@ class FinDartChatOrchestrator:
                     vector_cache_dir=vector_cache_dir,
                     use_dense=use_dense,
                     dense_encoder=self._explicit_dense_encoder,
+                    dense_api_key=openai_api_key,
                 )
 
-                openai_api_key = self.settings.secrets.get_openai_api_key()
                 if self._explicit_luna is not None:
                     self.luna = self._explicit_luna
                 elif openai_api_key:

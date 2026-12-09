@@ -64,18 +64,23 @@ class DenseChunkStore:
         *,
         device: str | None = None,
         encoder: DenseEncoder | None = None,
+        api_key: str | None = None,
     ) -> None:
         self.chunks = chunks
         self.cfg = dense_cfg
         self.encoder: DenseEncoder = (
-            encoder if encoder is not None else build_dense_encoder(dense_cfg, device=device)
+            encoder
+            if encoder is not None
+            else build_dense_encoder(dense_cfg, device=device, api_key=api_key)
         )
 
         texts = [c.contextual_text for c in chunks]
         alignment = hashlib.sha256()
         for c in chunks:
             alignment.update(
-                _compact_json([c.document_id, c.kind, c.start_line, c.end_line, c.contextual_text]).encode("utf-8")
+                _compact_json(
+                    [c.document_id, c.kind, c.start_line, c.end_line, c.contextual_text]
+                ).encode("utf-8")
                 + b"\n"
             )
         signature = {
@@ -135,7 +140,9 @@ class DenseChunkStore:
                 if not target.is_dir():
                     raise
 
-    def rank(self, query: str, allowed_doc_indices: set[int], limit: int) -> list[tuple[int, float]]:
+    def rank(
+        self, query: str, allowed_doc_indices: set[int], limit: int
+    ) -> list[tuple[int, float]]:
         """허용 문서 집합 내에서 코사인 유사도 상위 limit개 (chunk_id, score)를 반환한다."""
         if not allowed_doc_indices or not self.chunks:
             return []
@@ -179,6 +186,7 @@ class HybridContextualRetriever:
         vector_cache_dir: Path | None = None,
         use_dense: bool = True,
         dense_encoder: Any | None = None,
+        dense_api_key: str | None = None,
         device: str | None = None,
         sem_db: Any | None = None,
     ) -> None:
@@ -231,6 +239,7 @@ class HybridContextualRetriever:
                 cache_dir,
                 device=device,
                 encoder=dense_encoder,
+                api_key=dense_api_key,
             )
 
     def eligible_doc_indices(

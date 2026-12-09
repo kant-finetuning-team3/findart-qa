@@ -88,9 +88,7 @@ class _MockHFVLLMServer:
                             }
                         ],
                     }
-                    self.wfile.write(
-                        f"data: {json.dumps(frame, ensure_ascii=False)}\n\n".encode()
-                    )
+                    self.wfile.write(f"data: {json.dumps(frame, ensure_ascii=False)}\n\n".encode())
                     self.wfile.flush()
                 if usage is not None:
                     usage_frame = {
@@ -137,9 +135,7 @@ class _MockHFVLLMServer:
                 with parent._lock:
                     parent.chat_requests.append(body)
                     scripted = (
-                        parent.scripted_responses.pop(0)
-                        if parent.scripted_responses
-                        else None
+                        parent.scripted_responses.pop(0) if parent.scripted_responses else None
                     )
 
                 model_name = str(body.get("model", "unknown"))
@@ -175,7 +171,9 @@ class _MockHFVLLMServer:
                         model=model_name,
                         chunks=[
                             {"role": "assistant", "content": "<thi"},
-                            {"content": "nk>\n표 단위는 백만원이며 컨테이너 행 수치는 10,147,727이다."},
+                            {
+                                "content": "nk>\n표 단위는 백만원이며 컨테이너 행 수치는 10,147,727이다."
+                            },
                         ],
                         usage={"prompt_tokens": 180, "completion_tokens": 35, "total_tokens": 215},
                     )
@@ -427,7 +425,9 @@ class HFEndpointClientTest(unittest.TestCase):
             warming_events = [c for c in chunks if c.kind == "status" and c.status == "warming_up"]
             self.assertEqual(len(warming_events), 2)
             self.assertEqual(sleeps, [1.5, 3.0])
-            self.assertEqual("".join(c.text for c in chunks if c.kind == "delta"), "기동 완료 후 답변")
+            self.assertEqual(
+                "".join(c.text for c in chunks if c.kind == "delta"), "기동 완료 후 답변"
+            )
 
             meta = [c.metadata for c in chunks if c.kind == "meta" and c.metadata][-1]
             self.assertEqual(meta["cold_start_retries"], 2)
@@ -455,9 +455,7 @@ class HFEndpointClientTest(unittest.TestCase):
                 sleep_fn=_fake_sleep_fail,
             )
             with self.assertRaises(ModelCallError) as ctx:
-                asyncio.run(
-                    _collect_chunks(client, [{"role": "user", "content": "계속 503"}])
-                )
+                asyncio.run(_collect_chunks(client, [{"role": "user", "content": "계속 503"}]))
             self.assertEqual(ctx.exception.status_code, 503)
             self.assertTrue(ctx.exception.retryable)
             self.assertEqual(sleeps_fail, [1.0])
@@ -546,7 +544,9 @@ class HFEndpointClientTest(unittest.TestCase):
             # 2차 호출: adaptive_postthink + p0lock 힌트는 단일 LoRA 직답(enable_thinking=False)으로 실행된다.
             self.assertEqual(p0_req["model"], "findart-v14-lora")
             self.assertEqual(p0_req["chat_template_kwargs"], {"enable_thinking": False})
-            meta_p0 = [c.metadata for c in chunks_adaptive_p0 if c.kind == "meta" and c.metadata][-1]
+            meta_p0 = [c.metadata for c in chunks_adaptive_p0 if c.kind == "meta" and c.metadata][
+                -1
+            ]
             self.assertEqual(meta_p0["effective_thinking_mode"], "p0lock")
 
     def test_single_model_server_falls_back_to_b512g_fallback(self) -> None:
@@ -677,9 +677,12 @@ class HFEndpointClientTest(unittest.TestCase):
         """업스트림 HTTP 400·5xx·타임아웃 예외가 사용자 메시지에 내부 코드·원문·토큰을 노출하지 않아야 한다."""
         import httpx
         import openai
+
         from src.service.llm_client import _normalize_openai_error
 
-        req = httpx.Request("POST", "https://example.endpoints.huggingface.cloud/v1/chat/completions")
+        req = httpx.Request(
+            "POST", "https://example.endpoints.huggingface.cloud/v1/chat/completions"
+        )
 
         # 1. 일반 업스트림 HTTP 400(파라미터 오류 등) -> 내부 상세는 internal_detail에만 남고 사용자 문구는 안전해야 한다.
         resp_400 = httpx.Response(400, request=req)

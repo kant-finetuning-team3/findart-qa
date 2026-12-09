@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import ast
-from pathlib import Path
+import os
 import sys
+import unittest
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-import unittest
 from unittest.mock import MagicMock, patch
 
+import httpx
 import numpy as np
 
 from src.rag.crag import (
@@ -18,12 +20,15 @@ from src.rag.crag import (
     FilingStructure,
     HybridContextualRetriever,
     KureEncoder,
+    LunaClient,
     OpenAIDenseEncoder,
     StructureCatalog,
     assemble_small_to_big_excerpt,
     build_dense_encoder,
     route_query,
 )
+from src.service.config import ServiceSettings
+from src.service.orchestrator import FinDartChatOrchestrator
 
 
 def _sample_docs() -> list[dict]:
@@ -271,8 +276,7 @@ class RagCragPromotionTest(unittest.TestCase):
 
         def _fake_create(*, model: str, input: list[str], **kwargs):
             data = [
-                SimpleNamespace(index=i, embedding=[3.0, 4.0, 0.0, 0.0])
-                for i in range(len(input))
+                SimpleNamespace(index=i, embedding=[3.0, 4.0, 0.0, 0.0]) for i in range(len(input))
             ]
             return SimpleNamespace(data=data)
 
@@ -343,6 +347,136 @@ class RagCragPromotionTest(unittest.TestCase):
         # 3) 알 수 없는 백엔드는 ValueError를 발생시켜야 한다.
         with self.assertRaises(ValueError):
             build_dense_encoder({"backend": "unknown_backend", "model": "x", "dimensions": 4})
+
+    def test_explicit_dense_api_key_forwarding_without_ambient_env(self):
+        """환경변수 OPENAI_API_KEY가 없어도 오케스트레이터와 검색기가 명시적 dense_api_key를 전달해야 한다."""
+        docs = _sample_docs()
+        captured_kwargs: list[dict] = []
+
+        class _FakeOpenAI:
+            def __init__(self, **kwargs):
+                captured_kwargs.append(dict(kwargs))
+                self.embeddings = SimpleNamespace(create=self._create_embeddings)
+
+            @staticmethod
+            def _create_embeddings(*, model: str, input: list[str], **kwargs):
+                return SimpleNamespace(
+                    data=[
+                        SimpleNamespace(index=i, embedding=[1.0, 0.0, 0.0, 0.0])
+                        for i in range(len(input))
+                    ]
+                )
+
+        fake_openai_mod = SimpleNamespace(OpenAI=_FakeOpenAI)
+        clean_env = {k: v for k, v in os.environ.items() if k != "OPENAI_API_KEY"}
+
+        with TemporaryDirectory() as tmp:
+            runtime_dir = Path(tmp) / "runtime"
+            settings = ServiceSettings(
+                env_name="test",
+                tutor_llm_provider="mock",
+                default_profile="hybrid_no_luna",
+                dense_backend="openai",
+                dense_model="text-embedding-3-small",
+                dense_cache_dir=runtime_dir / "vectors",
+                runtime_dir=runtime_dir,
+                langfuse_enabled=False,
+                openai_api_key="sk-explicit-service-key-999",
+            )
+            cfg = self._make_cfg(backend="openai")
+            cfg["dense"]["model"] = "text-embedding-3-small"
+            cfg["dense"]["dimensions"] = 4
+
+            with (
+                patch.dict(os.environ, clean_env, clear=True),
+                patch.dict(sys.modules, {"openai": fake_openai_mod}),
+            ):
+                orchestrator = FinDartChatOrchestrator(
+                    settings,
+                    docs=docs,
+                    rag_cfg=cfg,
+                    use_dense=True,
+                )
+                orchestrator.initialize()
+                self.assertTrue(orchestrator.is_ready)
+                self.assertEqual(len(captured_kwargs), 1)
+                self.assertEqual(
+                    captured_kwargs[0].get("api_key"),
+                    "sk-explicit-service-key-999",
+                )
+
+    def test_loopback_base_url_enforces_trust_env_false(self):
+        """OpenAIDenseEncoder와 LunaClient는 루프백 호스트에서만 httpx.Client(trust_env=False)를 적용해야 한다."""
+        captured_kwargs: list[dict] = []
+
+        class _FakeOpenAI:
+            def __init__(self, **kwargs):
+                captured_kwargs.append(dict(kwargs))
+
+        fake_openai_mod = SimpleNamespace(OpenAI=_FakeOpenAI)
+        dense_cfg = {
+            "backend": "openai",
+            "model": "text-embedding-3-small",
+            "dimensions": 4,
+        }
+
+        real_httpx_client = httpx.Client
+
+        with (
+            patch.dict(sys.modules, {"openai": fake_openai_mod}),
+            patch("httpx.Client", wraps=real_httpx_client) as mock_httpx_client,
+        ):
+            for loopback_url in (
+                "http://127.0.0.1:8000/v1",
+                "http://localhost:8000/v1",
+                "http://[::1]:8000/v1",
+            ):
+                captured_kwargs.clear()
+                mock_httpx_client.reset_mock()
+
+                OpenAIDenseEncoder(
+                    dense_cfg,
+                    api_key="sk-loopback-test",
+                    base_url=loopback_url,
+                )
+                self.assertEqual(len(captured_kwargs), 1)
+                self.assertIn("http_client", captured_kwargs[0])
+                self.assertIsInstance(captured_kwargs[0]["http_client"], real_httpx_client)
+                self.assertEqual(mock_httpx_client.call_count, 1)
+                self.assertIs(mock_httpx_client.call_args.kwargs.get("trust_env"), False)
+                captured_kwargs[0]["http_client"].close()
+
+                captured_kwargs.clear()
+                mock_httpx_client.reset_mock()
+
+                luna = LunaClient(
+                    api_key="sk-loopback-test",
+                    base_url=loopback_url,
+                )
+                luna._get_client()
+                self.assertEqual(len(captured_kwargs), 1)
+                self.assertIn("http_client", captured_kwargs[0])
+                self.assertIsInstance(captured_kwargs[0]["http_client"], real_httpx_client)
+                self.assertEqual(mock_httpx_client.call_count, 1)
+                self.assertIs(mock_httpx_client.call_args.kwargs.get("trust_env"), False)
+                captured_kwargs[0]["http_client"].close()
+
+            # 외부 원격 호스트에는 강제 http_client를 주입하지 않는다.
+            captured_kwargs.clear()
+            mock_httpx_client.reset_mock()
+            OpenAIDenseEncoder(
+                dense_cfg,
+                api_key="sk-remote-test",
+                base_url="https://api.openai.com/v1",
+            )
+            LunaClient(
+                api_key="sk-remote-test",
+                base_url="https://api.openai.com/v1",
+            )._get_client()
+            self.assertEqual(len(captured_kwargs), 2)
+            self.assertNotIn("http_client", captured_kwargs[0])
+            self.assertNotIn("http_client", captured_kwargs[1])
+            self.assertEqual(mock_httpx_client.call_count, 0)
 
 
 if __name__ == "__main__":

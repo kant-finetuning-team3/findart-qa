@@ -12,11 +12,7 @@ from .io import decimal, digest, load, require, rows, text_hash, unique
 def candidate_questions(prepared: str | Path, split: str) -> dict[int, dict[str, Any]]:
     """선택한 분할('dev', 'calibration', 'test')의 문항 풀을 읽어 반환한다."""
     require(split in ID_FILES, "Unknown split")
-    filename = (
-        "qa_test_candidates.jsonl"
-        if split == "test"
-        else "qa_train_dev_candidates.jsonl"
-    )
+    filename = "qa_test_candidates.jsonl" if split == "test" else "qa_train_dev_candidates.jsonl"
     return unique(rows(Path(prepared) / filename), "question_id")
 
 
@@ -28,9 +24,7 @@ def corpus(
     questions = candidate_questions(prepared_dir, split)
     documents = unique(rows(prepared_dir / "rag_documents.jsonl"), "document_id")
     for doc_id, doc in documents.items():
-        require(
-            text_hash(doc["text"]) == doc_id, f"Document text/hash mismatch: {doc_id}"
-        )
+        require(text_hash(doc["text"]) == doc_id, f"Document text/hash mismatch: {doc_id}")
     return questions, documents
 
 
@@ -74,9 +68,7 @@ def _validate_numeric_spec(fact: dict[str, Any]) -> None:
 
 def validate_item(item: dict[str, Any], source: str) -> None:
     """채점표 한 문항의 필수 사실, 수치 규칙 및 1부터 시작하는 근거 행 번호를 검증한다."""
-    require(
-        isinstance(item["facts"], list) and bool(item["facts"]), "No required facts"
-    )
+    require(isinstance(item["facts"], list) and bool(item["facts"]), "No required facts")
     facts = unique(item["facts"], "id")
     for fact_id, fact in facts.items():
         require(
@@ -193,14 +185,9 @@ def check_catalog(
     test_qa = candidate_questions(prepared, "test")
 
     require(dev_qa.keys().isdisjoint(test_qa), "Dev and Test question IDs overlap")
-    dev_docs = {
-        doc_id for row in dev_qa.values() for doc_id in row["expected_document_ids"]
-    }
+    dev_docs = {doc_id for row in dev_qa.values() for doc_id in row["expected_document_ids"]}
     require(
-        all(
-            dev_docs.isdisjoint(row["expected_document_ids"])
-            for row in test_qa.values()
-        ),
+        all(dev_docs.isdisjoint(row["expected_document_ids"]) for row in test_qa.values()),
         "Dev and Test document IDs overlap",
     )
 

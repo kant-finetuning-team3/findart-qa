@@ -1,12 +1,12 @@
-from contextlib import redirect_stderr
 import io
 import json
-from http.server import BaseHTTPRequestHandler, HTTPServer
 import os
+import unittest
+from contextlib import redirect_stderr
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
-import unittest
 from unittest.mock import patch
 
 from scripts.evaluate import main
@@ -46,9 +46,7 @@ class EvaluationTest(unittest.TestCase):
             }
             for i in range(1, 22)
         ]
-        self.write_rows(
-            "rag_documents.jsonl", [{"document_id": self.doc, "text": self.source}]
-        )
+        self.write_rows("rag_documents.jsonl", [{"document_id": self.doc, "text": self.source}])
         for f in ("qa_test_candidates.jsonl", "qa_train_dev_candidates.jsonl"):
             self.write_rows(f, self.qa)
         self.item = {
@@ -71,9 +69,7 @@ class EvaluationTest(unittest.TestCase):
 
     def write_rows(self, name, values):
         path = self.root / name
-        path.write_text(
-            "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in values)
-        )
+        path.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in values))
         return path
 
     def pred(self, answer=None, **kwargs):
@@ -89,9 +85,7 @@ class EvaluationTest(unittest.TestCase):
         return packet(
             key or self.key,
             self.root,
-            self.write_rows(
-                "responses.jsonl", preds if preds is not None else [self.pred()]
-            ),
+            self.write_rows("responses.jsonl", preds if preds is not None else [self.pred()]),
             "rag",
         )
 
@@ -120,16 +114,14 @@ class EvaluationTest(unittest.TestCase):
             "judge": self.judge,
             "rows": [
                 {"request_id": c["request_id"], "result": v}
-                for c, v in zip(p["cases"], answers)
+                for c, v in zip(p["cases"], answers, strict=False)
                 if v is not None
             ],
         }
 
     def test_shipped_catalog_membership_and_414_exception(self):
         catalog = load(CATALOG)
-        dev, test, calibration = (
-            set(default_ids(s)) for s in ("dev", "test", "calibration")
-        )
+        dev, test, calibration = (set(default_ids(s)) for s in ("dev", "test", "calibration"))
         indexed = {r["question_id"]: r for r in catalog["items"]}
         self.assertEqual((len(dev), len(test), len(calibration)), (12016, 1299, 57))
         self.assertTrue(dev.isdisjoint(test))
@@ -154,9 +146,7 @@ class EvaluationTest(unittest.TestCase):
         )
         self.write_rows("rag_documents.jsonl", [{"document_id": doc, "text": source}])
         for split in ("dev", "calibration"):
-            key = select_key(
-                {"version": "fixture", "items": [item]}, self.root, split, [414]
-            )
+            key = select_key({"version": "fixture", "items": [item]}, self.root, split, [414])
             for literal, expected in [
                 ("1,099", FULL),
                 ("1,099포인트", FULL),
@@ -331,9 +321,7 @@ class EvaluationTest(unittest.TestCase):
         self.key["items"].append({**self.item, "question_id": 2})
         p = self.pack([self.pred(), self.pred(question_id=2)])
         save_new(self.root / "packet.json", p)
-        save_new(
-            self.root / "auto.json", self.reviews(p, [self.result(), self.result()])
-        )
+        save_new(self.root / "auto.json", self.reviews(p, [self.result(), self.result()]))
         args = [
             "score",
             "--packet",
@@ -416,9 +404,7 @@ class EvaluationTest(unittest.TestCase):
 
     def test_completion_and_token_budget(self):
         self.assertEqual(
-            generation_meta({"finish_reason": "stop", "at_limit": True})[
-                "length_signal"
-            ],
+            generation_meta({"finish_reason": "stop", "at_limit": True})["length_signal"],
             "other_reason",
         )
         self.assertEqual(generation_meta({})["length_signal"], "unknown")
@@ -480,9 +466,7 @@ class EvaluationTest(unittest.TestCase):
             score(p, auto)
 
     def test_human_calibration_and_whole_denominator(self):
-        self.key["items"].extend(
-            [{**self.item, "question_id": 2}, {**self.item, "question_id": 3}]
-        )
+        self.key["items"].extend([{**self.item, "question_id": 2}, {**self.item, "question_id": 3}])
         p = self.pack([self.pred(), self.pred("", question_id=2)])
         rv = self.reviews(p, [self.result()])
         sheet = human_sheet(p, [1, 2, 3])
@@ -511,9 +495,7 @@ class EvaluationTest(unittest.TestCase):
         )
         self.assertFalse(summary["automatic_complete"])
         self.assertEqual(summary["review_needed"]["count"], 0)
-        self.assertTrue(
-            summary["final_ready"]
-        )  # 생성 실패 문항도 이미 전체 분모에 포함된다.
+        self.assertTrue(summary["final_ready"])  # 생성 실패 문항도 이미 전체 분모에 포함된다.
         with self.assertRaises(ValueError):
             score(p, rv, [{**sheet[0], "request_id": "stale"}])
 
@@ -558,10 +540,7 @@ class EvaluationTest(unittest.TestCase):
         report = compare(*(score(p, rv, sheet) for sheet in sheets))
         self.assertTrue(report["final_ready"])
         self.assertTrue(
-            all(
-                report["pairs"][k]
-                for k in ("both", "candidate_only", "base_only", "neither")
-            )
+            all(report["pairs"][k] for k in ("both", "candidate_only", "base_only", "neither"))
         )
 
     def test_key_template_and_oracle_provenance(self):
@@ -611,25 +590,17 @@ class EvaluationTest(unittest.TestCase):
             packet(self.key, self.root, path, "rag")
 
     def test_qa_only_requests_one_counterexample(self):
-        self.item["facts"] = [
-            {"id": "f1", "expect": "8개월 재직자 중 본부장 외 직위가 있는지"}
-        ]
+        self.item["facts"] = [{"id": "f1", "expect": "8개월 재직자 중 본부장 외 직위가 있는지"}]
         passage = "같은 기준일의 임원표 | 직원 가 | 담당 | 8개월"
         answer = "담당도 포함됩니다."
-        p = self.pack(
-            [self.pred(answer, contexts=[{"text": passage, "document_id": "other"}])]
-        )
+        p = self.pack([self.pred(answer, contexts=[{"text": passage, "document_id": "other"}])])
         res = self.result(answer)
         res["facts"][0]["evidence"]["quote"] = "담당 | 8개월"
         c = p["cases"][0]
         self.assertEqual(grade(c, res)["grade"], FULL)
-        res["coverage"] = (
-            "review"  # 공시 기준일 또는 모집단 대응을 확정할 수 없는 경우.
-        )
+        res["coverage"] = "review"  # 공시 기준일 또는 모집단 대응을 확정할 수 없는 경우.
         self.assertIsNone(grade(c, res)["grade"])
-        res.update(
-            coverage="sufficient", extra_error="core", grounding="unsupported_core"
-        )
+        res.update(coverage="sufficient", extra_error="core", grounding="unsupported_core")
         self.assertEqual(grade(c, res)["grade"], FAIL)
 
     def test_raw_candidate_vs_trimmed_context(self):
@@ -645,9 +616,7 @@ class EvaluationTest(unittest.TestCase):
         res = self.result(coverage="absent")
         res["facts"][0].update(verdict="missing", answer_quote="", evidence=None)
         r = score(p, self.reviews(p, [res]))["questions"][0]
-        self.assertEqual(
-            r["expected_document"], {"retrieved": True, "in_contexts": True}
-        )
+        self.assertEqual(r["expected_document"], {"retrieved": True, "in_contexts": True})
         self.assertEqual((r["coverage"], r["grounding"]), ("absent", "grounded"))
         self.assertIn("검색·문맥 근거 부족", r["diagnostics"])
 
@@ -701,9 +670,7 @@ class EvaluationTest(unittest.TestCase):
                 pass
 
             def do_POST(self):
-                payload = json.loads(
-                    self.rfile.read(int(self.headers["Content-Length"]))
-                )
+                payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 calls.append(json.loads(payload["messages"][-1]["content"]))
                 reply = json.dumps(
                     {"choices": [{"message": {"content": json.dumps(expected)}}]}
@@ -737,7 +704,7 @@ class EvaluationTest(unittest.TestCase):
                 {"NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"},
             ):
                 for i in (1, 2):
-                    main(args + ["--out", str(self.root / f"r{i}.json")])
+                    main([*args, "--out", str(self.root / f"r{i}.json")])
             self.assertEqual(len(calls), 1)
             self.assertEqual(
                 set(calls[0]),
@@ -752,9 +719,7 @@ class EvaluationTest(unittest.TestCase):
                     "allowed_errors",
                 },
             )
-            self.assertEqual(
-                score(p, load(self.root / "r2.json"))["questions"][0]["grade"], FULL
-            )
+            self.assertEqual(score(p, load(self.root / "r2.json"))["questions"][0]["grade"], FULL)
         finally:
             server.shutdown()
             server.server_close()

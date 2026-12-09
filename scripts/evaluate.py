@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable
 import json
 import os
-from pathlib import Path
 import sys
+from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -102,13 +102,30 @@ def request_json(
     if token:
         headers["Authorization"] = f"Bearer {token}"
 
-    request = Request(
-        settings["endpoint"], data=json.dumps(body).encode("utf-8"), headers=headers
-    )
-    with build_opener(NoRedirect()).open(request, timeout=timeout) as response:
-        content = json.load(response)["choices"][0]["message"]["content"]
+    request = Request(settings["endpoint"], data=json.dumps(body).encode("utf-8"), headers=headers)
+    url = urlsplit(settings["endpoint"])
+    handlers: list[Any] = [NoRedirect()]
+    # 루프백 호스트는 환경 프록시(HTTP_PROXY 등)의 간섭을 받지 않도록 프록시를 우회한다.
+    if url.hostname in _LOCAL_HOSTS:
+        handlers.append(ProxyHandler({}))
 
-    parsed = json.loads(content)
+    with build_opener(*handlers).open(request, timeout=timeout) as response:
+        try:
+            response_obj = json.load(response)
+        except json.JSONDecodeError as exc:
+            raise ValueError(
+                f"Judge HTTP response is not valid JSON "
+                f"(line={exc.lineno}, col={exc.colno}: {exc.msg})"
+            ) from None
+
+    content = response_obj["choices"][0]["message"]["content"]
+    require(isinstance(content, str), "Judge output content must be a JSON string")
+    try:
+        parsed = json.loads(content)
+    except json.JSONDecodeError as exc:
+        raise ValueError(
+            f"Judge content is not valid JSON (line={exc.lineno}, col={exc.colno}: {exc.msg})"
+        ) from None
     require(isinstance(parsed, dict), "Judge output must be one JSON object")
     return parsed
 
@@ -149,15 +166,9 @@ def make_key(args: argparse.Namespace) -> dict[str, Any]:
     )
     require(args.version.strip(), "An answer key needs a version")
 
-    settings = (
-        api_settings(args.endpoint, args.model, args.revision)
-        if args.endpoint
-        else None
-    )
+    settings = api_settings(args.endpoint, args.model, args.revision) if args.endpoint else None
     key_prompt = (
-        (DEFAULT_CONFIG_DIR / "key_prompt.md").read_text(encoding="utf-8")
-        if settings
-        else None
+        (get_config_dir() / "key_prompt.md").read_text(encoding="utf-8") if settings else None
     )
 
     items: list[dict[str, Any]] = []
@@ -178,8 +189,7 @@ def make_key(args: argparse.Namespace) -> dict[str, Any]:
             payload = {
                 "question": qa_row["question"],
                 "original_document": [
-                    f"{line_no}. {text}"
-                    for line_no, text in enumerate(source.splitlines(), 1)
+                    f"{line_no}. {text}" for line_no, text in enumerate(source.splitlines(), 1)
                 ],
             }
             drafted = cached_call(
@@ -187,14 +197,9 @@ def make_key(args: argparse.Namespace) -> dict[str, Any]:
                 settings,
                 key_prompt,
                 payload,
-                lambda result: validate_item(result, source),
+                lambda result, _source=source: validate_item(result, _source),
             )
-            item.update(
-                {
-                    field: drafted[field]
-                    for field in ("facts", "evidence_lines", "notes")
-                }
-            )
+            item.update({field: drafted[field] for field in ("facts", "evidence_lines", "notes")})
         items.append(item)
 
     result: dict[str, Any] = {
@@ -211,14 +216,21 @@ def make_key(args: argparse.Namespace) -> dict[str, Any]:
     return result
 
 
+def _resolve_catalog_path() -> Path:
+    """활성 평가 설정 디렉터리 또는 테스트에서 패치된 CATALOG 경로를 반환한다."""
+    if CATALOG != DEFAULT_CONFIG_DIR / "answer-key.json":
+        return Path(CATALOG)
+    return get_config_dir() / "answer-key.json"
+
+
 def _resolve_judge_runtime(
     args: argparse.Namespace, settings: dict[str, Any]
 ) -> tuple[str, Any, dict[str, Any]]:
     """Judge 모드(hybrid / pure_llm)에 따라 프롬프트, 검증 함수, 메타데이터를 결정한다."""
     judge_mode = getattr(args, "judge_mode", "hybrid")
     custom_prompt = getattr(args, "prompt", None)
+    cfg_dir = get_config_dir()
     if judge_mode == "pure_llm":
-        cfg_dir = get_config_dir()
         base_prompt = (
             Path(custom_prompt).read_text(encoding="utf-8")
             if custom_prompt is not None
@@ -243,7 +255,7 @@ def _resolve_judge_runtime(
     prompt = (
         Path(custom_prompt).read_text(encoding="utf-8")
         if custom_prompt is not None
-        else load_judge_prompt()
+        else load_judge_prompt(cfg_dir)
     )
     return prompt, grade, settings
 
@@ -253,7 +265,7 @@ def auto_judge(args: argparse.Namespace) -> dict[str, Any]:
     pack = load(args.packet)
     verify_packet(pack)
     settings = api_settings(args.endpoint, args.model, args.revision)
-    policy = load_policy()
+    policy = load_policy(get_config_dir())
     prompt, grader, judge_meta = _resolve_judge_runtime(args, settings)
 
     results: list[dict[str, Any]] = []
@@ -281,9 +293,7 @@ def auto_judge(args: argparse.Namespace) -> dict[str, Any]:
             TypeError,
             AttributeError,
         ) as exc:
-            row["error"] = (
-                f"HTTP {exc.code}" if isinstance(exc, HTTPError) else type(exc).__name__
-            )
+            row["error"] = f"HTTP {exc.code}" if isinstance(exc, HTTPError) else type(exc).__name__
         results.append(row)
 
     return {"protocol": pack["protocol"], "judge": judge_meta, "rows": results}
@@ -304,21 +314,15 @@ def run_calibrate(args: argparse.Namespace) -> dict[str, Any]:
     report = evaluate_calibration(panel, scored["questions"], thresholds=thresholds)
     if args.baseline_score is not None:
         base_scored = load(args.baseline_score)
-        base_report = evaluate_calibration(
-            panel, base_scored["questions"], thresholds=thresholds
-        )
+        base_report = evaluate_calibration(panel, base_scored["questions"], thresholds=thresholds)
         report = compare_calibration_reports(base_report, report)
     return report
 
 
 def _add_api_arguments(parser: argparse.ArgumentParser, required: bool) -> None:
-    parser.add_argument(
-        "--endpoint", required=required, help="Exact /v1/chat/completions URL"
-    )
+    parser.add_argument("--endpoint", required=required, help="Exact /v1/chat/completions URL")
     parser.add_argument("--model", required=required)
-    parser.add_argument(
-        "--revision", required=required, help="Pinned deployed grading revision"
-    )
+    parser.add_argument("--revision", required=required, help="Pinned deployed grading revision")
     parser.add_argument("--cache", type=Path, default=ROOT / "data/evaluation/cache")
 
 
@@ -327,9 +331,7 @@ def build_parser() -> argparse.ArgumentParser:
     cli = argparse.ArgumentParser(description=__doc__)
     cmds = cli.add_subparsers(dest="action", required=True)
 
-    key_cmd = cmds.add_parser(
-        "make-key", help="Draft a key from questions and documents only"
-    )
+    key_cmd = cmds.add_parser("make-key", help="Draft a key from questions and documents only")
     key_cmd.add_argument("--split", required=True, choices=["dev", "test"])
     key_cmd.add_argument(
         "--ids",
@@ -352,16 +354,14 @@ def build_parser() -> argparse.ArgumentParser:
     check_cmd = cmds.add_parser(
         "check-key", help="Validate the common catalog and ID lists, or one frozen key"
     )
-    check_cmd.add_argument("--key", type=Path, default=CATALOG)
+    check_cmd.add_argument("--key", type=Path, default=None)
     check_cmd.add_argument(
         "--require-reviewed",
         action="store_true",
         help="Optional audit of reviewer signatures",
     )
 
-    prep_cmd = cmds.add_parser(
-        "prepare", help="Bind a frozen answer key to stored predictions"
-    )
+    prep_cmd = cmds.add_parser("prepare", help="Bind a frozen answer key to stored predictions")
     prep_cmd.add_argument("--key", type=Path, required=True)
     prep_cmd.add_argument("--predictions", type=Path, required=True)
     prep_cmd.add_argument("--run", help="Select one run from a mixed predictions.jsonl")
@@ -370,9 +370,7 @@ def build_parser() -> argparse.ArgumentParser:
     for sub in (key_cmd, select_cmd, prep_cmd, check_cmd):
         sub.add_argument("--prepared", type=Path, default=ROOT / "data/prepared")
 
-    judge_cmd = cmds.add_parser(
-        "judge", help="Send blind tasks to an explicitly chosen endpoint"
-    )
+    judge_cmd = cmds.add_parser("judge", help="Send blind tasks to an explicitly chosen endpoint")
     judge_cmd.add_argument("--packet", type=Path, required=True)
     judge_cmd.add_argument(
         "--judge-mode",
@@ -401,13 +399,9 @@ def build_parser() -> argparse.ArgumentParser:
         "human-sheet", help="Create a blind review sheet with optional selected IDs"
     )
     human_cmd.add_argument("--packet", type=Path, required=True)
-    human_cmd.add_argument(
-        "--ids", type=Path, help="JSON array of question IDs to review"
-    )
+    human_cmd.add_argument("--ids", type=Path, help="JSON array of question IDs to review")
 
-    score_cmd = cmds.add_parser(
-        "score", help="Local scoring and optional human adjudication"
-    )
+    score_cmd = cmds.add_parser("score", help="Local scoring and optional human adjudication")
     score_cmd.add_argument("--packet", type=Path, required=True)
     score_cmd.add_argument("--reviews", type=Path, help="Automatic judgment file")
     score_cmd.add_argument(
@@ -468,7 +462,8 @@ def main(argv: list[str] | None = None) -> None:
     args = cli.parse_args(argv)
     try:
         if args.action == "check-key":
-            checked = load(args.key)
+            key_path = args.key if args.key is not None else _resolve_catalog_path()
+            checked = load(key_path)
             if "split" in checked:
                 summary = check_key(
                     checked,
@@ -504,34 +499,24 @@ def main(argv: list[str] | None = None) -> None:
             )
             return
 
-        require(
-            not args.out.exists(), f"Output exists; choose a new run file: {args.out}"
-        )
+        require(not args.out.exists(), f"Output exists; choose a new run file: {args.out}")
         if args.action == "make-key":
             result: Any = make_key(args)
         elif args.action == "select-key":
             result = select_key(
-                load(CATALOG),
+                load(_resolve_catalog_path()),
                 args.prepared,
                 args.split,
                 load(args.ids) if args.ids else None,
             )
         elif args.action == "prepare":
-            result = packet(
-                load(args.key), args.prepared, args.predictions, args.mode, args.run
-            )
+            result = packet(load(args.key), args.prepared, args.predictions, args.mode, args.run)
         elif args.action == "judge":
             result = auto_judge(args)
         elif args.action == "human-sheet":
-            result = human_sheet(
-                load(args.packet), load(args.ids) if args.ids else None
-            )
+            result = human_sheet(load(args.packet), load(args.ids) if args.ids else None)
         elif args.action == "score":
-            overrides = (
-                [row for sheet in args.human for row in load(sheet)]
-                if args.human
-                else None
-            )
+            overrides = [row for sheet in args.human for row in load(sheet)] if args.human else None
             result = score(
                 load(args.packet),
                 load(args.reviews) if args.reviews else None,
@@ -545,9 +530,7 @@ def main(argv: list[str] | None = None) -> None:
         save_new(args.out, result)
         print(args.out)
         if args.action == "calibrate" and args.strict_gate:
-            passed = result.get(
-                "candidate_gate_passed", result.get("gate", {}).get("passed")
-            )
+            passed = result.get("candidate_gate_passed", result.get("gate", {}).get("passed"))
             require(bool(passed), "Calibration gate failed")
     except (
         OSError,

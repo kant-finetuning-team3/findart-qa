@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+import re
+import sqlite3
 from collections import Counter, defaultdict
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
-import re
-import sqlite3
 from tempfile import TemporaryDirectory
 from typing import Any
 
@@ -39,7 +39,7 @@ _TOTAL_ROW_RE = re.compile(r"^(?:합\s*계|총\s*계|소\s*계|계|total)$", re.
 _QWERTY_ROWS = ("qwertyuiop", "asdfghjkl", "zxcvbnm")
 _KEY_COORDS = {
     ch: (2 * idx + shift, row_idx)
-    for row_idx, (row_chars, shift) in enumerate(zip(_QWERTY_ROWS, (0, 1, 2)))
+    for row_idx, (row_chars, shift) in enumerate(zip(_QWERTY_ROWS, (0, 1, 2), strict=True))
     for idx, ch in enumerate(row_chars)
 }
 
@@ -141,12 +141,8 @@ class FilingStructure:
         self.document_id: str = doc["document_id"]
         self.raw_text: str = doc["text"]
         self.raw_lines: list[str] = self.raw_text.splitlines()
-        self.norm_lines: list[str] = [
-            normalize_line_for_search(line) for line in self.raw_lines
-        ]
-        self.company_label, self.doc_types_label, self.company_set = (
-            document_source_metadata(doc)
-        )
+        self.norm_lines: list[str] = [normalize_line_for_search(line) for line in self.raw_lines]
+        self.company_label, self.doc_types_label, self.company_set = document_source_metadata(doc)
         self.title: str = format_document_title(doc)
 
         self.line_tokens: list[set[str]] = [
@@ -231,11 +227,7 @@ class FilingStructure:
         # 각 소제목 시작점마다 계층 경로 문자열을 조립한다.
         path_stack: list[tuple[int, str]] = []
         for pos, (start_idx, level, title) in enumerate(heading_points):
-            end_idx = (
-                heading_points[pos + 1][0]
-                if pos + 1 < len(heading_points)
-                else n_lines
-            )
+            end_idx = heading_points[pos + 1][0] if pos + 1 < len(heading_points) else n_lines
             path_stack = [(lvl, tt) for lvl, tt in path_stack if lvl < level]
             path_stack.append((level, title))
             path_str = " > ".join(tt for _, tt in path_stack)
@@ -297,19 +289,13 @@ class FilingStructure:
         if labels:
             upper = ""
             for col_i, lbl in enumerate(labels[0]):
-                lower = [
-                    row[col_i] for row in labels[1:] if col_i < len(row) and row[col_i]
-                ]
+                lower = [row[col_i] for row in labels[1:] if col_i < len(row) and row[col_i]]
                 if lbl:
                     upper = lbl
-                col_tuple = tuple(
-                    v for v in (lbl or (upper if lower else ""), *lower) if v
-                )
+                col_tuple = tuple(v for v in (lbl or (upper if lower else ""), *lower) if v)
                 columns.append(col_tuple)
 
-        group_col = bool(
-            columns and _GROUP_COL_RE.search(" ".join(columns[0]))
-        )
+        group_col = bool(columns and _GROUP_COL_RE.search(" ".join(columns[0])))
         row_groups: dict[int, int] = {}
         total_rows: list[int] = []
         current_group: int | None = None
@@ -329,11 +315,7 @@ class FilingStructure:
                 total_rows.append(row_i)
 
             if first and first not in {"-", "—"}:
-                current_group = (
-                    row_i
-                    if group_col and re.search(r"[A-Za-z가-힣]", first)
-                    else None
-                )
+                current_group = row_i if group_col and re.search(r"[A-Za-z가-힣]", first) else None
             elif current_group is not None:
                 row_groups[row_i] = current_group
 
@@ -341,9 +323,7 @@ class FilingStructure:
         unit_line: int | None = None
         for probe in range(start - 1, max(-1, start - 6), -1):
             norm_s = self.norm_lines[probe]
-            if is_table_line(self.raw_lines[probe]) or is_heading_line(
-                self.raw_lines[probe]
-            ):
+            if is_table_line(self.raw_lines[probe]) or is_heading_line(self.raw_lines[probe]):
                 break
             if _UNIT_RE.match(norm_s) or is_unit_line(norm_s):
                 unit_line = probe
@@ -355,9 +335,7 @@ class FilingStructure:
             norm_s = self.norm_lines[probe]
             if not norm_s:
                 continue
-            if is_table_line(self.raw_lines[probe]) or is_heading_line(
-                self.raw_lines[probe]
-            ):
+            if is_table_line(self.raw_lines[probe]) or is_heading_line(self.raw_lines[probe]):
                 break
             if _NOTE_PREFIX_RE.match(norm_s) or is_footnote_line(norm_s):
                 note_lines.append(probe)
@@ -367,16 +345,12 @@ class FilingStructure:
         # 행 내부 각주 기호와 하단 각주 줄 연결
         footnote_links: dict[int, tuple[int, ...]] = {}
         if note_lines:
-            note_markers = {
-                ni: set(_MARKER_RE.findall(self.norm_lines[ni])) for ni in note_lines
-            }
+            note_markers = {ni: set(_MARKER_RE.findall(self.norm_lines[ni])) for ni in note_lines}
             general_notes = [ni for ni in note_lines if not note_markers[ni]]
             for row_i in range(body_start, end):
                 marks = set(_MARKER_RE.findall(self.norm_lines[row_i]))
                 if marks:
-                    matched = [
-                        ni for ni in note_lines if marks & note_markers[ni]
-                    ]
+                    matched = [ni for ni in note_lines if marks & note_markers[ni]]
                     if matched:
                         footnote_links[row_i] = tuple(matched)
                 elif general_notes and len(general_notes) <= 2:
@@ -414,9 +388,7 @@ class FilingStructure:
             {
                 "table_id": t.table_id,
                 "lines": [t.start_line + 1, t.end_line],
-                "unit": self.norm_lines[t.unit_line][:48]
-                if t.unit_line is not None
-                else None,
+                "unit": self.norm_lines[t.unit_line][:48] if t.unit_line is not None else None,
                 "cols": [" / ".join(c)[:36] for c in t.column_paths[:8]],
                 "has_totals": bool(t.total_rows),
                 "has_notes": bool(t.note_lines),
@@ -429,9 +401,7 @@ class FilingStructure:
             "tables": table_items,
         }
 
-    def dependencies_for_line(
-        self, line_idx: int, *, include_totals: bool = False
-    ) -> list[int]:
+    def dependencies_for_line(self, line_idx: int, *, include_totals: bool = False) -> list[int]:
         """특정 줄을 온전히 해석하기 위해 반드시 동반해야 할 의존 줄 번호를 반환한다."""
         deps: list[int] = list(self.line_section_ancestors[line_idx][-2:])
         table = self.line_to_table.get(line_idx)
@@ -457,13 +427,9 @@ class StructureCatalog:
         db_path: Path | None = None,
     ) -> None:
         self.docs = docs
-        self.doc_pos: dict[str, int] = {
-            d["document_id"]: idx for idx, d in enumerate(docs)
-        }
+        self.doc_pos: dict[str, int] = {d["document_id"]: idx for idx, d in enumerate(docs)}
         self.filings: list[FilingStructure] = [FilingStructure(d) for d in docs]
-        self.filings_by_id: dict[str, FilingStructure] = {
-            f.document_id: f for f in self.filings
-        }
+        self.filings_by_id: dict[str, FilingStructure] = {f.document_id: f for f in self.filings}
 
         self.companies: list[str] = []
         self.doc_types: list[str] = []
@@ -493,12 +459,10 @@ class StructureCatalog:
         fn_rows: list[tuple[str, int, int]] = []
         tot_rows: list[tuple[str, int, int]] = []
 
-        for doc, filing in zip(self.docs, self.filings):
+        for doc, filing in zip(self.docs, self.filings, strict=True):
             did = doc["document_id"]
             for ref in doc["source_references"]:
-                sources.append(
-                    (did, int(ref["source_doc_id"]), ref["company"], ref["doc_type"])
-                )
+                sources.append((did, int(ref["source_doc_id"]), ref["company"], ref["doc_type"]))
             for code in set(_CODE_RE.findall(doc["text"])):
                 labeled_codes.append((did, code))
             acronyms.update(ACRONYM_RE.findall(doc["text"]))
@@ -597,36 +561,24 @@ class StructureCatalog:
             )
             db.executemany("INSERT INTO source VALUES (?, ?, ?, ?)", sources)
             db.executemany("INSERT INTO labeled_code VALUES (?, ?)", labeled_codes)
-            db.executemany(
-                "INSERT INTO body_term VALUES (?)", ((t,) for t in sorted(acronyms))
-            )
+            db.executemany("INSERT INTO body_term VALUES (?)", ((t,) for t in sorted(acronyms)))
             db.executemany("INSERT INTO section VALUES (?, ?, ?, ?, ?, ?)", sec_rows)
-            db.executemany(
-                "INSERT INTO filing_table VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", tbl_rows
-            )
+            db.executemany("INSERT INTO filing_table VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", tbl_rows)
             db.executemany("INSERT INTO row_group VALUES (?, ?, ?)", grp_rows)
             db.executemany("INSERT INTO footnote_link VALUES (?, ?, ?)", fn_rows)
             db.executemany("INSERT INTO total_row VALUES (?, ?, ?)", tot_rows)
 
             self.companies = [
-                r[0]
-                for r in db.execute(
-                    "SELECT DISTINCT company FROM source ORDER BY company"
-                )
+                r[0] for r in db.execute("SELECT DISTINCT company FROM source ORDER BY company")
             ]
             self.doc_types = [
-                r[0]
-                for r in db.execute(
-                    "SELECT DISTINCT doc_type FROM source ORDER BY doc_type"
-                )
+                r[0] for r in db.execute("SELECT DISTINCT doc_type FROM source ORDER BY doc_type")
             ]
             for code, comp in db.execute(
                 "SELECT DISTINCT code, company FROM labeled_code JOIN source USING(document_id)"
             ):
                 self.codes[code].add(comp)
-            self.body_terms = {
-                r[0] for r in db.execute("SELECT term FROM body_term")
-            }
+            self.body_terms = {r[0] for r in db.execute("SELECT term FROM body_term")}
             for comp, dt, cnt in db.execute(
                 "SELECT company, doc_type, COUNT(DISTINCT document_id) FROM source GROUP BY company, doc_type"
             ):
@@ -669,9 +621,7 @@ class StructureCatalog:
             return self.company_doctype_counts.get((company, doc_type), 0)
         if company:
             return sum(
-                1
-                for d in self.docs
-                if any(r["company"] == company for r in d["source_references"])
+                1 for d in self.docs if any(r["company"] == company for r in d["source_references"])
             )
         if doc_type:
             return sum(

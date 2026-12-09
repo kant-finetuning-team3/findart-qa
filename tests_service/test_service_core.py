@@ -79,9 +79,7 @@ class ServiceConfigTest(unittest.TestCase):
                 "tutor_llm_base_url": "http://127.0.0.1:8080/v1",
                 "tutor_llm_model": "findart-qwen3-14b",
                 "tutor_llm_model_version": "v14_a1_postthink_dual",
-                "tutor_llm_extra_body": {
-                    "chat_template_kwargs": {"enable_thinking": False}
-                },
+                "tutor_llm_extra_body": {"chat_template_kwargs": {"enable_thinking": False}},
                 "dense_backend": "openai",
                 "langfuse_enabled": True,
                 "langfuse_host": "https://lf.example.com",
@@ -407,7 +405,7 @@ class ServiceStorageTest(unittest.TestCase):
                             slot_state={"company": "삼성전자"},
                             turn_history=[],
                         )
-                    except Exception as exc:  # noqa: BLE001
+                    except Exception as exc:
                         errors.append(exc)
 
                 threads = [threading.Thread(target=_worker, args=(i,)) for i in range(8)]
@@ -447,8 +445,7 @@ class ServiceStorageTest(unittest.TestCase):
                 # 1) 자동 마이그레이션으로 컬럼이 추가되었는지 확인한다.
                 with sqlite3.connect(db_path) as conn:
                     cols = {
-                        str(r[1])
-                        for r in conn.execute("PRAGMA table_info(threads)").fetchall()
+                        str(r[1]) for r in conn.execute("PRAGMA table_info(threads)").fetchall()
                     }
                 self.assertIn("turn_diagnostics_json", cols)
 
@@ -513,9 +510,7 @@ class ServiceStorageTest(unittest.TestCase):
                     "thr-diag-1",
                     slot_state={"company": "HMM"},
                     turn_history=[{"turn": 1}, {"turn": 2}],
-                    turn_diagnostics={
-                        trace_id_2: {"profile": "bm25_top3", "trace_id": trace_id_2}
-                    },
+                    turn_diagnostics={trace_id_2: {"profile": "bm25_top3", "trace_id": trace_id_2}},
                 )
                 storage.save_thread(
                     "thr-diag-1",
@@ -552,9 +547,7 @@ class ServiceTracerTest(unittest.TestCase):
     def test_fail_open_when_unconfigured_or_broken_client(self) -> None:
         # 미설정 상태에서도 예외 없이 동작해야 한다.
         unconfigured = ServiceTracer(
-            ServiceSettings.load("test", env={}).model_copy(
-                update={"langfuse_host": None}
-            )
+            ServiceSettings.load("test", env={}).model_copy(update={"langfuse_host": None})
         )
         self.assertFalse(unconfigured.enabled)
         self.assertIsNone(unconfigured.langfuse_trace_url("a" * 32))
@@ -598,9 +591,7 @@ class ServiceTracerTest(unittest.TestCase):
             trace.record_stage("answer_14b", input="in", output="out", model="qwen3-14b")
             trace.finish(output="done", status="sufficient")
         self.assertFalse(
-            broken_tracer.record_feedback(
-                trace_id=trace.trace_id, rating="down", comment="오류"
-            )
+            broken_tracer.record_feedback(trace_id=trace.trace_id, rating="down", comment="오류")
         )
 
     def test_nested_spans_in_memory_langfuse_and_deeplink_and_feedback(self) -> None:
@@ -720,9 +711,7 @@ class ServiceTracerTest(unittest.TestCase):
                     if isinstance(val, str):
                         try:
                             parsed = json.loads(val)
-                            decoded_values.append(
-                                json.dumps(parsed, ensure_ascii=False)
-                            )
+                            decoded_values.append(json.dumps(parsed, ensure_ascii=False))
                         except json.JSONDecodeError:
                             decoded_values.append(val)
                     else:
@@ -791,44 +780,28 @@ class ServiceV2ContractsAndScopedRateLimitTest(unittest.TestCase):
             try:
                 ip = "203.0.113.77"
                 # debug_pin 한도(2회)를 소진해도 chat·feedback 스코프는 영향받지 않아야 한다.
-                self.assertTrue(
-                    storage.check_and_record_rate_limit(ip, scope="debug_pin").allowed
-                )
-                self.assertTrue(
-                    storage.check_and_record_rate_limit(ip, scope="debug_pin").allowed
-                )
+                self.assertTrue(storage.check_and_record_rate_limit(ip, scope="debug_pin").allowed)
+                self.assertTrue(storage.check_and_record_rate_limit(ip, scope="debug_pin").allowed)
                 blocked_pin = storage.check_and_record_rate_limit(ip, scope="debug_pin")
                 self.assertFalse(blocked_pin.allowed)
                 self.assertGreaterEqual(blocked_pin.retry_after_seconds, 1)
 
                 # chat 스코프는 여전히 2회 허용되어야 한다.
-                self.assertTrue(
-                    storage.check_and_record_rate_limit(ip, scope="chat").allowed
-                )
-                self.assertTrue(
-                    storage.check_and_record_rate_limit(ip, scope="chat").allowed
-                )
-                self.assertFalse(
-                    storage.check_and_record_rate_limit(ip, scope="chat").allowed
-                )
+                self.assertTrue(storage.check_and_record_rate_limit(ip, scope="chat").allowed)
+                self.assertTrue(storage.check_and_record_rate_limit(ip, scope="chat").allowed)
+                self.assertFalse(storage.check_and_record_rate_limit(ip, scope="chat").allowed)
 
                 # feedback 스코프는 독립적으로 3회 허용 후 4회차에 차단되어야 한다.
                 for _ in range(3):
                     self.assertTrue(
                         storage.check_and_record_rate_limit(ip, scope="feedback").allowed
                     )
-                self.assertFalse(
-                    storage.check_and_record_rate_limit(ip, scope="feedback").allowed
-                )
+                self.assertFalse(storage.check_and_record_rate_limit(ip, scope="feedback").allowed)
 
                 # 61초 경과 후 모든 스코프가 복구되어야 한다.
                 clock.advance(61.0)
-                self.assertTrue(
-                    storage.check_and_record_rate_limit(ip, scope="debug_pin").allowed
-                )
-                self.assertTrue(
-                    storage.check_and_record_rate_limit(ip, scope="feedback").allowed
-                )
+                self.assertTrue(storage.check_and_record_rate_limit(ip, scope="debug_pin").allowed)
+                self.assertTrue(storage.check_and_record_rate_limit(ip, scope="feedback").allowed)
             finally:
                 storage.close()
 

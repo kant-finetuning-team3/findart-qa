@@ -5,13 +5,22 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import threading
 import time
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field
+
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def _is_loopback_url(url: str) -> bool:
+    """URL 호스트가 로컬 루프백(127.0.0.1/localhost/::1)인지 판별한다."""
+    host = (urlparse(url).hostname or "").strip().lower()
+    return host in _LOOPBACK_HOSTS
 
 
 class StageAPlan(BaseModel):
@@ -146,6 +155,7 @@ class LunaClient:
         cache_dir: Path | None = None,
         max_output_tokens: int = 1200,
         api_key: str | None = None,
+        base_url: str | None = None,
         transport: Any | None = None,
     ) -> None:
         self.model = model
@@ -154,6 +164,7 @@ class LunaClient:
             self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.max_output_tokens = int(max_output_tokens)
         self._api_key = api_key or os.environ.get("OPENAI_API_KEY")
+        self._base_url = base_url
         self._client = None
         self._client_lock = threading.Lock()
         self._transport = transport
@@ -161,6 +172,7 @@ class LunaClient:
     def _get_client(self) -> Any:
         with self._client_lock:
             if self._client is None:
+                import httpx
                 from openai import OpenAI
 
                 key = self._api_key or os.environ.get("OPENAI_API_KEY")
@@ -168,7 +180,15 @@ class LunaClient:
                     raise RuntimeError(
                         "OPENAI_API_KEY가 설정되지 않아 gpt-6-luna를 호출할 수 없습니다."
                     )
-                self._client = OpenAI(api_key=key)
+                client_kwargs: dict[str, Any] = {"api_key": key}
+                resolved_base_url = self._base_url or os.environ.get("OPENAI_BASE_URL")
+                if resolved_base_url:
+                    resolved_base_url_str = str(resolved_base_url)
+                    client_kwargs["base_url"] = resolved_base_url_str
+                    if _is_loopback_url(resolved_base_url_str):
+                        # 로컬 루프백 서버 호출은 시스템 HTTP_PROXY 영향을 받지 않도록 trust_env=False를 적용한다.
+                        client_kwargs["http_client"] = httpx.Client(trust_env=False)
+                self._client = OpenAI(**client_kwargs)
             return self._client
 
     def _cache_path(self, key_payload: dict[str, Any]) -> Path | None:
@@ -251,12 +271,13 @@ class LunaClient:
             resp = client.responses.create(**kwargs)
             raw_json = resp.output_text
             # 추론 토큰 과다로 JSON이 잘린 경우 추론 강도를 한 단계 낮춰 1회 재시도한다.
-            if getattr(resp, "status", "completed") != "completed" or not raw_json:
-                if reasoning_effort in {"medium", "high"}:
-                    kwargs["reasoning"] = {"effort": "low"}
-                    kwargs["max_output_tokens"] = max(token_limit, 2400)
-                    resp = client.responses.create(**kwargs)
-                    raw_json = resp.output_text
+            if (
+                getattr(resp, "status", "completed") != "completed" or not raw_json
+            ) and reasoning_effort in {"medium", "high"}:
+                kwargs["reasoning"] = {"effort": "low"}
+                kwargs["max_output_tokens"] = max(token_limit, 2400)
+                resp = client.responses.create(**kwargs)
+                raw_json = resp.output_text
             usage_obj = getattr(resp, "usage", None)
             usage = {
                 "input_tokens": getattr(usage_obj, "input_tokens", 0) or 0,
@@ -356,9 +377,7 @@ class LunaClient:
     ) -> tuple[StageBSelection, dict[str, Any]]:
         """Stage B: 후보 선별(prune 또는 select), CRAG 충분성 판정 및 추론 모드를 1회 호출로 결정한다."""
         instructions = (
-            _STAGE_B_PRUNER_INSTRUCTIONS
-            if strategy == "prune"
-            else _STAGE_B_SELECTOR_INSTRUCTIONS
+            _STAGE_B_PRUNER_INSTRUCTIONS if strategy == "prune" else _STAGE_B_SELECTOR_INSTRUCTIONS
         )
         payload: dict[str, Any] = {
             "question": question,

@@ -1,18 +1,18 @@
-"""공용 RAG 문맥 조립기(src/rag.py)의 검색·발췌·프리셋·패킷 통합 계약을 검증한다."""
+"""공용 RAG 문맥 조립기(src/rag/)의 검색·발췌·프리셋·패킷 통합 계약을 검증한다."""
 
 from __future__ import annotations
 
 import json
+import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import unittest
 
 from src.baseline import load_baseline
 from src.evaluation import packet, text_hash, verify_packet
 from src.rag import (
-    BM25RetrieverAssembler,
     DEFAULT_TOP1_MAX_CHARS,
     DEFAULT_TOP3_MAX_CHARS,
+    BM25RetrieverAssembler,
     assemble_top1_p0,
     assemble_top3_multidoc,
     detect_filter_company,
@@ -90,20 +90,14 @@ class RagAssemblyTest(unittest.TestCase):
         )
 
         # 영문 단어 경계 위반 오탐 차단 확인
-        self.assertIsNone(
-            detect_filter_company("이 공시의 PHMM 지표는 얼마인가?", companies)
-        )
-        self.assertIsNone(
-            detect_filter_company("HMMX 프로젝트의 투자 금액은?", companies)
-        )
+        self.assertIsNone(detect_filter_company("이 공시의 PHMM 지표는 얼마인가?", companies))
+        self.assertIsNone(detect_filter_company("HMMX 프로젝트의 투자 금액은?", companies))
 
         # 복수 발행사 언급 시 하드 필터 해제 확인
         self.assertIsNone(
             detect_filter_company("삼성전자와 현대건설의 매출을 비교하시오.", companies)
         )
-        self.assertIsNone(
-            detect_filter_company("SK와 SK하이닉스의 배당 정책 비교", companies)
-        )
+        self.assertIsNone(detect_filter_company("SK와 SK하이닉스의 배당 정책 비교", companies))
 
         # 거래상대방·최대주주·투자대상·컨소시엄·지분취득 문맥 하드 필터 제외 확인
         counterparty_queries = [
@@ -122,9 +116,7 @@ class RagAssemblyTest(unittest.TestCase):
 
         # 발행사 본인이 공시 제출 주체로 명시된 경우는 필터를 유지한다.
         self.assertEqual(
-            detect_filter_company(
-                "현대건설이 제출한 공시에서 지분 취득 목적은?", companies
-            ),
+            detect_filter_company("현대건설이 제출한 공시에서 지분 취득 목적은?", companies),
             "현대건설",
         )
 
@@ -139,8 +131,7 @@ class RagAssemblyTest(unittest.TestCase):
         )
 
         filler_rows = [
-            f"| 일반품목{i:02d} | {100 + i} | {110 + i} | 비고없음 |"
-            for i in range(1, 22)
+            f"| 일반품목{i:02d} | {100 + i} | {110 + i} | 비고없음 |" for i in range(1, 22)
         ]
         lines = [
             "1. 사업의 개요",
@@ -185,9 +176,7 @@ class RagAssemblyTest(unittest.TestCase):
             "주1) 연결 재무제표 기준",
         ]
         text = "\n".join(lines)
-        excerpt = focus_table_preserving_excerpt(
-            text, "핵심수익지표 2분기 금액", max_chars=260
-        )
+        excerpt = focus_table_preserving_excerpt(text, "핵심수익지표 2분기 금액", max_chars=260)
         self.assertLessEqual(len(excerpt), 260)
         self.assertIn("**(1) 분기별 실적**", excerpt)
         self.assertIn("(단위: 천원)", excerpt)
@@ -202,7 +191,9 @@ class RagAssemblyTest(unittest.TestCase):
 
     def test_top1_p0_and_top3_multidoc_presets_and_budget_rollover(self) -> None:
         """top1_p0과 top3_multidoc 프리셋 구조, 잔여 예산 이월, margin_gap을 검증한다."""
-        doc1_body = "가. 배당 정책\n" + ("보통주 현금배당 총액은 500억원이며 중간배당을 시행한다.\n" * 6)
+        doc1_body = "가. 배당 정책\n" + (
+            "보통주 현금배당 총액은 500억원이며 중간배당을 시행한다.\n" * 6
+        )
         doc2_body = "배당 관련 짧은 요약 문구 120원."
         doc3_body = "나. 자사주 취득\n" + ("자기주식 취득 및 배당 재원 계획 안내.\n" * 40)
         docs = {
@@ -234,7 +225,9 @@ class RagAssemblyTest(unittest.TestCase):
         self.assertGreater(res1["margin_gap"], 0.0)
         self.assertLessEqual(res1["margin_gap"], 1.0)
         self.assertEqual(res1["messages"][0]["content"], baseline["prompt"]["system_prompt"])
-        self.assertTrue(res1["contexts"][0]["text"].startswith("문서 제목: 가나다전자 사업보고서\n\n"))
+        self.assertTrue(
+            res1["contexts"][0]["text"].startswith("문서 제목: 가나다전자 사업보고서\n\n")
+        )
         self.assertEqual(res1["context_sha256"], text_hash(res1["contexts"][0]["text"]))
         self.assertFalse(res1["stripped_header_artifact"])
         self.assertEqual(DEFAULT_TOP1_MAX_CHARS, 5200)
@@ -267,7 +260,9 @@ class RagAssemblyTest(unittest.TestCase):
         """top1_p0과 top3_multidoc 조립 결과가 mode='rag' packet 및 verify_packet을 통과하는지 검증한다."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
-            source_1 = "보통주 현금배당 기준 안내.\n기말 현금배당금은 500원, 중간배당금은 500원이다."
+            source_1 = (
+                "보통주 현금배당 기준 안내.\n기말 현금배당금은 500원, 중간배당금은 500원이다."
+            )
             source_2 = "우선주 전환 비율 안내.\n전환 비율은 1대 1이다."
             doc_id_1 = text_hash(source_1)
             doc_id_2 = text_hash(source_2)
@@ -354,7 +349,9 @@ class RagAssemblyTest(unittest.TestCase):
                     case = pack["cases"][0]
                     self.assertTrue(case["expected_document"]["in_contexts"])
                     self.assertTrue(case["expected_document"]["retrieved"])
-                    self.assertIn("한빛전자 분기보고서 / 사업보고서", case["task"]["contexts"][0]["text"])
+                    self.assertIn(
+                        "한빛전자 분기보고서 / 사업보고서", case["task"]["contexts"][0]["text"]
+                    )
 
 
 if __name__ == "__main__":

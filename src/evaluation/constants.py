@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from functools import lru_cache
 import json
-from pathlib import Path
 import re
 import sys
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -28,12 +28,8 @@ GRADES: tuple[str, str, str] = (FULL, PARTIAL, FAIL)
 
 UNIT_ERROR_TAG = "단위·환산 오류"
 
-PASS_STATES: frozenset[str] = frozenset(
-    {"pass", "missing", "wrong", "review", "unit_missing"}
-)
-COVERAGE_STATES: frozenset[str] = frozenset(
-    {"sufficient", "partial", "absent", "review"}
-)
+PASS_STATES: frozenset[str] = frozenset({"pass", "missing", "wrong", "review", "unit_missing"})
+COVERAGE_STATES: frozenset[str] = frozenset({"sufficient", "partial", "absent", "review"})
 GROUNDING_STATES: frozenset[str] = frozenset(
     {"grounded", "unsupported_minor", "unsupported_core", "review"}
 )

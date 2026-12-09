@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import json
+import sys
 from collections import Counter
 from collections.abc import Iterable, Sequence
-import json
 from pathlib import Path
 from random import Random
-import sys
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,12 +21,12 @@ from src.evaluation.constants import get_config_dir  # noqa: E402
 from src.evaluation.io import digest, load, require, rows, text_hash  # noqa: E402
 from src.evaluation.reporting import is_stripped_header_artifact  # noqa: E402
 from src.rag import (  # noqa: E402
-    BM25RetrieverAssembler,
     DEFAULT_RETRIEVE_K,
     DEFAULT_TOP1_MAX_CHARS,
     DEFAULT_TOP3_MAX_CHARS,
     PRESET_TOP1_P0,
     PRESET_TOP3_MULTIDOC,
+    BM25RetrieverAssembler,
 )
 
 DEFAULT_PREPARED_DIR = ROOT / "data/prepared"
@@ -66,11 +66,7 @@ def _extract_ids_from_obj(data: Any) -> set[int]:
             found.add(data["question_id"])
         for key, value in data.items():
             if isinstance(value, list):
-                if (
-                    key in _ID_LIST_KEYS
-                    or key in _ITEM_LIST_KEYS
-                    or key.endswith("_ids")
-                ):
+                if key in _ID_LIST_KEYS or key in _ITEM_LIST_KEYS or key.endswith("_ids"):
                     found.update(_extract_ids_from_obj(value))
             elif isinstance(value, dict):
                 found.update(_extract_ids_from_obj(value))
@@ -82,9 +78,7 @@ def load_excluded_ids(paths: Iterable[str | Path]) -> set[int]:
     excluded: set[int] = set()
     for raw_path in paths:
         path = Path(raw_path)
-        payload: Any = (
-            list(rows(path)) if path.suffix.lower() == ".jsonl" else load(path)
-        )
+        payload: Any = list(rows(path)) if path.suffix.lower() == ".jsonl" else load(path)
         file_ids = _extract_ids_from_obj(payload)
         require(
             bool(file_ids),
@@ -116,9 +110,7 @@ def select_dev_ids(
 
     isolated = load_train_dev_corpus(prepared=prepared, include_calibration=True)
     excluded_qids = load_excluded_ids(exclude_paths)
-    excluded_groups = {
-        isolated.group(qid) for qid in excluded_qids if qid in isolated.qa
-    }
+    excluded_groups = {isolated.group(qid) for qid in excluded_qids if qid in isolated.qa}
 
     eligible = isolated.eligible_ids(excluded_groups=excluded_groups)
     clean_ids = [
@@ -200,9 +192,7 @@ def select_dev_ids(
     omitted_selected = sum(
         1
         for qid in selected_sorted
-        if _is_company_omitted(
-            isolated.qa[qid]["question"], isolated.qa[qid]["company"]
-        )
+        if _is_company_omitted(isolated.qa[qid]["question"], isolated.qa[qid]["company"])
     )
     summary = {
         "count": len(selected_sorted),
@@ -215,9 +205,7 @@ def select_dev_ids(
         "excluded_groups_count": len(excluded_groups),
         "pool_company_omitted_ratio": round(len(omitted_pool) / len(clean_ids), 4),
         "selected_company_omitted_count": omitted_selected,
-        "selected_company_omitted_ratio": round(
-            omitted_selected / len(selected_sorted), 4
-        ),
+        "selected_company_omitted_ratio": round(omitted_selected / len(selected_sorted), 4),
         "ids_sha256": digest(selected_sorted),
     }
     return selected_sorted, summary
@@ -259,6 +247,7 @@ def build_rag_inputs(
     top3_max_chars: int = DEFAULT_TOP3_MAX_CHARS,
     retrieve_k: int = DEFAULT_RETRIEVE_K,
     use_company_filter: bool = True,
+    force: bool = False,
 ) -> list[dict[str, Any]]:
     """고정 문항 세트에 대해 RAG 평가 입력 JSONL과 매니페스트를 생성한다."""
     require(
@@ -266,6 +255,21 @@ def build_rag_inputs(
         f"지원하지 않는 --preset 값입니다: {preset}",
     )
     qids, stem, resolved_ids_path = resolve_build_ids(split, ids_path)
+    presets = [PRESET_TOP1_P0, PRESET_TOP3_MULTIDOC] if preset == "both" else [preset]
+    out_root = Path(out_dir)
+    # --force 미지정 시 기존 산출물 덮어쓰기를 조기에 차단한다.
+    if not force:
+        existing = [
+            str(out_root / f"{stem}.{active_preset}.{suffix}")
+            for active_preset in presets
+            for suffix in ("inputs.jsonl", "manifest.json")
+            if (out_root / f"{stem}.{active_preset}.{suffix}").exists()
+        ]
+        require(
+            not existing,
+            f"출력 파일이 이미 존재합니다(--force로 덮어쓰기 가능): {', '.join(existing)}",
+        )
+
     qa, docs = corpus(prepared, split)
 
     missing = [qid for qid in qids if qid not in qa]
@@ -275,17 +279,11 @@ def build_rag_inputs(
     )
 
     assembler = BM25RetrieverAssembler(docs)
-    presets = (
-        [PRESET_TOP1_P0, PRESET_TOP3_MULTIDOC] if preset == "both" else [preset]
-    )
-    out_root = Path(out_dir)
     out_root.mkdir(parents=True, exist_ok=True)
 
     manifests: list[dict[str, Any]] = []
     for active_preset in presets:
-        max_chars = (
-            top1_max_chars if active_preset == PRESET_TOP1_P0 else top3_max_chars
-        )
+        max_chars = top1_max_chars if active_preset == PRESET_TOP1_P0 else top3_max_chars
         records: list[dict[str, Any]] = []
         gold_in_contexts_count = 0
         gold_in_retrieved_count = 0
@@ -337,10 +335,7 @@ def build_rag_inputs(
             )
 
         inputs_path = out_root / f"{stem}.{active_preset}.inputs.jsonl"
-        lines = [
-            json.dumps(rec, ensure_ascii=False, separators=(",", ":"))
-            for rec in records
-        ]
+        lines = [json.dumps(rec, ensure_ascii=False, separators=(",", ":")) for rec in records]
         payload_text = "\n".join(lines) + "\n"
         inputs_path.write_text(payload_text, encoding="utf-8")
 
@@ -420,6 +415,11 @@ def _build_parser() -> argparse.ArgumentParser:
         required=True,
         help="추출된 정렬 정수 ID 배열을 저장할 JSON 경로",
     )
+    p_select.add_argument(
+        "--force",
+        action="store_true",
+        help="기존 출력 파일이 있어도 덮어쓴다.",
+    )
 
     p_build = sub.add_parser(
         "build-inputs",
@@ -478,6 +478,11 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="질문 내 회사명 사전 필터를 비활성화한다.",
     )
+    p_build.add_argument(
+        "--force",
+        action="store_true",
+        help="기존 출력 파일이 있어도 덮어쓴다.",
+    )
     return parser
 
 
@@ -485,6 +490,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     """CLI 진입점을 실행하고 요약 JSON을 표준 출력으로 남긴다."""
     args = _build_parser().parse_args(argv)
     if args.command == "select-dev-ids":
+        require(
+            not args.out.exists() or args.force,
+            f"출력 파일이 이미 존재합니다(--force로 덮어쓰기 가능): {args.out}",
+        )
         selected, summary = select_dev_ids(
             prepared=args.prepared,
             exclude_paths=args.exclude_ids,
@@ -511,6 +520,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             top3_max_chars=args.top3_max_chars,
             retrieve_k=args.retrieve_k,
             use_company_filter=not args.no_company_filter,
+            force=args.force,
         )
         print(json.dumps({"manifests": manifests}, ensure_ascii=False, indent=2))
         return 0

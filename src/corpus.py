@@ -49,9 +49,7 @@ class IsolatedCorpus:
         train_set = set(train_ids)
         dev_set = set(dev_ids)
         require(train_set.isdisjoint(dev_set), "Train and Dev question IDs overlap")
-        require(
-            train_set.isdisjoint(self.test_ids), "Train overlaps protected Test IDs"
-        )
+        require(train_set.isdisjoint(self.test_ids), "Train overlaps protected Test IDs")
         require(dev_set.isdisjoint(self.test_ids), "Dev overlaps protected Test IDs")
 
         missing = (train_set | dev_set) - self.qa.keys()
@@ -62,9 +60,7 @@ class IsolatedCorpus:
 
         train_groups = {self.group(qid) for qid in train_set}
         dev_groups = {self.group(qid) for qid in dev_set}
-        require(
-            train_groups.isdisjoint(dev_groups), "Train and Dev share disclosure groups"
-        )
+        require(train_groups.isdisjoint(dev_groups), "Train and Dev share disclosure groups")
         require(
             train_groups.isdisjoint(self.protected_groups),
             "Train overlaps protected groups",
@@ -91,9 +87,7 @@ def load_train_dev_corpus(prepared=ROOT / "data/prepared", include_calibration=T
     protected = {groups[row["source_doc_id"]] for row in test_qa.values()}
     if include_calibration:
         protected |= {
-            groups[qa[qid]["source_doc_id"]]
-            for qid in default_ids("calibration")
-            if qid in qa
+            groups[qa[qid]["source_doc_id"]] for qid in default_ids("calibration") if qid in qa
         }
 
     return IsolatedCorpus(

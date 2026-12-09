@@ -44,9 +44,7 @@ from src.service.storage import extract_client_ip
 logger = logging.getLogger(__name__)
 
 _RESERVED_SPA_PREFIXES = ("api", "docs", "redoc", "openapi.json")
-_INITIALIZING_REASON = (
-    "공시 코퍼스·검색 인덱스를 초기화하고 있습니다. 잠시 후 다시 시도해 주세요."
-)
+_INITIALIZING_REASON = "공시 코퍼스·검색 인덱스를 초기화하고 있습니다. 잠시 후 다시 시도해 주세요."
 _INIT_FAILED_REASON = (
     "공시 코퍼스 초기화에 실패해 서비스를 준비하지 못했습니다. 잠시 후 다시 시도해 주세요."
 )
@@ -154,14 +152,12 @@ def create_app(
                 )
             except asyncio.CancelledError:
                 raise
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 logger.error("서비스 코퍼스 초기화 실패(fail-closed 유지): %s", exc)
 
         if auto_initialize and not orch.is_ready:
             if background_initialize:
-                logger.info(
-                    "백그라운드에서 공시 코퍼스·검색 인덱스 초기화를 시작합니다."
-                )
+                logger.info("백그라운드에서 공시 코퍼스·검색 인덱스 초기화를 시작합니다.")
                 init_task = asyncio.create_task(
                     _run_initialize(),
                     name="findart-orchestrator-init",
@@ -244,9 +240,7 @@ def create_app(
             )
         provided_pin = request.headers.get("x-debug-pin")
         if not _verify_pin(provided_pin, expected_pin):
-            pin_rl = orch.storage.check_and_record_rate_limit(
-                client_ip, scope="debug_pin"
-            )
+            pin_rl = orch.storage.check_and_record_rate_limit(client_ip, scope="debug_pin")
             if not pin_rl.allowed:
                 raise HTTPException(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -290,9 +284,7 @@ def create_app(
         """코퍼스·검색기 준비 상태를 점검하여 200 ready 또는 503 not_ready를 반환한다."""
         orch: FinDartChatOrchestrator | None = application.state.orchestrator
         is_ready = bool(orch is not None and orch.is_ready)
-        daily_used = (
-            orch.storage.get_daily_budget_usage() if orch is not None else 0
-        )
+        daily_used = orch.storage.get_daily_budget_usage() if orch is not None else 0
         reason: str | None = None
         if not is_ready:
             reason = _resolve_unready_reason(
@@ -304,9 +296,7 @@ def create_app(
             ready=is_ready,
             default_profile=resolved_settings.default_profile,
             available_profiles=(
-                orch.available_profiles
-                if orch is not None
-                else list(AVAILABLE_PROFILES)
+                orch.available_profiles if orch is not None else list(AVAILABLE_PROFILES)
             ),
             document_count=orch.document_count if orch is not None else 0,
             model_version=(
@@ -316,9 +306,7 @@ def create_app(
             ),
             llm_provider=resolved_settings.tutor_llm_provider,
             default_thinking_mode=resolved_settings.tutor_llm_thinking_mode,
-            tutor_endpoint_host=_sanitize_endpoint_host(
-                resolved_settings.tutor_llm_base_url
-            ),
+            tutor_endpoint_host=_sanitize_endpoint_host(resolved_settings.tutor_llm_base_url),
             langfuse_enabled=(
                 bool(orch.tracer.enabled)
                 if orch is not None
@@ -330,11 +318,7 @@ def create_app(
             reason=reason,
         )
         return JSONResponse(
-            status_code=(
-                status.HTTP_200_OK
-                if is_ready
-                else status.HTTP_503_SERVICE_UNAVAILABLE
-            ),
+            status_code=(status.HTTP_200_OK if is_ready else status.HTTP_503_SERVICE_UNAVAILABLE),
             content=body.model_dump(),
         )
 
@@ -488,9 +472,7 @@ def create_app(
         orch = _get_ready_orchestrator()
         client_host = request.client.host if request.client is not None else None
         client_ip = extract_client_ip(request.headers, client_host)
-        rl_decision = orch.storage.check_and_record_rate_limit(
-            client_ip, scope="feedback"
-        )
+        rl_decision = orch.storage.check_and_record_rate_limit(client_ip, scope="feedback")
         if not rl_decision.allowed:
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -562,9 +544,7 @@ def create_app(
         if orch is not None:
             client_host = request.client.host if request.client is not None else None
             client_ip = extract_client_ip(request.headers, client_host)
-            pin_rl = orch.storage.check_and_record_rate_limit(
-                client_ip, scope="debug_pin"
-            )
+            pin_rl = orch.storage.check_and_record_rate_limit(client_ip, scope="debug_pin")
             if not pin_rl.allowed:
                 raise HTTPException(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,

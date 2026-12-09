@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import json
+import os
 from collections.abc import Iterable, Iterator
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
-import json
-import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
@@ -59,12 +59,10 @@ def save_new(path: str | Path, value: Any) -> None:
     """기존 대상 파일을 덮어쓰지 않고 새 JSON 파일을 원자적으로 저장한다."""
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = NamedTemporaryFile(
-        dir=target.parent, delete=False, mode="w", encoding="utf-8"
-    )
-    tmp_path = Path(tmp.name)
+    tmp_path: Path | None = None
     try:
-        with tmp:
+        with NamedTemporaryFile(dir=target.parent, delete=False, mode="w", encoding="utf-8") as tmp:
+            tmp_path = Path(tmp.name)
             json.dump(value, tmp, ensure_ascii=False, indent=2, allow_nan=False)
             tmp.write("\n")
             tmp.flush()
@@ -75,7 +73,8 @@ def save_new(path: str | Path, value: Any) -> None:
         else:
             os.link(tmp_path, target)
     finally:
-        tmp_path.unlink(missing_ok=True)
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
 
 
 def unique(records: Iterable[dict[str, Any]], field: str) -> dict[Any, dict[str, Any]]:

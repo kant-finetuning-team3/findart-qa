@@ -12,7 +12,7 @@ from collections import defaultdict
 from collections.abc import AsyncIterator, Iterable, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -120,7 +120,7 @@ class _RetrievalStageResult:
 
 def _utc_now_iso() -> str:
     """현재 UTC 시각을 ISO-8601 문자열로 반환한다."""
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _build_default_rag_cfg(settings: ServiceSettings) -> dict[str, Any]:
@@ -141,12 +141,8 @@ def _build_default_rag_cfg(settings: ServiceSettings) -> dict[str, Any]:
             ),
             "max_tokens": 512,
             "batch_size": 16,
-            "passage_prefix": (
-                "passage: " if "kure-v3" in settings.dense_model.lower() else ""
-            ),
-            "query_prefix": (
-                "query: " if "kure-v3" in settings.dense_model.lower() else ""
-            ),
+            "passage_prefix": ("passage: " if "kure-v3" in settings.dense_model.lower() else ""),
+            "query_prefix": ("query: " if "kure-v3" in settings.dense_model.lower() else ""),
         },
         "chunking": {
             "block_lines": 8,
@@ -287,17 +283,13 @@ def _build_excerpt_label(
     end_line: int,
 ) -> str:
     """발췌 구간에 대응하는 직전 소제목 및 행 범위 요약 라벨을 생성한다."""
-    range_label = (
-        f"{start_line}~{end_line}행" if start_line != end_line else f"{start_line}행"
-    )
+    range_label = f"{start_line}~{end_line}행" if start_line != end_line else f"{start_line}행"
     if filing is not None and 0 <= start_line - 1 < len(filing.raw_lines):
         sec_id = filing.line_to_section.get(start_line - 1)
         if sec_id is not None and 0 <= sec_id < len(filing.sections):
             sec_title = filing.sections[sec_id].title.strip()
             if sec_title and sec_title not in {"본문", "서문"}:
-                short_title = (
-                    sec_title[:24].rstrip() + "…" if len(sec_title) > 24 else sec_title
-                )
+                short_title = sec_title[:24].rstrip() + "…" if len(sec_title) > 24 else sec_title
                 return f"{short_title} ({range_label})"
     return range_label
 
@@ -453,9 +445,7 @@ class FinDartChatOrchestrator:
 
                 docs_by_id = {doc["document_id"]: doc for doc in doc_list}
                 self.catalog = StructureCatalog(doc_list)
-                self.bm25_assembler = BM25RetrieverAssembler(
-                    docs_by_id, baseline=self._baseline
-                )
+                self.bm25_assembler = BM25RetrieverAssembler(docs_by_id, baseline=self._baseline)
 
                 use_dense = (
                     self._explicit_use_dense
@@ -468,6 +458,7 @@ class FinDartChatOrchestrator:
                 vector_cache_dir = self.settings.dense_cache_dir or (
                     self.settings.runtime_dir / "vectors"
                 )
+                openai_api_key = self.settings.secrets.get_openai_api_key()
                 self.hybrid_retriever = HybridContextualRetriever(
                     self.catalog,
                     self.rag_cfg,
@@ -475,9 +466,9 @@ class FinDartChatOrchestrator:
                     vector_cache_dir=vector_cache_dir,
                     use_dense=use_dense,
                     dense_encoder=self._explicit_dense_encoder,
+                    dense_api_key=openai_api_key,
                 )
 
-                openai_api_key = self.settings.secrets.get_openai_api_key()
                 if self._explicit_luna is not None:
                     self.luna = self._explicit_luna
                 elif openai_api_key:
@@ -511,7 +502,7 @@ class FinDartChatOrchestrator:
         """LLM 클라이언트, Langfuse 트레이서, SQLite 저장소를 안전하게 종료한다."""
         try:
             await self.llm_client.close()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.debug("LLM 클라이언트 종료 무시: %s", exc)
         self.tracer.shutdown()
         self.storage.close()
@@ -561,9 +552,7 @@ class FinDartChatOrchestrator:
                             line_span=[start_line, end_line],
                             score=score,
                             excerpt_index=excerpt_idx,
-                            excerpt_label=_build_excerpt_label(
-                                filing, start_line, end_line
-                            ),
+                            excerpt_label=_build_excerpt_label(filing, start_line, end_line),
                         )
                     )
                     next_rank += 1
@@ -677,9 +666,7 @@ class FinDartChatOrchestrator:
                 if profile != "adaptive_crag":
                     raise
                 # adaptive_crag 그래프 내부 예기치 않은 오류 시 hybrid_no_luna로 무손실 폴백한다.
-                logger.warning(
-                    "adaptive_crag 실행 예외로 hybrid_no_luna 무손실 폴백: %s", exc
-                )
+                logger.warning("adaptive_crag 실행 예외로 hybrid_no_luna 무손실 폴백: %s", exc)
                 fallback_used = True
                 fallback_reason = f"graph_fallback:{type(exc).__name__}"
                 self.workflow.threads[thread_id] = {
@@ -732,9 +719,7 @@ class FinDartChatOrchestrator:
         stage_b_parsed = (out.get("luna_stage_b") or {}).get("parsed") or {}
         adaptive_skip: bool | None = None
         if use_luna and raw_status == "ok" and candidates:
-            adaptive_skip = (
-                out.get("luna_stage_b") is None and not fallback_used
-            )
+            adaptive_skip = out.get("luna_stage_b") is None and not fallback_used
 
         # 비검색/재표시/근거부족 단락 분기를 서비스 표준 상태로 매핑한다.
         if raw_status in {"clarify", "clarify_metric", "confirm"}:
@@ -744,9 +729,7 @@ class FinDartChatOrchestrator:
                 messages=[],
                 sources=[],
                 candidates=cand_telemetry,
-                short_circuit_message=_format_clarify_message(
-                    plan, payload.get("clarify_message")
-                ),
+                short_circuit_message=_format_clarify_message(plan, payload.get("clarify_message")),
                 routing_plan=plan,
                 standalone_query=str(out.get("standalone_query") or question),
                 margin_gap=sr.get("margin_gap"),
@@ -766,9 +749,7 @@ class FinDartChatOrchestrator:
 
         if raw_status == "zero_catalog":
             msg = str(
-                payload.get("clarify_message")
-                or plan.get("reason")
-                or _EVIDENCE_INSUFFICIENT_MSG
+                payload.get("clarify_message") or plan.get("reason") or _EVIDENCE_INSUFFICIENT_MSG
             )
             return _RetrievalStageResult(
                 profile=profile,
@@ -809,11 +790,7 @@ class FinDartChatOrchestrator:
         raw_gen_mode = out.get("generation_mode")
         generation_mode = str(raw_gen_mode) if raw_gen_mode else None
 
-        if (
-            not contexts
-            or not messages
-            or stage_b_parsed.get("sufficiency") == "insufficient"
-        ):
+        if not contexts or not messages or stage_b_parsed.get("sufficiency") == "insufficient":
             return _RetrievalStageResult(
                 profile=profile,
                 status="evidence_insufficient",
@@ -874,9 +851,7 @@ class FinDartChatOrchestrator:
         assert self.catalog is not None
 
         t0 = time.perf_counter()
-        search_out = self.bm25_assembler.search(
-            question, top_k=5, use_company_filter=True
-        )
+        search_out = self.bm25_assembler.search(question, top_k=5, use_company_filter=True)
         assembled = self.bm25_assembler.assemble_top3_multidoc(
             question,
             max_chars=self.settings.tutor_llm_max_context_chars,
@@ -927,9 +902,7 @@ class FinDartChatOrchestrator:
             slot_state["plan"] = plan
         slot_state["last_query"] = question
         slot_state["last_contexts"] = contexts
-        slot_state["last_retrieved_ids"] = list(
-            assembled.get("retrieved_document_ids") or []
-        )
+        slot_state["last_retrieved_ids"] = list(assembled.get("retrieved_document_ids") or [])
 
         turn_no = len(turn_history) + 1
         turn_history.append(
@@ -1040,9 +1013,7 @@ class FinDartChatOrchestrator:
         return ChatDiagnostics(
             profile=stage.profile,
             routing_action=stage.routing_plan.get("action"),
-            tracked_slots=_tracked_slots_snapshot(
-                stage.updated_slot_state, stage.routing_plan
-            ),
+            tracked_slots=_tracked_slots_snapshot(stage.updated_slot_state, stage.routing_plan),
             standalone_query=stage.standalone_query,
             candidates=stage.candidates,
             margin_gap=stage.margin_gap,
@@ -1068,9 +1039,7 @@ class FinDartChatOrchestrator:
                 else None
             ),
             max_tokens_clamped=bool(meta.get("max_tokens_clamped", False)),
-            effective_max_tokens=(
-                int(eff_max_tokens) if eff_max_tokens is not None else None
-            ),
+            effective_max_tokens=(int(eff_max_tokens) if eff_max_tokens is not None else None),
             cold_start_retries=int(meta.get("cold_start_retries", 0)),
             latency_breakdown=LatencyBreakdown(
                 total_ms=total_ms,
@@ -1145,15 +1114,11 @@ class FinDartChatOrchestrator:
     ) -> AsyncIterator[SSEEvent]:
         """단일 턴 채팅을 status -> sources -> thinking_delta -> delta -> diagnostics -> done|error 순으로 스트리밍한다."""
         if not self._ready:
-            raise RuntimeError(
-                "FinDartChatOrchestrator가 아직 초기화되지 않았습니다."
-            )
+            raise RuntimeError("FinDartChatOrchestrator가 아직 초기화되지 않았습니다.")
 
         t_start = time.perf_counter()
         profile: RagProfile = request.profile or self.settings.default_profile
-        requested_thinking_mode = (
-            request.thinking_mode or self.settings.tutor_llm_thinking_mode
-        )
+        requested_thinking_mode = request.thinking_mode or self.settings.tutor_llm_thinking_mode
         thread_id = request.thread_id or f"thread-{uuid.uuid4().hex[:12]}"
 
         trace = self.tracer.start_turn_trace(
@@ -1269,9 +1234,7 @@ class FinDartChatOrchestrator:
                     langfuse_trace_url=trace_url,
                     thinking_mode_requested=requested_thinking_mode,
                 )
-                diagnostics = (
-                    persisted_diagnostics if request.include_diagnostics else None
-                )
+                diagnostics = persisted_diagnostics if request.include_diagnostics else None
                 if diagnostics is not None:
                     yield SSEEvent(
                         event="diagnostics",
@@ -1367,9 +1330,7 @@ class FinDartChatOrchestrator:
                                     )
                             elif chunk.kind == "delta" and chunk.text:
                                 if ttft_ms is None:
-                                    ttft_ms = round(
-                                        (time.perf_counter() - t_gen_start) * 1000.0, 2
-                                    )
+                                    ttft_ms = round((time.perf_counter() - t_gen_start) * 1000.0, 2)
                                 answer_parts.append(chunk.text)
                                 yield SSEEvent(event="delta", data={"delta": chunk.text})
                             elif chunk.kind == "usage" and chunk.usage:
@@ -1377,9 +1338,7 @@ class FinDartChatOrchestrator:
                             elif chunk.kind == "meta" and chunk.metadata:
                                 llm_meta.update(chunk.metadata)
                 except (asyncio.CancelledError, GeneratorExit):
-                    generation_ms = round(
-                        (time.perf_counter() - t_gen_start) * 1000.0, 2
-                    )
+                    generation_ms = round((time.perf_counter() - t_gen_start) * 1000.0, 2)
                     gen_span.update(
                         output="".join(answer_parts),
                         status_message="cancelled",
@@ -1390,7 +1349,7 @@ class FinDartChatOrchestrator:
                         },
                     )
                     raise
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:
                     if isinstance(exc, ModelCallError):
                         err = exc
                     else:
@@ -1401,9 +1360,7 @@ class FinDartChatOrchestrator:
                             code="internal_error",
                             internal_detail=str(exc),
                         )
-                    generation_ms = round(
-                        (time.perf_counter() - t_gen_start) * 1000.0, 2
-                    )
+                    generation_ms = round((time.perf_counter() - t_gen_start) * 1000.0, 2)
                     total_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
                     internal_status_msg = err.internal_detail or err.message
                     gen_span.update(
@@ -1413,21 +1370,11 @@ class FinDartChatOrchestrator:
                             "error_code": err.code,
                             "status_code": err.status_code,
                             "error_detail": err.internal_detail,
-                            "effective_thinking_mode": llm_meta.get(
-                                "effective_thinking_mode"
-                            ),
-                            "thinking_fallback_reason": llm_meta.get(
-                                "thinking_fallback_reason"
-                            ),
-                            "max_tokens_clamped": bool(
-                                llm_meta.get("max_tokens_clamped", False)
-                            ),
-                            "effective_max_tokens": llm_meta.get(
-                                "effective_max_tokens"
-                            ),
-                            "cold_start_retries": int(
-                                llm_meta.get("cold_start_retries", 0)
-                            ),
+                            "effective_thinking_mode": llm_meta.get("effective_thinking_mode"),
+                            "thinking_fallback_reason": llm_meta.get("thinking_fallback_reason"),
+                            "max_tokens_clamped": bool(llm_meta.get("max_tokens_clamped", False)),
+                            "effective_max_tokens": llm_meta.get("effective_max_tokens"),
+                            "cold_start_retries": int(llm_meta.get("cold_start_retries", 0)),
                             "think_tokens": int(llm_meta.get("think_tokens", 0)),
                             "answer_tokens": int(llm_meta.get("answer_tokens", 0)),
                         },
@@ -1444,9 +1391,7 @@ class FinDartChatOrchestrator:
                         llm_meta=llm_meta,
                         thinking_mode_requested=requested_thinking_mode,
                     )
-                    diagnostics = (
-                        persisted_diagnostics if request.include_diagnostics else None
-                    )
+                    diagnostics = persisted_diagnostics if request.include_diagnostics else None
                     await asyncio.to_thread(
                         self._persist_turn_and_log,
                         thread_id=thread_id,
@@ -1488,9 +1433,7 @@ class FinDartChatOrchestrator:
                         profile=profile,
                         langfuse_trace_url=trace_url,
                         thinking=(
-                            "".join(thinking_parts)
-                            if (emit_thinking and thinking_parts)
-                            else None
+                            "".join(thinking_parts) if (emit_thinking and thinking_parts) else None
                         ),
                         error_code=err.code,
                         error_message=err.message,
@@ -1508,23 +1451,13 @@ class FinDartChatOrchestrator:
                     metadata={
                         "ttft_ms": ttft_ms,
                         "generation_ms": generation_ms,
-                        "thinking_mode_requested": llm_meta.get(
-                            "thinking_mode_requested"
-                        )
+                        "thinking_mode_requested": llm_meta.get("thinking_mode_requested")
                         or requested_thinking_mode,
-                        "effective_thinking_mode": llm_meta.get(
-                            "effective_thinking_mode"
-                        ),
-                        "thinking_fallback_reason": llm_meta.get(
-                            "thinking_fallback_reason"
-                        ),
-                        "max_tokens_clamped": bool(
-                            llm_meta.get("max_tokens_clamped", False)
-                        ),
+                        "effective_thinking_mode": llm_meta.get("effective_thinking_mode"),
+                        "thinking_fallback_reason": llm_meta.get("thinking_fallback_reason"),
+                        "max_tokens_clamped": bool(llm_meta.get("max_tokens_clamped", False)),
                         "effective_max_tokens": llm_meta.get("effective_max_tokens"),
-                        "cold_start_retries": int(
-                            llm_meta.get("cold_start_retries", 0)
-                        ),
+                        "cold_start_retries": int(llm_meta.get("cold_start_retries", 0)),
                         "think_tokens": int(llm_meta.get("think_tokens", 0)),
                         "answer_tokens": int(llm_meta.get("answer_tokens", 0)),
                     },
@@ -1647,9 +1580,7 @@ class FinDartChatOrchestrator:
     def list_companies(self) -> CompaniesResponse:
         """색인된 발행사별 공시 건수 및 공시유형 요약을 반환한다."""
         if self.catalog is None:
-            return CompaniesResponse(
-                total_companies=0, total_documents=0, companies=[]
-            )
+            return CompaniesResponse(total_companies=0, total_documents=0, companies=[])
         doc_sets: dict[str, set[str]] = defaultdict(set)
         type_sets: dict[str, set[str]] = defaultdict(set)
         for doc in self.catalog.docs:
@@ -1682,9 +1613,7 @@ class FinDartChatOrchestrator:
             return None
         return ThreadResponse.model_validate(data)
 
-    def get_thread_diagnostics(
-        self, thread_id: str
-    ) -> ThreadDiagnosticsResponse | None:
+    def get_thread_diagnostics(self, thread_id: str) -> ThreadDiagnosticsResponse | None:
         """SQLite에서 지정 스레드의 trace_id별 진단 정보를 안전하게 검증해 반환한다."""
         data = self.storage.get_thread_diagnostics(thread_id)
         if data is None:
@@ -1695,7 +1624,7 @@ class FinDartChatOrchestrator:
             for trace_key, raw_diag in raw_map.items():
                 try:
                     validated[str(trace_key)] = ChatDiagnostics.model_validate(raw_diag)
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:
                     logger.warning(
                         "저장된 턴 진단 검증 실패로 항목을 건너뜁니다 (thread_id=%s, trace_id=%s): %s",
                         thread_id,

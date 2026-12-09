@@ -92,9 +92,7 @@ async def _asgi_stream_until_delta(
     body_buf = ""
     captured: list[tuple[int | None, str, dict[str, Any]]] = []
 
-    raw_headers = [
-        (k.lower().encode("latin-1"), v.encode("latin-1")) for k, v in headers.items()
-    ]
+    raw_headers = [(k.lower().encode("latin-1"), v.encode("latin-1")) for k, v in headers.items()]
     scope = {
         "type": "http",
         "asgi": {"version": "3.0"},
@@ -208,9 +206,7 @@ class _FakeOpenAIStream:
         for idx, piece in enumerate(self._chunks):
             yield SimpleNamespace(
                 choices=[
-                    SimpleNamespace(
-                        delta=SimpleNamespace(content=piece, reasoning_content=None)
-                    )
+                    SimpleNamespace(delta=SimpleNamespace(content=piece, reasoning_content=None))
                 ],
                 usage=None,
             )
@@ -233,9 +229,7 @@ class _FakeOpenAIClient:
         self._first_chunk_sent = first_chunk_sent
         self.call_count = 0
         self.streams: list[_FakeOpenAIStream] = []
-        self.chat = SimpleNamespace(
-            completions=SimpleNamespace(create=self._create_completion)
-        )
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create_completion))
 
     async def _create_completion(self, **kwargs: Any) -> Any:
         _ = kwargs
@@ -406,9 +400,7 @@ class ResumableRunsIntegrationTests(unittest.IsolatedAsyncioTestCase):
             )
             try:
                 transport = httpx.ASGITransport(app=app)
-                async with httpx.AsyncClient(
-                    transport=transport, base_url="http://test"
-                ) as client:
+                async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
                     create_resp = await client.post(
                         "/api/v1/chat/runs",
                         json={
@@ -427,12 +419,14 @@ class ResumableRunsIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(created["status"], "running")
 
                     # 1차 구독: 첫 delta까지 수신한 뒤 클라이언트 연결 종료(http.disconnect)를 시뮬레이션한다.
-                    stream_status, stream_headers, first_part_frames = (
-                        await _asgi_stream_until_delta(
-                            app,
-                            path=f"/api/v1/chat/runs/{run_id}/stream",
-                            headers={"X-Run-Token": run_token},
-                        )
+                    (
+                        stream_status,
+                        stream_headers,
+                        first_part_frames,
+                    ) = await _asgi_stream_until_delta(
+                        app,
+                        path=f"/api/v1/chat/runs/{run_id}/stream",
+                        headers={"X-Run-Token": run_token},
                     )
                     self.assertEqual(stream_status, 200)
                     self.assertEqual(stream_headers.get("x-accel-buffering"), "no")
@@ -443,9 +437,7 @@ class ResumableRunsIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     # 클라이언트가 떠난 뒤 게이트를 열어 백그라운드 태스크가 끝까지 실행되게 한다.
                     gate.set()
                     for _ in range(100):
-                        thread_resp = await client.get(
-                            f"/api/v1/threads/{thread_id}"
-                        )
+                        thread_resp = await client.get(f"/api/v1/threads/{thread_id}")
                         if thread_resp.status_code == 200:
                             break
                         await asyncio.sleep(0.02)
@@ -542,9 +534,7 @@ class ResumableRunsIntegrationTests(unittest.IsolatedAsyncioTestCase):
             )
             try:
                 transport = httpx.ASGITransport(app=app)
-                async with httpx.AsyncClient(
-                    transport=transport, base_url="http://test"
-                ) as client:
+                async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
                     # PIN 누락 시 403 거부
                     denied = await client.post(
                         "/api/v1/chat/runs",
@@ -621,9 +611,7 @@ class ResumableRunsIntegrationTests(unittest.IsolatedAsyncioTestCase):
             )
             try:
                 transport = httpx.ASGITransport(app=app)
-                async with httpx.AsyncClient(
-                    transport=transport, base_url="http://test"
-                ) as client:
+                async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
                     # 존재하지 않는 Run -> 404
                     missing_stream = await client.get(
                         "/api/v1/chat/runs/run_missing/stream",
@@ -646,9 +634,7 @@ class ResumableRunsIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     run_token = created["run_token"]
 
                     # 토큰 누락/위조 -> 403
-                    no_token = await client.get(
-                        f"/api/v1/chat/runs/{run_id}/stream"
-                    )
+                    no_token = await client.get(f"/api/v1/chat/runs/{run_id}/stream")
                     self.assertEqual(no_token.status_code, 403)
                     bad_token = await client.get(
                         f"/api/v1/chat/runs/{run_id}/stream",
@@ -684,12 +670,8 @@ class ResumableRunsIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     await hold.wait()
                     yield ("done", {"answer": "완료"})
 
-                hb_run = await run_manager.start_run(
-                    _slow_stream, thread_id="thread-hb"
-                )
-                sub = run_manager.subscribe(
-                    hb_run.run_id, run_token=hb_run.run_token, after=0
-                )
+                hb_run = await run_manager.start_run(_slow_stream, thread_id="thread-hb")
+                sub = run_manager.subscribe(hb_run.run_id, run_token=hb_run.run_token, after=0)
                 first_wire = await anext(sub)
                 self.assertTrue(first_wire.startswith("id: 1\n"))
                 ping_wire = await anext(sub)
@@ -749,9 +731,7 @@ class ResumableRunsIntegrationTests(unittest.IsolatedAsyncioTestCase):
             )
             try:
                 transport = httpx.ASGITransport(app=app)
-                async with httpx.AsyncClient(
-                    transport=transport, base_url="http://test"
-                ) as client:
+                async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
                     run1 = (
                         await client.post(
                             "/api/v1/chat/runs",
@@ -807,9 +787,7 @@ class ResumableRunsIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertGreaterEqual(len(cancelled_payload["sources"]), 1)
 
                     # 취소된 턴은 SQLite 스레드에 완료 턴으로 저장되지 않아야 한다.
-                    thread_check = await client.get(
-                        f"/api/v1/threads/{run1['thread_id']}"
-                    )
+                    thread_check = await client.get(f"/api/v1/threads/{run1['thread_id']}")
                     self.assertEqual(thread_check.status_code, 404)
 
                     # Langfuse 루트 스팬이 status="cancelled"로 안전하게 마감되었는지 확인한다.
@@ -840,9 +818,7 @@ class ResumableRunsIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(run2_stream.status_code, 200)
                     run2_frames = _parse_sse_frames(run2_stream.text)
                     self.assertEqual(run2_frames[-1][1], "done")
-                    self.assertIn(
-                        "후속 요청 정상 응답", run2_frames[-1][2]["answer"]
-                    )
+                    self.assertIn("후속 요청 정상 응답", run2_frames[-1][2]["answer"])
             finally:
                 await run_manager.shutdown()
                 await orch.shutdown()

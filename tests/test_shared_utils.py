@@ -1,9 +1,9 @@
 """공용 코퍼스 격리 및 기준선 설정 유틸리티 단위 테스트."""
 
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
 from src.baseline import (
     build_oracle_messages,
@@ -132,6 +132,30 @@ class SharedUtilsTest(unittest.TestCase):
         validate_run_manifest(manifest)
         with self.assertRaisesRegex(ValueError, "leakage_checked"):
             validate_run_manifest({**manifest, "leakage_checked": False})
+        # train_ids와 dev_ids 중복은 기본 호출에서도 항상 차단한다.
+        with self.assertRaisesRegex(ValueError, "overlap"):
+            validate_run_manifest({**manifest, "train_ids": [1, 2], "dev_ids": [2, 3]})
+        # 선택적 금지 문항 ID 검증(Test/Calibration 격리)
+        validate_run_manifest(manifest, forbidden_question_ids={99, 100})
+        with self.assertRaisesRegex(ValueError, "forbidden question IDs"):
+            validate_run_manifest(manifest, forbidden_question_ids={2})
+        # 선택적 SFT 기준선 Lock 검증(v1.json 일치 여부)
+        validate_run_manifest(manifest, enforce_baseline_lock=True, baseline_cfg=cfg)
+        with self.assertRaisesRegex(ValueError, "SFT baseline lock"):
+            validate_run_manifest(
+                {**manifest, "prompt_id": "P1"},
+                enforce_baseline_lock=True,
+                baseline_cfg=cfg,
+            )
+        with self.assertRaisesRegex(ValueError, "SFT baseline lock"):
+            validate_run_manifest(
+                {
+                    **manifest,
+                    "generation": {**cfg["generation"], "thinking": True},
+                },
+                enforce_baseline_lock=True,
+                baseline_cfg=cfg,
+            )
 
         pair = {
             "pair_id": "p01",
@@ -143,6 +167,8 @@ class SharedUtilsTest(unittest.TestCase):
             "chosen": "Good",
             "rejected": "Bad",
         }
-        validate_preference_pair(pair, forbidden_doc_ids={"doc_test"})
+        validate_preference_pair(pair, forbidden_doc_ids={"doc_test"}, forbidden_question_ids={99})
         with self.assertRaisesRegex(ValueError, "forbidden Test document"):
             validate_preference_pair(pair, forbidden_doc_ids={"doc1"})
+        with self.assertRaisesRegex(ValueError, "forbidden Test question"):
+            validate_preference_pair(pair, forbidden_question_ids={1})

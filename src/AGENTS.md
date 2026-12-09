@@ -7,5 +7,6 @@
 - **의존성 방향 & DAG**: `src/`는 `experimentals/`를 절대 import하지 않으며, 최상위 도메인 Allowlist·허용 의존성 DAG(`tests/test_repo_conventions.py`)와 `src/rag/`의 stdlib-only 코어(`parsing`·`bm25` ↔ `crag` 분리) 경계를 준수한다.
 - **Private 크로스-임포트 금지**: `src/` 내부 모듈 간 밑줄(`_`) 시작 private 심볼 임포트를 금지한다. 공유가 필요하면 공개 API로 승격한다.
 - **파사드 최소화 & 채점 호환**: `src/evaluation/` 수정 시 `from src.evaluation import ...` 및 등록된 하위 호환 파사드(`src/evaluation_reports.py`, re-export 전용) 계약을 유지하되, 신규 파사드를 임의로 추가하지 않는다.
-- **한국어 주석·docstring**: 모든 모듈·함수·클래스 docstring과 `#` 주석은 한국어로 작성한다.
-- **수정 후 필수 검증**: `python3 -m unittest discover -s tests -v` 및 변경된 구조가 있으면 `docs/architecture.md`·`README.md` 동시 갱신.
+- **설정·비밀·런타임 경계**: 서비스 설정(`src/service/config.py`)은 2계층 YAML(`configs/service/*.yaml`, `extra="forbid"`)과 6키 비밀 전용 `.env`만 허용하며, 런타임 상태는 `runtime/`에 둔다.
+- **한국어 주석·docstring**: `src/`, `tests/`, `tests_service/`의 모든 모듈·함수·클래스 docstring과 `#` 주석은 한국어로 작성한다.
+- **수정 후 필수 검증**: `uv run python -m unittest discover -s tests -v`, `uv run python -m unittest discover -s tests_service -v`, `make check`(`make lint` 포함) 통과 및 변경된 구조가 있으면 `docs/architecture.md`·`README.md` 동시 갱신.

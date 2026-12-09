@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
+import json
+import random
 from collections import Counter
 from collections.abc import Iterable
-import json
 from pathlib import Path
-import random
 from typing import Any
 
-from .constants import FAIL, FULL, GRADES, load_policy, load_pure_judge_prompt
+from .constants import (
+    FAIL,
+    FULL,
+    GRADES,
+    get_config_dir,
+    load_policy,
+    load_pure_judge_prompt,
+)
 from .io import load, require, rows, unique
 
 DEFAULT_CALIBRATION_THRESHOLDS: dict[str, float | int] = {
@@ -30,7 +37,7 @@ def render_calibrated_prompt(
 ) -> str:
     """순수 LLM Judge 시스템 프롬프트에 보정 앵커 예시를 결합한다."""
     prompt_text = (
-        load_pure_judge_prompt() if base_prompt is None else base_prompt
+        load_pure_judge_prompt(get_config_dir()) if base_prompt is None else base_prompt
     ).strip()
     anchor_list = list(anchors or [])
     if not anchor_list:
@@ -97,7 +104,7 @@ def normalize_calibration_row(record: dict[str, Any]) -> dict[str, Any]:
         f"{qid}: invalid human coverage or grounding",
     )
 
-    allowed_errors = load_policy()["errors"]
+    allowed_errors = load_policy(get_config_dir())["errors"]
     errors = human.get("errors", [])
     require(
         isinstance(errors, list) and all(tag in allowed_errors for tag in errors),
@@ -200,9 +207,7 @@ def split_anchors_and_eval_panel(
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """보정 패널을 서로 겹치지 않는 앵커 세트와 Hold-out 검증 패널로 분리한다."""
     normalized = [normalize_calibration_row(row) for row in panel]
-    anchors = select_calibration_anchors(
-        normalized, limit=limit, max_per_grade=max_per_grade
-    )
+    anchors = select_calibration_anchors(normalized, limit=limit, max_per_grade=max_per_grade)
     anchor_ids = {row["question_id"] for row in anchors}
     holdout = [row for row in normalized if row["question_id"] not in anchor_ids]
     return anchors, holdout
@@ -272,17 +277,15 @@ def cohens_kappa(
     hist_pred = Counter(y_pred)
 
     if not quadratic_weighted:
-        observed = sum(a == b for a, b in zip(y_true, y_pred)) / total
-        expected = sum(
-            (hist_true[label] / total) * (hist_pred[label] / total) for label in labels
-        )
+        observed = sum(a == b for a, b in zip(y_true, y_pred, strict=True)) / total
+        expected = sum((hist_true[label] / total) * (hist_pred[label] / total) for label in labels)
         if expected >= 1.0:
             return 1.0 if observed == 1.0 else None
         return (observed - expected) / (1.0 - expected)
 
     span = len(labels) - 1
     require(span > 0, "Weighted kappa requires at least two labels")
-    matrix = Counter(zip(y_true, y_pred))
+    matrix = Counter(zip(y_true, y_pred, strict=True))
 
     num = 0.0
     den = 0.0
@@ -299,14 +302,12 @@ def cohens_kappa(
     return 1.0 - (num / den)
 
 
-def _per_class_metrics(
-    y_true: list[str], y_pred: list[str]
-) -> dict[str, dict[str, Any]]:
+def _per_class_metrics(y_true: list[str], y_pred: list[str]) -> dict[str, dict[str, Any]]:
     metrics: dict[str, dict[str, Any]] = {}
     for label in GRADES:
-        tp = sum(t == label and p == label for t, p in zip(y_true, y_pred))
-        fp = sum(t != label and p == label for t, p in zip(y_true, y_pred))
-        fn = sum(t == label and p != label for t, p in zip(y_true, y_pred))
+        tp = sum(t == label and p == label for t, p in zip(y_true, y_pred, strict=True))
+        fp = sum(t != label and p == label for t, p in zip(y_true, y_pred, strict=True))
+        fn = sum(t == label and p != label for t, p in zip(y_true, y_pred, strict=True))
         precision = tp / (tp + fp) if (tp + fp) else None
         recall = tp / (tp + fn) if (tp + fn) else None
         f1 = (
@@ -335,15 +336,11 @@ def _evaluate_gate(
 ) -> dict[str, Any]:
     failures: list[str] = []
     if accuracy is None or accuracy < thresholds["min_exact_accuracy"]:
-        failures.append(
-            f"exact_accuracy {accuracy} < {thresholds['min_exact_accuracy']}"
-        )
+        failures.append(f"exact_accuracy {accuracy} < {thresholds['min_exact_accuracy']}")
     if kappa is None or kappa < thresholds["min_cohens_kappa"]:
         failures.append(f"cohens_kappa {kappa} < {thresholds['min_cohens_kappa']}")
     if weighted_kappa is None or weighted_kappa < thresholds["min_weighted_kappa"]:
-        failures.append(
-            f"weighted_kappa {weighted_kappa} < {thresholds['min_weighted_kappa']}"
-        )
+        failures.append(f"weighted_kappa {weighted_kappa} < {thresholds['min_weighted_kappa']}")
     if critical_false_passes > thresholds["max_critical_false_passes"]:
         failures.append(
             f"critical_false_passes {critical_false_passes} > {thresholds['max_critical_false_passes']}"
@@ -360,9 +357,7 @@ def evaluate_calibration(
     thresholds: dict[str, float | int] | None = None,
 ) -> dict[str, Any]:
     """기준 패널 대비 자동 Judge 결과의 일치율·카파·치명적 오판 및 게이트 통과 여부를 산출한다."""
-    human_by_qid = unique(
-        (normalize_calibration_row(row) for row in panel), "question_id"
-    )
+    human_by_qid = unique((normalize_calibration_row(row) for row in panel), "question_id")
     require(bool(human_by_qid), "Calibration panel cannot be empty")
     auto_by_qid = unique(auto_results, "question_id")
     require(
@@ -419,9 +414,9 @@ def evaluate_calibration(
 
     total = len(human_by_qid)
     evaluated = len(y_true_eval)
-    exact_matches = sum(a == b for a, b in zip(y_true_eval, y_pred_eval))
+    exact_matches = sum(a == b for a, b in zip(y_true_eval, y_pred_eval, strict=True))
     critical_false_passes = sum(
-        t == FAIL and p == FULL for t, p in zip(y_true_eval, y_pred_eval)
+        t == FAIL and p == FULL for t, p in zip(y_true_eval, y_pred_eval, strict=True)
     )
 
     acc_eval = exact_matches / evaluated if evaluated else None
@@ -454,9 +449,7 @@ def evaluate_calibration(
         "cohens_kappa": kappa,
         "weighted_kappa": w_kappa,
         "critical_false_passes": critical_false_passes,
-        "critical_false_pass_rate": critical_false_passes / evaluated
-        if evaluated
-        else None,
+        "critical_false_pass_rate": critical_false_passes / evaluated if evaluated else None,
         "confusion_matrix_human_to_auto": confusion,
         "per_class": _per_class_metrics(y_true_eval, y_pred_eval),
         "disagreements": disagreements,
@@ -464,9 +457,7 @@ def evaluate_calibration(
     }
 
 
-def _metric_delta(
-    candidate: float | int | None, baseline: float | int | None
-) -> float | None:
+def _metric_delta(candidate: float | int | None, baseline: float | int | None) -> float | None:
     if candidate is None or baseline is None:
         return None
     return float(candidate) - float(baseline)
@@ -498,8 +489,7 @@ def compare_calibration_reports(
                 baseline_report["weighted_kappa"],
             ),
             "critical_false_passes": (
-                candidate_report["critical_false_passes"]
-                - baseline_report["critical_false_passes"]
+                candidate_report["critical_false_passes"] - baseline_report["critical_false_passes"]
             ),
             "review_rate": _metric_delta(
                 candidate_report["review_rate"],

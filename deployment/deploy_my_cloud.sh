@@ -66,11 +66,15 @@ RSYNC_ARGS=(
   --delete
   --exclude=.git/
   --exclude=.venv/
-  --exclude=.venv-rag/
+  --exclude=.ruff_cache/
+  --exclude=.serena/
   --exclude=__pycache__/
   --exclude=*.pyc
+  --exclude=findart_qa.egg-info/
+  --exclude=*.tsbuildinfo
   --exclude=data/
   --exclude=runtime/
+  --exclude=tasks/
   --exclude=web/node_modules/
   --exclude=web/dist/
   --exclude=scripts/ralph/

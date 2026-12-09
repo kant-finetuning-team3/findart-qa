@@ -37,9 +37,7 @@ def _format_context_header(
 ) -> str:
     """발행사·공시유형·절 경로·표 단위 및 선택적 오프라인 시맨틱 요약을 문맥 접두사로 결합한다."""
     sec_path = (
-        filing.sections[section_id].path
-        if 0 <= section_id < len(filing.sections)
-        else "본문"
+        filing.sections[section_id].path if 0 <= section_id < len(filing.sections) else "본문"
     )
     parts = [filing.company_label]
     if filing.doc_types_label:
@@ -239,11 +237,7 @@ def _pack_table_chunks(
             for ri in win_rows
             if ri in tbl.row_groups and tbl.row_groups[ri] not in win_rows
         ]
-        win_notes = [
-            ni
-            for ri in win_rows
-            for ni in tbl.footnote_links.get(ri, ())
-        ]
+        win_notes = [ni for ri in win_rows for ni in tbl.footnote_links.get(ri, ())]
         ordered = list(
             dict.fromkeys(prefix_lines + header_only + inherited_parents + win_rows + win_notes)
         )
@@ -290,7 +284,12 @@ def build_contextual_atomic_chunks(
                 if tbl is not None or is_table_line(filing.raw_lines[li]):
                     if narrative_buf:
                         _pack_narrative_runs(
-                            filing, doc_idx, narrative_buf, sec.section_id, section_max_chars, chunks
+                            filing,
+                            doc_idx,
+                            narrative_buf,
+                            sec.section_id,
+                            section_max_chars,
+                            chunks,
                         )
                         narrative_buf = []
                     if tbl is not None and tbl.table_id not in seen_tables:

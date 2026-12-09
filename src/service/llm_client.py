@@ -8,7 +8,7 @@ import logging
 import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import aclosing
+from contextlib import aclosing, suppress
 from dataclasses import dataclass, field
 from typing import Any, Literal, NamedTuple, Protocol, runtime_checkable
 from urllib.parse import urlparse
@@ -33,6 +33,8 @@ def _is_loopback_url(url: str) -> bool:
     """URL 호스트가 로컬 루프백(127.0.0.1/localhost/::1)인지 판별한다."""
     host = (urlparse(url).hostname or "").strip().lower()
     return host in _LOOPBACK_HOSTS
+
+
 _CONTEXT_SAFETY_MARGIN = 32
 _MIN_CLAMPED_MAX_TOKENS = 128
 
@@ -467,8 +469,7 @@ def _trim_last_user_message(
     keep_chars = max(min(200, len(context_part) - 1), min(keep_chars, len(context_part) - 1))
 
     trimmed_body = (
-        context_part[:keep_chars].rstrip()
-        + "\n...(컨텍스트 길이 한도로 일부 문맥 생략)..."
+        context_part[:keep_chars].rstrip() + "\n...(컨텍스트 길이 한도로 일부 문맥 생략)..."
     )
     copied[user_idx]["content"] = (
         f"{trimmed_body}\n\n{question_tail}" if question_tail else trimmed_body
@@ -631,7 +632,7 @@ class OpenAICompatTutorLLM:
                     for item in raw_data
                     if getattr(item, "id", None) and str(item.id).strip()
                 )
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 # /v1/models 조회 실패 시 명시된 모델 ID를 유지하며 일시 오류는 캐시하지 않는다.
                 is_transient, _ = _is_cold_start_error(exc)
                 fallback = ModelDiscoveryResult(
@@ -769,9 +770,7 @@ class OpenAICompatTutorLLM:
                                     if piece:
                                         emitted_any = True
                                         state.think_parts.append(piece)
-                                        yield LLMStreamChunk(
-                                            kind="thinking_delta", text=piece
-                                        )
+                                        yield LLMStreamChunk(kind="thinking_delta", text=piece)
                                 else:
                                     split = splitter.feed(content)
                                     if split.thinking_delta:
@@ -784,15 +783,13 @@ class OpenAICompatTutorLLM:
                                         yield LLMStreamChunk(kind="delta", text=split.delta)
                     finally:
                         # 취소·중단 시에도 원격 HTTP 스트림 연결을 즉시 닫아 소켓 누수를 방지한다.
-                        close_fn = getattr(stream, "close", None) or getattr(
-                            stream, "aclose", None
-                        )
+                        close_fn = getattr(stream, "close", None) or getattr(stream, "aclose", None)
                         if callable(close_fn):
                             try:
                                 maybe_coro = close_fn()
                                 if inspect.isawaitable(maybe_coro):
                                     await maybe_coro
-                            except Exception as exc:  # noqa: BLE001
+                            except Exception as exc:
                                 logger.debug("원격 LLM 스트림 종료 중 예외 무시: %s", exc)
 
                     tail = splitter.flush()
@@ -803,15 +800,11 @@ class OpenAICompatTutorLLM:
                         if tail_piece:
                             emitted_any = True
                             state.think_parts.append(tail_piece)
-                            yield LLMStreamChunk(
-                                kind="thinking_delta", text=tail_piece
-                            )
+                            yield LLMStreamChunk(kind="thinking_delta", text=tail_piece)
                     else:
                         if tail.thinking_delta:
                             emitted_any = True
-                            yield LLMStreamChunk(
-                                kind="thinking_delta", text=tail.thinking_delta
-                            )
+                            yield LLMStreamChunk(kind="thinking_delta", text=tail.thinking_delta)
                         if tail.delta:
                             emitted_any = True
                             yield LLMStreamChunk(kind="delta", text=tail.delta)
@@ -996,9 +989,7 @@ class OpenAICompatTutorLLM:
             # adaptive_postthink는 라우터 힌트가 p0lock이면 직답으로 단축하고 그 외에는 2-Stage를 시도한다.
             effective_plan = requested_mode
             if requested_mode == "adaptive_postthink":
-                effective_plan = (
-                    "p0lock" if generation_mode_hint == "p0lock" else "postthink_b512g"
-                )
+                effective_plan = "p0lock" if generation_mode_hint == "p0lock" else "postthink_b512g"
 
             # 2-Stage Post-Think 실행 경로 (Multi-LoRA에서 base_model 가용 시)
             if effective_plan == "postthink_b512g" and base_available and base_model:
@@ -1076,13 +1067,13 @@ class OpenAICompatTutorLLM:
                 think_tokens = (s1_state.usage or {}).get("output", 0)
                 answer_tokens = (s2_state.usage or {}).get("output", 0)
                 if s1_state.usage is not None or s2_state.usage is not None:
-                    total_in = (s1_state.usage or {}).get("input", 0) + (
-                        s2_state.usage or {}
-                    ).get("input", 0)
+                    total_in = (s1_state.usage or {}).get("input", 0) + (s2_state.usage or {}).get(
+                        "input", 0
+                    )
                     total_out = think_tokens + answer_tokens
-                    total_all = (s1_state.usage or {}).get("total", 0) + (
-                        s2_state.usage or {}
-                    ).get("total", 0)
+                    total_all = (s1_state.usage or {}).get("total", 0) + (s2_state.usage or {}).get(
+                        "total", 0
+                    )
                     if total_all == 0 and (total_in + total_out) > 0:
                         total_all = total_in + total_out
                     yield LLMStreamChunk(
@@ -1199,17 +1190,13 @@ class OpenAICompatTutorLLM:
             client = self._client
             self._client = None
             self._client_loop = None
-            try:
-                await client.close()
-            except RuntimeError:
+            with suppress(RuntimeError):
                 # 이미 종료된 이전 이벤트 루프에 묶인 클라이언트는 조용히 정리한다.
-                pass
+                await client.close()
         if http_client is not None and not http_client.is_closed:
-            try:
-                await http_client.aclose()
-            except RuntimeError:
+            with suppress(RuntimeError):
                 # 이미 종료된 이전 이벤트 루프의 전송 자원은 조용히 정리한다.
-                pass
+                await http_client.aclose()
 
 
 class DeterministicMockTutorLLM:
@@ -1317,9 +1304,7 @@ class DeterministicMockTutorLLM:
         _ = (temperature, extra_body)
         requested_mode: ThinkingModeLiteral = thinking_mode or self.thinking_mode
         if requested_mode == "adaptive_postthink":
-            effective_mode = (
-                "p0lock" if generation_mode_hint == "p0lock" else "postthink_b512g"
-            )
+            effective_mode = "p0lock" if generation_mode_hint == "p0lock" else "postthink_b512g"
         else:
             effective_mode = requested_mode
 

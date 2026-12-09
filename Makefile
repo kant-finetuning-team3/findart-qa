@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup dev dev-mock server server-dev server-mock web-dev web-build test check verify-hf verify-hf-mock
+.PHONY: help setup dev dev-mock server server-dev server-mock web-dev web-build lint format test test-e2e check verify-hf verify-hf-mock
 
 API_PORT ?= 8001
 UVICORN_RELOAD_ARGS := --reload --reload-dir src --reload-dir configs/service --reload-include "*.py" --reload-include "*.yaml"
@@ -58,15 +58,28 @@ web-dev: ## Vite 프론트엔드 개발 서버 실행 (포트 5173, /api -> :800
 web-build: ## FastAPI 단일 서빙용 프론트엔드(web/dist) 빌드
 	npm --prefix web run build
 
-test: ## 전체 테스트 실행 (공용 회귀 + 서비스 + 프론트엔드)
-	python3 -m unittest discover -s tests -v
+lint: ## Ruff 린트 및 포맷 검사 (src, scripts, tests, tests_service)
+	uv run ruff check src scripts tests tests_service
+	uv run ruff format --check src scripts tests tests_service
+
+format: ## Ruff 자동 포맷 및 안전 린트 수정 (src, scripts, tests, tests_service)
+	uv run ruff check --fix src scripts tests tests_service
+	uv run ruff format src scripts tests tests_service
+
+test: web-build ## 전체 테스트 실행 (web/dist 빌드 선행 + 공용 회귀 + 서비스 + 프론트엔드)
+	uv run python -m unittest discover -s tests -v
 	uv run python -m unittest discover -s tests_service -v
 	npm --prefix web test
 
-check: test ## 전체 검증 (테스트 + 채점표 무결성 + 프론트 타입체크·빌드)
-	uv run python scripts/evaluate.py check-key
+test-e2e: web-build ## Playwright 브라우저 E2E 스모크 강제 실행 (FINDART_REQUIRE_E2E=1)
+	FINDART_REQUIRE_E2E=1 uv run python -m unittest tests_service/test_e2e_demo_smoke.py -v
+
+check: lint web-build ## 전체 검증 (Ruff 린트·포맷 + 프론트 타입체크·빌드 + 전체 테스트 + 채점표 무결성)
 	npm --prefix web run typecheck
-	npm --prefix web run build
+	uv run python -m unittest discover -s tests -v
+	uv run python -m unittest discover -s tests_service -v
+	npm --prefix web test
+	uv run python scripts/evaluate.py check-key
 
 verify-hf-mock: ## HF vLLM 4대 검증 CLI (로컬 모의 서버)
 	uv run python scripts/verify_live_hf_endpoint.py --mock-local

@@ -4,7 +4,7 @@
 
 ## 1. 아키텍처 및 보안 경계
 
-- **단일 컨테이너**: `deployment/Dockerfile.api`가 Stage 1(`node:22-alpine`)에서 `web/dist`를 빌드한 뒤 Stage 2(`python:3.12-slim`)에서 `configs/service` YAML 프로파일과 FastAPI + 정적 SPA를 함께 패키징·서빙한다.
+- **단일 컨테이너**: `deployment/Dockerfile.api`가 Stage 1(`node:22-alpine`)에서 `web/dist`를 빌드한 뒤 Stage 2(`python:3.12-slim`)에서 `uv.lock` 기반(`uv sync --locked --no-dev --extra service`, `INSTALL_DENSE_LOCAL=true` 시 `--extra dense-local` 추가)으로 Python 의존성을 설치하고 `configs/service` YAML 프로파일과 FastAPI + 정적 SPA를 함께 패키징·서빙한다.
 - **설정(YAML) · 비밀(`.env`) 완전 분리 및 기동 시 Fail-Fast**:
   - 모든 비민감 설정(엔드포인트 URL, 명시 모델 ID `v14_a1_postthink_dual`, 베이스 모델 `qwen3-14b-base`, 8192 예산, `/opt/findart-qa` 경로, `docs_enabled=false`, `langfuse_enabled=true`, `require_debug_pin=true`, 재개 가능 Run 버퍼 `run_ttl_sec=600`·`max_buffered_runs=200`·`stream_heartbeat_sec=15.0`)은 2계층 YAML([`configs/service/base.yaml`](../configs/service/base.yaml) + [`configs/service/production.yaml`](../configs/service/production.yaml))로 이미지에 포함된다.
   - `deployment/.env`([`deployment/.env.example`](.env.example))는 `FINDART_ENV=production`과 5종 표준 비밀(`HF_CALL_TOKEN`, `OPENAI_API_KEY`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `DEBUG_PIN`) 총 6키만 관리한다.
@@ -74,10 +74,11 @@ docker exec oraeweb-caddy caddy reload --config /etc/caddy/Caddyfile
 
 ```bash
 # 로컬 모의 Multi-LoRA 서버로 자가 점검 (외부 네트워크 불필요)
-python3 scripts/verify_live_hf_endpoint.py --mock-local
+make verify-hf-mock
+# 또는: uv run python scripts/verify_live_hf_endpoint.py --mock-local
 
-# 확정 HF 엔드포인트 실연동 검증 (deployment/.env의 HF_CALL_TOKEN 사용)
-python3 scripts/verify_live_hf_endpoint.py --env-file deployment/.env
+# 확정 HF 엔드포인트 실연동 검증 (루트 .env 사용 시 make verify-hf)
+uv run python scripts/verify_live_hf_endpoint.py --env-file deployment/.env
 ```
 
 ### 4-2. `my-cloud` ARM64 원격 배포 스크립트 (`deployment/deploy_my_cloud.sh`)

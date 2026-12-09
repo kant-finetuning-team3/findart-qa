@@ -65,9 +65,7 @@ def _detect_explicit_doc_type(
 
     candidate_types = set(catalog.doc_types) | set(_KNOWN_DOC_TYPE_PATTERNS)
     matched_types = [dt for dt in candidate_types if dt in question]
-    if matched_types and (
-        _STRICT_SCOPE_RE.search(question) or "제출한" in question
-    ):
+    if matched_types and (_STRICT_SCOPE_RE.search(question) or "제출한" in question):
         # 가장 긴 공시유형 명칭 우선
         return max(matched_types, key=len)
 
@@ -126,9 +124,7 @@ def route_query(
     exact_matches = [c for c in catalog.companies if _named_in_query(q, c)]
     if pending and _PURE_CONFIRM_RE.fullmatch(q) and q.strip(" ,.!"):
         return _make_plan("confirm", company=pending, raw=pending, origin="confirmed")
-    if len(exact_matches) == 1 and _CONFIRM_TAIL_RE.fullmatch(
-        q.replace(exact_matches[0], "")
-    ):
+    if len(exact_matches) == 1 and _CONFIRM_TAIL_RE.fullmatch(q.replace(exact_matches[0], "")):
         return _make_plan(
             "confirm",
             company=exact_matches[0],
@@ -150,16 +146,12 @@ def route_query(
 
     # 3. 명시적 종목코드·회사명 충돌 검사
     codes = re.findall(r"(?<!\d)\d{6}(?!\d)", q)
-    explicit_codes = re.findall(
-        r"(?:종목|기업|회사|법인)\s*코드\s*[:：]?\s*(\d{6})(?!\d)", q
-    )
-    known_from_codes = {
-        comp for code in codes for comp in catalog.codes.get(code, ())
-    }
-    if explicit_codes and any(
-        len(catalog.codes.get(c, ())) != 1 for c in explicit_codes
-    ):
-        return _make_plan("clarify", reason="명시한 종목코드를 카탈로그에서 유일하게 확인할 수 없습니다.")
+    explicit_codes = re.findall(r"(?:종목|기업|회사|법인)\s*코드\s*[:：]?\s*(\d{6})(?!\d)", q)
+    known_from_codes = {comp for code in codes for comp in catalog.codes.get(code, ())}
+    if explicit_codes and any(len(catalog.codes.get(c, ())) != 1 for c in explicit_codes):
+        return _make_plan(
+            "clarify", reason="명시한 종목코드를 카탈로그에서 유일하게 확인할 수 없습니다."
+        )
     if exact_matches and known_from_codes and not known_from_codes.issubset(exact_matches):
         return _make_plan(
             "clarify",
@@ -277,21 +269,50 @@ def route_query(
     raw_cand = subject_m.group(1) if subject_m else (acronyms[0] if acronyms else None)
     # 일반 금융·기간 어휘는 오타 발행사 추정 대상에서 제외한다.
     non_company_terms = {
-        "당기", "전기", "전년", "최근", "연결", "별도", "영업", "매출", "비중",
-        "그럼", "그러면", "방금", "아까", "주주총회소집공고", "사업보고서",
-        "투자설명서", "주요", "기타", "생산", "당사", "동사", "회사",
-        "이번", "지난해", "올해", "국내", "해외", "전체", "모든", "같은",
+        "당기",
+        "전기",
+        "전년",
+        "최근",
+        "연결",
+        "별도",
+        "영업",
+        "매출",
+        "비중",
+        "그럼",
+        "그러면",
+        "방금",
+        "아까",
+        "주주총회소집공고",
+        "사업보고서",
+        "투자설명서",
+        "주요",
+        "기타",
+        "생산",
+        "당사",
+        "동사",
+        "회사",
+        "이번",
+        "지난해",
+        "올해",
+        "국내",
+        "해외",
+        "전체",
+        "모든",
+        "같은",
     }
     if raw_cand and (len(raw_cand) < 2 or raw_cand in non_company_terms):
         raw_cand = None
 
-    if acronyms and any(t in catalog.body_terms for t in acronyms):
-        if not raw_cand or raw_cand.upper() in catalog.body_terms:
-            return _make_plan(
-                "search",
-                needs_history_check=needs_history_check,
-                reason="공시 본문에 존재하는 약어이므로 발행사 제한 없이 검색합니다.",
-            )
+    if (
+        acronyms
+        and any(t in catalog.body_terms for t in acronyms)
+        and (not raw_cand or raw_cand.upper() in catalog.body_terms)
+    ):
+        return _make_plan(
+            "search",
+            needs_history_check=needs_history_check,
+            reason="공시 본문에 존재하는 약어이므로 발행사 제한 없이 검색합니다.",
+        )
 
     # 회사명/오타 단독 입력("HNN") 처리
     if re.fullmatch(r"[A-Za-z0-9가-힣]{2,15}", q) and q not in non_company_terms:

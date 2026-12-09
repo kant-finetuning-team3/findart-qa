@@ -47,18 +47,9 @@ def _sample_docs() -> list[dict[str, Any]]:
         "(*1) 정기선 운송 포함\n"
         "(*2) 터미널운영 및 임대사업 포함"
     )
-    skt_text = (
-        "## 1. 무선통신 매출\n"
-        "SK텔레콤의 당기 연결 영업수익은 17조 9,406억원이다."
-    )
-    skh_text = (
-        "## 1. 메모리 사업\n"
-        "SK하이닉스의 당기 HBM 매출 비중은 40%를 상회하였다."
-    )
-    kia_text = (
-        "## 1. 생산실적\n"
-        "기아의 2024년 글로벌 총 생산실적은 2,792,385대이다."
-    )
+    skt_text = "## 1. 무선통신 매출\nSK텔레콤의 당기 연결 영업수익은 17조 9,406억원이다."
+    skh_text = "## 1. 메모리 사업\nSK하이닉스의 당기 HBM 매출 비중은 40%를 상회하였다."
+    kia_text = "## 1. 생산실적\n기아의 2024년 글로벌 총 생산실적은 2,792,385대이다."
     return [
         {
             "document_id": "doc_hmm_1",
@@ -394,7 +385,7 @@ class OrchestratorProfilesAndMultiturnTest(unittest.TestCase):
                 self.assertEqual(done_hybrid.profile, "hybrid_no_luna")
                 self.assertEqual(done_hybrid.sources[0].document_id, "doc_kia_4")
 
-                # 3) bm25_top3 프로필: src/rag.py assemble_top3_multidoc 호출 검증
+                # 3) bm25_top3 프로필: src/rag/ assemble_top3_multidoc 호출 검증
                 with patch.object(
                     BM25RetrieverAssembler,
                     "assemble_top3_multidoc",
@@ -562,9 +553,7 @@ class OrchestratorProfilesAndMultiturnTest(unittest.TestCase):
                 bm25_insuff_diags = orch2.get_thread_diagnostics("thread-bm25-insuff")
                 self.assertIsNotNone(bm25_insuff_diags)
                 assert bm25_insuff_diags is not None
-                self.assertIn(
-                    done_bm25_insuff.trace_id, bm25_insuff_diags.diagnostics_by_trace
-                )
+                self.assertIn(done_bm25_insuff.trace_id, bm25_insuff_diags.diagnostics_by_trace)
 
                 # 저장된 진단 맵에 손상된 항목이 섞여 있어도 유효한 항목은 fail-open으로 반환해야 한다.
                 orch2.storage.save_thread(
@@ -576,9 +565,7 @@ class OrchestratorProfilesAndMultiturnTest(unittest.TestCase):
                 recovered_diags = orch2.get_thread_diagnostics("thread-bm25-insuff")
                 self.assertIsNotNone(recovered_diags)
                 assert recovered_diags is not None
-                self.assertIn(
-                    done_bm25_insuff.trace_id, recovered_diags.diagnostics_by_trace
-                )
+                self.assertIn(done_bm25_insuff.trace_id, recovered_diags.diagnostics_by_trace)
                 self.assertNotIn("corrupt-trace", recovered_diags.diagnostics_by_trace)
             finally:
                 asyncio.run(orch2.shutdown())
@@ -726,9 +713,7 @@ class _MockOpenAIServer:
                             }
                         ],
                     }
-                    self.wfile.write(
-                        f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n".encode()
-                    )
+                    self.wfile.write(f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n".encode())
                     self.wfile.flush()
 
                 usage_chunk = {
@@ -785,9 +770,7 @@ class LiveMockOpenAICompatServerTest(unittest.TestCase):
                 "tutor_llm_api_key": "sk-local-test",
                 "tutor_llm_model": "findart-qwen3-14b",
                 "tutor_llm_model_version": "v14_a1_postthink_dual",
-                "tutor_llm_extra_body": {
-                    "chat_template_kwargs": {"enable_thinking": False}
-                },
+                "tutor_llm_extra_body": {"chat_template_kwargs": {"enable_thinking": False}},
                 "langfuse_enabled": False,
             }
         )
@@ -824,9 +807,7 @@ class LiveMockOpenAICompatServerTest(unittest.TestCase):
                 done = ChatResponse.model_validate(events[-1].data)
 
                 self.assertEqual("".join(thinking_chunks), "표 단위는 백만원")
-                self.assertEqual(
-                    "".join(delta_chunks), "HMM 기타 매출액은 215,063백만원입니다."
-                )
+                self.assertEqual("".join(delta_chunks), "HMM 기타 매출액은 215,063백만원입니다.")
                 self.assertEqual(done.status, "sufficient")
                 self.assertEqual(done.answer, "HMM 기타 매출액은 215,063백만원입니다.")
                 self.assertEqual(done.model_version, "v14_a1_postthink_dual")
@@ -840,9 +821,7 @@ class LiveMockOpenAICompatServerTest(unittest.TestCase):
                 sent = srv.requests[0]
                 self.assertTrue(sent.get("stream"))
                 self.assertEqual(sent.get("stream_options"), {"include_usage": True})
-                self.assertEqual(
-                    sent.get("chat_template_kwargs"), {"enable_thinking": False}
-                )
+                self.assertEqual(sent.get("chat_template_kwargs"), {"enable_thinking": False})
 
                 # 일반 모드(include_thinking=False, include_diagnostics=False)에서는 thinking_delta 미노출 및 태그 무누출 확인
                 normal_events = asyncio.run(
@@ -861,9 +840,7 @@ class LiveMockOpenAICompatServerTest(unittest.TestCase):
                 self.assertFalse(any(ev.event == "thinking_delta" for ev in normal_events))
                 self.assertFalse(any(ev.event == "diagnostics" for ev in normal_events))
                 normal_done = ChatResponse.model_validate(normal_events[-1].data)
-                self.assertEqual(
-                    normal_done.answer, "HMM 기타 매출액은 215,063백만원입니다."
-                )
+                self.assertEqual(normal_done.answer, "HMM 기타 매출액은 215,063백만원입니다.")
                 self.assertIsNone(normal_done.thinking)
                 self.assertIsNone(normal_done.diagnostics)
                 self.assertNotIn("<think>", normal_done.answer)
@@ -957,9 +934,7 @@ class LiveMockOpenAICompatServerTest(unittest.TestCase):
 
             async def _drain() -> None:
                 try:
-                    async for _ in client.stream_chat(
-                        [{"role": "user", "content": "테스트"}]
-                    ):
+                    async for _ in client.stream_chat([{"role": "user", "content": "테스트"}]):
                         pass
                 finally:
                     await client.close()
@@ -1020,8 +995,7 @@ class OrchestratorContextBudgetAndTelemetryTest(unittest.TestCase):
 
     def test_proactive_context_cap_enforced_across_all_three_profiles(self) -> None:
         long_body = "\n".join(
-            f"| 항목{i} | 연결 | {100000 + i:,} | {90000 + i:,} | 비고{i} |"
-            for i in range(250)
+            f"| 항목{i} | 연결 | {100000 + i:,} | {90000 + i:,} | 비고{i} |" for i in range(250)
         )
         long_docs = [
             {
@@ -1039,10 +1013,7 @@ class OrchestratorContextBudgetAndTelemetryTest(unittest.TestCase):
             },
             {
                 "document_id": "doc_hmm_long_2",
-                "text": (
-                    "## 2. 지역별 매출\n"
-                    f"{long_body}\n"
-                ),
+                "text": (f"## 2. 지역별 매출\n{long_body}\n"),
                 "source_references": [
                     {"source_doc_id": 2002, "company": "HMM", "doc_type": "분기보고서"}
                 ],
@@ -1103,6 +1074,7 @@ class OrchestratorContextBudgetAndTelemetryTest(unittest.TestCase):
         from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
             InMemorySpanExporter,
         )
+
         from src.service.llm_client import LLMStreamChunk
         from src.service.tracing import ServiceTracer
 
@@ -1202,9 +1174,7 @@ class OrchestratorContextBudgetAndTelemetryTest(unittest.TestCase):
                         ),
                     )
                 )
-                status_stages = [
-                    ev.data.get("stage") for ev in events if ev.event == "status"
-                ]
+                status_stages = [ev.data.get("stage") for ev in events if ev.event == "status"]
                 self.assertIn("retrieving", status_stages)
                 self.assertIn("warming_up", status_stages)
                 self.assertIn("thinking", status_stages)
@@ -1216,12 +1186,8 @@ class OrchestratorContextBudgetAndTelemetryTest(unittest.TestCase):
                 done = ChatResponse.model_validate(events[-1].data)
                 self.assertIsNotNone(done.diagnostics)
                 assert done.diagnostics is not None
-                self.assertEqual(
-                    done.diagnostics.thinking_mode_requested, "adaptive_postthink"
-                )
-                self.assertEqual(
-                    done.diagnostics.effective_thinking_mode, "b512g_fallback"
-                )
+                self.assertEqual(done.diagnostics.thinking_mode_requested, "adaptive_postthink")
+                self.assertEqual(done.diagnostics.effective_thinking_mode, "b512g_fallback")
                 self.assertEqual(
                     done.diagnostics.thinking_fallback_reason, "base_model_unavailable"
                 )
@@ -1286,7 +1252,7 @@ class NonContiguousExcerptSplittingTest(unittest.TestCase):
         self.assertEqual(_split_contiguous_line_spans([10, 15]), [(10, 15)])
         self.assertEqual(_split_contiguous_line_spans([10, 16]), [(10, 10), (16, 16)])
         # 비정렬·중복 입력에서도 정확한 구간으로 분리한다.
-        disjoint = list(range(80, 96)) + [5, 6, 7, 12, 5]
+        disjoint = [*range(80, 96), 5, 6, 7, 12, 5]
         self.assertEqual(
             _split_contiguous_line_spans(disjoint, max_gap=5),
             [(5, 12), (80, 95)],
@@ -1422,8 +1388,7 @@ class NonContiguousExcerptSplittingTest(unittest.TestCase):
                 data_line = wire.splitlines()[1].removeprefix("data: ")
                 parsed_payload = json.loads(data_line)
                 roundtripped = [
-                    SourceCitation.model_validate(item)
-                    for item in parsed_payload["sources"]
+                    SourceCitation.model_validate(item) for item in parsed_payload["sources"]
                 ]
                 self.assertEqual(len(roundtripped), 3)
                 self.assertEqual(roundtripped[0].excerpt_index, 1)

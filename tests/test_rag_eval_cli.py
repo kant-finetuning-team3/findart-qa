@@ -5,16 +5,16 @@ from __future__ import annotations
 import contextlib
 import io
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
+from scripts import prepare_rag_eval
 from src.corpus import load_train_dev_corpus
 from src.evaluation.catalog import checked_ids
 from src.evaluation.constants import ROOT
 from src.evaluation.io import load, text_hash
 from src.evaluation.packet import packet, verify_packet
-from scripts import prepare_rag_eval
 
 
 def _write_jsonl(path: Path, rows: list[dict]) -> None:
@@ -194,9 +194,7 @@ class RagEvalCliTests(unittest.TestCase):
         self.assertEqual(test_path, ROOT / "configs/evaluation/v1/sets/test-200.json")
         self.assertEqual(len(test_ids), 200)
 
-        cal_ids, cal_stem, cal_path = prepare_rag_eval.resolve_build_ids(
-            "calibration", None
-        )
+        cal_ids, cal_stem, cal_path = prepare_rag_eval.resolve_build_ids("calibration", None)
         self.assertEqual(cal_stem, "calibration")
         self.assertEqual(cal_path, ROOT / "configs/evaluation/v1/sets/calibration.json")
         self.assertEqual(len(cal_ids), 57)
@@ -385,6 +383,63 @@ class RagEvalCliTests(unittest.TestCase):
                 _write_jsonl(preds_path, preds)
                 pack = packet(key_obj, prepared, preds_path, mode="rag")
                 verify_packet(pack)
+
+    def test_cli_refuses_overwrite_without_force_and_allows_with_force(self) -> None:
+        """select-dev-ids와 build-inputs가 --force 없이 기존 출력 덮어쓰기를 거부하고 --force 시 허용하는지 검증한다."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prepared = _make_synthetic_prepared(root)
+            dev_out = root / "dev.json"
+            select_argv = [
+                "select-dev-ids",
+                "--prepared",
+                str(prepared),
+                "--count",
+                "4",
+                "--seed",
+                "42",
+                "--max-per-group",
+                "2",
+                "--out",
+                str(dev_out),
+            ]
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(prepare_rag_eval.main(select_argv), 0)
+            original_dev = dev_out.read_text(encoding="utf-8")
+
+            # --force 없이 동일 경로 재실행 시 기존 파일을 보존하고 오류를 발생시켜야 한다.
+            with self.assertRaisesRegex(ValueError, "--force"):
+                prepare_rag_eval.main(select_argv)
+            self.assertEqual(dev_out.read_text(encoding="utf-8"), original_dev)
+
+            # --force 지정 시 덮어쓰기를 허용한다.
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(prepare_rag_eval.main([*select_argv, "--force"]), 0)
+
+            out_dir = root / "out"
+            build_argv = [
+                "build-inputs",
+                "--prepared",
+                str(prepared),
+                "--split",
+                "dev",
+                "--ids",
+                str(dev_out),
+                "--preset",
+                "top1_p0",
+                "--out-dir",
+                str(out_dir),
+            ]
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(prepare_rag_eval.main(build_argv), 0)
+
+            # --force 없이 build-inputs 재실행 시 덮어쓰기를 차단해야 한다.
+            with self.assertRaisesRegex(ValueError, "--force"):
+                prepare_rag_eval.main(build_argv)
+
+            # --force 지정 시 build-inputs 덮어쓰기를 허용한다.
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(prepare_rag_eval.main([*build_argv, "--force"]), 0)
 
 
 if __name__ == "__main__":

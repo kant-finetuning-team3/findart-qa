@@ -6,7 +6,13 @@ from pathlib import Path
 from typing import Any
 
 from .catalog import check_key, corpus
-from .constants import ID_FILES, SCORING_VERSION, load_judge_prompt, load_policy
+from .constants import (
+    ID_FILES,
+    SCORING_VERSION,
+    get_config_dir,
+    load_judge_prompt,
+    load_policy,
+)
 from .io import digest, require, rows, text_hash, unique
 
 _LIMIT_FINISH_REASONS = frozenset({"length", "max_new_tokens", "max_tokens"})
@@ -30,9 +36,7 @@ def generation_meta(pred: dict[str, Any]) -> dict[str, Any]:
         )
 
     finish_reason = pred.get("finish_reason")
-    require(
-        finish_reason is None or isinstance(finish_reason, str), "Invalid finish_reason"
-    )
+    require(finish_reason is None or isinstance(finish_reason, str), "Invalid finish_reason")
 
     if finish_reason in _LIMIT_FINISH_REASONS:
         signal = "confirmed_limit"
@@ -62,9 +66,7 @@ def input_contexts(
     """모델에 실제로 전달된 순서 그대로의 입력 문맥 목록을 검증·정규화한다."""
     supplied = pred.get("contexts")
     if supplied is None:
-        require(
-            mode == "oracle", "RAG needs the exact ordered contexts sent, including []"
-        )
+        require(mode == "oracle", "RAG needs the exact ordered contexts sent, including []")
         doc_ids = pred.get("document_ids")
         require(
             doc_ids == [item["document_id"]],
@@ -99,10 +101,7 @@ def input_contexts(
     if mode == "oracle":
         expected_doc_id = item["document_id"]
         require(
-            contexts
-            == [
-                {"document_id": expected_doc_id, "text": docs[expected_doc_id]["text"]}
-            ],
+            contexts == [{"document_id": expected_doc_id, "text": docs[expected_doc_id]["text"]}],
             "Wrong oracle input",
         )
     return contexts
@@ -135,10 +134,7 @@ def _expected_document_flags(
         retrieved_ids = pred["retrieved_document_ids"]
         require(
             isinstance(retrieved_ids, list)
-            and all(
-                isinstance(doc_id, str) and bool(doc_id.strip())
-                for doc_id in retrieved_ids
-            ),
+            and all(isinstance(doc_id, str) and bool(doc_id.strip()) for doc_id in retrieved_ids),
             "Invalid retrieved document ID list",
         )
         retrieved = item["document_id"] in retrieved_ids
@@ -175,10 +171,11 @@ def packet(
     )
 
     key_checked = summary["human_reviewed"] == len(items)
+    cfg_dir = get_config_dir()
     protocol = {
         "key": summary["key_hash"],
-        "policy": digest(load_policy()),
-        "judge_prompt": text_hash(load_judge_prompt()),
+        "policy": digest(load_policy(cfg_dir)),
+        "judge_prompt": text_hash(load_judge_prompt(cfg_dir)),
         "scoring_version": SCORING_VERSION,
         "mode": mode,
         "split": key["split"],
@@ -212,15 +209,11 @@ def packet(
             )
 
         contexts = (
-            input_contexts(pred, mode, item, docs)
-            if status == "ok" or "contexts" in pred
-            else None
+            input_contexts(pred, mode, item, docs) if status == "ok" or "contexts" in pred else None
         )
 
         source_lines = source_text.splitlines()
-        source_scope = {
-            field: qa[qid][field] for field in _SCOPE_FIELDS if field in qa[qid]
-        }
+        source_scope = {field: qa[qid][field] for field in _SCOPE_FIELDS if field in qa[qid]}
         context_sources = [
             docs.get(ctx["document_id"], {}).get("source_references", [])
             for ctx in (contexts or [])
@@ -230,9 +223,7 @@ def packet(
             "source_scope": source_scope,
             "context_sources": context_sources,
             "key": {"facts": item["facts"], "notes": item.get("notes", "")},
-            "gold_evidence": [
-                source_lines[line_no - 1] for line_no in item["evidence_lines"]
-            ],
+            "gold_evidence": [source_lines[line_no - 1] for line_no in item["evidence_lines"]],
             "contexts": contexts,
             "answer": answer,
         }
@@ -263,9 +254,10 @@ def packet(
 def verify_packet(pack: dict[str, Any]) -> None:
     """패킷의 프로토콜 해시와 문항별 request_id가 현재 채점 규칙과 일치하는지 검증한다."""
     protocol = pack["protocol"]
+    cfg_dir = get_config_dir()
     require(
-        protocol["policy"] == digest(load_policy())
-        and protocol["judge_prompt"] == text_hash(load_judge_prompt())
+        protocol["policy"] == digest(load_policy(cfg_dir))
+        and protocol["judge_prompt"] == text_hash(load_judge_prompt(cfg_dir))
         and protocol["scoring_version"] == SCORING_VERSION
         and pack["key_checked"] == protocol["key_checked"],
         "Regenerate packet for current grading version",

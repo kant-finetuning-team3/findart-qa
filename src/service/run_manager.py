@@ -41,7 +41,7 @@ async def _close_async_iterator(stream: Any) -> None:
     if callable(aclose):
         try:
             await aclose()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.debug("비동기 스트림 aclose 정리 중 예외 무시: %s", exc)
         return
     close = getattr(stream, "close", None)
@@ -50,7 +50,7 @@ async def _close_async_iterator(stream: Any) -> None:
             maybe_coro = close()
             if inspect.isawaitable(maybe_coro):
                 await maybe_coro
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.debug("비동기 스트림 close 정리 중 예외 무시: %s", exc)
 
 
@@ -117,9 +117,7 @@ class ChatRunManager:
         """독립 asyncio.Task로 백그라운드 Run을 시작하고 run_id·run_token을 발급한다."""
         self._evict_expired()
 
-        active_count = sum(
-            1 for record in self._runs.values() if record.status == "running"
-        )
+        active_count = sum(1 for record in self._runs.values() if record.status == "running")
         if active_count >= self._max_concurrent_runs:
             logger.warning(
                 "동시 실행 Run 상한 도달 (active=%d, limit=%d)",
@@ -260,9 +258,7 @@ class ChatRunManager:
         self._evict_expired()
         record = self._runs.get(run_id)
         if record is None:
-            raise RunNotFoundError(
-                "이전 응답 연결이 만료되었거나 찾을 수 없습니다."
-            )
+            raise RunNotFoundError("이전 응답 연결이 만료되었거나 찾을 수 없습니다.")
         if not run_token or not hmac.compare_digest(record.run_token, run_token):
             raise RunForbiddenError("응답 연결 인증에 실패했습니다.")
         return record
@@ -353,7 +349,7 @@ class ChatRunManager:
             await _close_async_iterator(stream)
             await self._finalize_cancelled(record)
             raise
-        except Exception:  # noqa: BLE001
+        except Exception:
             logger.exception(
                 "백그라운드 응답 실행 중 예기치 않은 오류 (run_id=%s, thread_id=%s)",
                 record.run_id,
@@ -408,9 +404,7 @@ class ChatRunManager:
         finished = sorted(
             (record for record in self._runs.values() if record.status != "running"),
             key=lambda r: (
-                r.finished_monotonic
-                if r.finished_monotonic is not None
-                else r.created_monotonic,
+                r.finished_monotonic if r.finished_monotonic is not None else r.created_monotonic,
                 r.created_monotonic,
             ),
         )

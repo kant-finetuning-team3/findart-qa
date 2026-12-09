@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import socket
 import threading
@@ -14,6 +15,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import TracebackType
 from typing import Any, Self
+from unittest.mock import patch
 
 import httpx
 import uvicorn
@@ -40,10 +42,7 @@ def _sample_e2e_docs() -> list[dict[str, Any]]:
         "| 벌크 | 연결 | 1,337,434 | 1,007,669 |\n"
         "| 합계 | | 11,700,224 | 8,400,969 |\n"
     )
-    kia_text = (
-        "## 1. 생산실적\n"
-        "기아의 2024년 글로벌 총 생산실적은 2,792,385대이다.\n"
-    )
+    kia_text = "## 1. 생산실적\n기아의 2024년 글로벌 총 생산실적은 2,792,385대이다.\n"
     return [
         {
             "document_id": "doc_hmm_e2e_1",
@@ -126,10 +125,10 @@ class _LocalMockTutorServer:
         parent = self
 
         class _Handler(BaseHTTPRequestHandler):
-            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            def log_message(self, format: str, *args: Any) -> None:
                 return
 
-            def do_POST(self) -> None:  # noqa: N802
+            def do_POST(self) -> None:
                 length = int(self.headers.get("Content-Length", "0"))
                 raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
                 body = json.loads(raw)
@@ -173,7 +172,7 @@ class _LocalMockTutorServer:
                     }
                     try:
                         self.wfile.write(
-                            f"data: {json.dumps(payload, ensure_ascii=False)}\n\n".encode("utf-8")
+                            f"data: {json.dumps(payload, ensure_ascii=False)}\n\n".encode()
                         )
                         self.wfile.flush()
                     except (BrokenPipeError, ConnectionResetError):
@@ -188,7 +187,7 @@ class _LocalMockTutorServer:
                 }
                 try:
                     self.wfile.write(
-                        f"data: {json.dumps(done_payload, ensure_ascii=False)}\n\n".encode("utf-8")
+                        f"data: {json.dumps(done_payload, ensure_ascii=False)}\n\n".encode()
                     )
                     self.wfile.write(b"data: [DONE]\n\n")
                     self.wfile.flush()
@@ -218,6 +217,24 @@ def _playwright_available() -> bool:
     if importlib.util.find_spec("playwright") is None:
         return False
     return importlib.util.find_spec("playwright.sync_api") is not None
+
+
+def _is_e2e_required() -> bool:
+    """FINDART_REQUIRE_E2E 환경변수가 명시적 강제 모드로 설정되었는지 확인한다."""
+    raw = os.environ.get("FINDART_REQUIRE_E2E", "").strip().lower()
+    return raw in {"1", "true", "yes", "on"}
+
+
+def _ensure_playwright_or_skip(test_case: unittest.TestCase, reason: str) -> None:
+    """Playwright 미설치 시 FINDART_REQUIRE_E2E 설정에 따라 명시적 실패 또는 건너뛰기를 수행한다."""
+    if _playwright_available():
+        return
+    if _is_e2e_required():
+        test_case.fail(
+            f"FINDART_REQUIRE_E2E=1 모드에서 Playwright가 필요합니다({reason}). "
+            "설치 방법: `uv sync --extra e2e && uv run playwright install chromium`"
+        )
+    test_case.skipTest(reason)
 
 
 def _pick_free_port() -> int:
@@ -371,11 +388,29 @@ class E2EDemoSmokeTests(unittest.TestCase):
         dockerfile_text = (DEPLOYMENT_DIR / "Dockerfile.api").read_text(encoding="utf-8")
         self.assertIn("FROM node:22-alpine", dockerfile_text)
         self.assertIn("FROM python:3.12-slim", dockerfile_text)
+        self.assertIn("ghcr.io/astral-sh/uv:0.12.5", dockerfile_text)
+        self.assertIn("uv.lock", dockerfile_text)
+        self.assertIn("uv sync --locked --no-dev", dockerfile_text)
+        self.assertIn('PATH="/app/.venv/bin:$PATH"', dockerfile_text)
+        self.assertNotIn("pip install", dockerfile_text)
         self.assertIn("10001", dockerfile_text)
         self.assertIn("USER 10001:10001", dockerfile_text)
         self.assertIn("src.service.app:app", dockerfile_text)
 
-        compose = yaml.safe_load((DEPLOYMENT_DIR / "compose.production.yaml").read_text(encoding="utf-8"))
+        ci_workflow = yaml.safe_load(
+            (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        )
+        verify_steps = ci_workflow["jobs"]["verify"]["steps"]
+        ci_runs = "\n".join(str(step.get("run", "")) for step in verify_steps)
+        self.assertIn("uv sync --locked --no-default-groups --group ci", ci_runs)
+        self.assertIn("uv run ruff check src scripts tests tests_service", ci_runs)
+        self.assertIn("uv run ruff format --check src scripts tests tests_service", ci_runs)
+        self.assertIn("npm --prefix web run build", ci_runs)
+        self.assertIn("scripts/verify_live_hf_endpoint.py --mock-local", ci_runs)
+
+        compose = yaml.safe_load(
+            (DEPLOYMENT_DIR / "compose.production.yaml").read_text(encoding="utf-8")
+        )
         svc = compose["services"]["findart-api"]
         self.assertNotIn("ports", svc)
         self.assertTrue(svc["read_only"])
@@ -403,7 +438,10 @@ class E2EDemoSmokeTests(unittest.TestCase):
 
     def test_fullstack_resumable_run_disconnect_resume_cancel_and_sqlite_fallback(self) -> None:
         """재개 가능 Runs API의 중간 끊김·after 재개·명시적 중단·만료 시 SQLite 스레드 복구를 E2E 검증한다."""
-        with TemporaryDirectory() as tmp_raw, _LocalMockTutorServer(chunk_delay_sec=0.06) as mock_tutor:
+        with (
+            TemporaryDirectory() as tmp_raw,
+            _LocalMockTutorServer(chunk_delay_sec=0.06) as mock_tutor,
+        ):
             tmp_dir = Path(tmp_raw)
             app = self._build_app(tmp_dir, mock_tutor.base_url)
             port = _pick_free_port()
@@ -543,12 +581,18 @@ class E2EDemoSmokeTests(unittest.TestCase):
                 self.assertEqual(recovered["turns"][0]["trace_id"], done_trace_id)
                 self.assertIn("10,147,727", recovered["turns"][0]["answer"])
 
-    @unittest.skipUnless(_playwright_available(), "Playwright 파이썬 패키지가 설치되지 않아 새로고침 재개 브라우저 스모크를 건너뜁니다.")
     def test_playwright_reload_during_stream_recovery_smoke(self) -> None:
         """Playwright Chromium으로 스트리밍 도중 브라우저 새로고침 시 답변 자동 재개 복구를 검증한다."""
+        _ensure_playwright_or_skip(
+            self,
+            "Playwright 파이썬 패키지가 설치되지 않아 새로고침 재개 브라우저 스모크를 건너뜁니다.",
+        )
         from playwright.sync_api import sync_playwright  # type: ignore[import-not-found]
 
-        with TemporaryDirectory() as tmp_raw, _LocalMockTutorServer(chunk_delay_sec=0.15) as mock_tutor:
+        with (
+            TemporaryDirectory() as tmp_raw,
+            _LocalMockTutorServer(chunk_delay_sec=0.15) as mock_tutor,
+        ):
             app = self._build_app(Path(tmp_raw), mock_tutor.base_url)
             port = _pick_free_port()
             config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
@@ -569,9 +613,9 @@ class E2EDemoSmokeTests(unittest.TestCase):
                         page_errors: list[str] = []
                         page.on(
                             "console",
-                            lambda msg: console_errors.append(msg.text)
-                            if msg.type == "error"
-                            else None,
+                            lambda msg: (
+                                console_errors.append(msg.text) if msg.type == "error" else None
+                            ),
                         )
                         page.on("pageerror", lambda err: page_errors.append(str(err)))
                         page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
@@ -604,9 +648,12 @@ class E2EDemoSmokeTests(unittest.TestCase):
                 server.should_exit = True
                 server_thread.join(timeout=5.0)
 
-    @unittest.skipUnless(_playwright_available(), "Playwright 파이썬 패키지가 설치되지 않아 헤드리스 브라우저 스모크를 건너뜁니다.")
     def test_playwright_desktop_and_mobile_viewport_smoke(self) -> None:
         """Playwright Chromium이 사용 가능할 때 데스크톱/모바일 뷰포트 오버플로우와 콘솔 오류 0건을 검증한다."""
+        _ensure_playwright_or_skip(
+            self,
+            "Playwright 파이썬 패키지가 설치되지 않아 헤드리스 브라우저 스모크를 건너뜁니다.",
+        )
         from playwright.sync_api import sync_playwright  # type: ignore[import-not-found]
 
         with TemporaryDirectory() as tmp_raw, _LocalMockTutorServer() as mock_tutor:
@@ -631,17 +678,24 @@ class E2EDemoSmokeTests(unittest.TestCase):
                             page_errors: list[str] = []
                             page.on(
                                 "console",
-                                lambda msg: console_errors.append(msg.text)
-                                if msg.type == "error"
-                                else None,
+                                lambda msg, errs=console_errors: (
+                                    errs.append(msg.text) if msg.type == "error" else None
+                                ),
                             )
-                            page.on("pageerror", lambda err: page_errors.append(str(err)))
+                            page.on(
+                                "pageerror",
+                                lambda err, errs=page_errors: errs.append(str(err)),
+                            )
                             page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
                             overflow = page.evaluate(
                                 "() => document.documentElement.scrollWidth > window.innerWidth"
                             )
-                            self.assertFalse(overflow, f"뷰포트 {width}x{height}에서 가로 오버플로우 발생")
-                            self.assertEqual(console_errors, [], f"콘솔 오류 발생: {console_errors}")
+                            self.assertFalse(
+                                overflow, f"뷰포트 {width}x{height}에서 가로 오버플로우 발생"
+                            )
+                            self.assertEqual(
+                                console_errors, [], f"콘솔 오류 발생: {console_errors}"
+                            )
                             self.assertEqual(page_errors, [], f"페이지 예외 발생: {page_errors}")
                             page.close()
                     finally:
@@ -701,11 +755,14 @@ class E2EDemoSmokeTests(unittest.TestCase):
                 self.assertGreater(len(diag["candidates"]), 0)
                 self.assertTrue(bool(diag.get("thinking_text")))
 
-    @unittest.skipUnless(_playwright_available(), "Playwright 파이썬 패키지가 설치되지 않아 점검 모드 온디맨드 Hydration 브라우저 스모크를 건너뜁니다.")
     def test_playwright_normal_mode_then_debug_mode_hydrates_diagnostics_smoke(
         self,
     ) -> None:
         """Playwright로 일반 모드 질문 완료 후 점검 모드 PIN 인증 시 과거 턴 진단이 자동 채워지는지 검증한다."""
+        _ensure_playwright_or_skip(
+            self,
+            "Playwright 파이썬 패키지가 설치되지 않아 점검 모드 온디맨드 Hydration 브라우저 스모크를 건너뜁니다.",
+        )
         from playwright.sync_api import sync_playwright  # type: ignore[import-not-found]
 
         with TemporaryDirectory() as tmp_raw, _LocalMockTutorServer() as mock_tutor:
@@ -729,9 +786,9 @@ class E2EDemoSmokeTests(unittest.TestCase):
                         page_errors: list[str] = []
                         page.on(
                             "console",
-                            lambda msg: console_errors.append(msg.text)
-                            if msg.type == "error"
-                            else None,
+                            lambda msg: (
+                                console_errors.append(msg.text) if msg.type == "error" else None
+                            ),
                         )
                         page.on("pageerror", lambda err: page_errors.append(str(err)))
                         page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
@@ -767,6 +824,37 @@ class E2EDemoSmokeTests(unittest.TestCase):
             finally:
                 server.should_exit = True
                 server_thread.join(timeout=5.0)
+
+    def test_findart_require_e2e_fails_explicitly_when_playwright_absent(self) -> None:
+        """FINDART_REQUIRE_E2E=1이고 Playwright가 미설치이면 설치 안내와 함께 명시적으로 실패해야 한다."""
+        with (
+            patch.dict(os.environ, {"FINDART_REQUIRE_E2E": "1"}, clear=False),
+            patch.object(
+                __import__(__name__, fromlist=["_playwright_available"]),
+                "_playwright_available",
+                return_value=False,
+            ),
+            self.assertRaises(AssertionError) as ctx,
+        ):
+            _ensure_playwright_or_skip(self, "Playwright 미설치 테스트")
+        msg = str(ctx.exception)
+        self.assertIn("FINDART_REQUIRE_E2E=1", msg)
+        self.assertIn("playwright install chromium", msg)
+
+    def test_findart_require_e2e_skips_gracefully_when_unset(self) -> None:
+        """FINDART_REQUIRE_E2E가 미설정이고 Playwright가 미설치이면 기존처럼 안전하게 건너뛰어야 한다."""
+        env_without = {k: v for k, v in os.environ.items() if k != "FINDART_REQUIRE_E2E"}
+        with (
+            patch.dict(os.environ, env_without, clear=True),
+            patch.object(
+                __import__(__name__, fromlist=["_playwright_available"]),
+                "_playwright_available",
+                return_value=False,
+            ),
+            self.assertRaises(unittest.SkipTest) as ctx,
+        ):
+            _ensure_playwright_or_skip(self, "Playwright 미설치 건너뛰기 테스트")
+        self.assertIn("건너뛰기", str(ctx.exception))
 
 
 if __name__ == "__main__":

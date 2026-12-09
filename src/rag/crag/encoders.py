@@ -6,8 +6,17 @@ import os
 import threading
 from functools import lru_cache
 from typing import Any, Protocol, runtime_checkable
+from urllib.parse import urlparse
 
 import numpy as np
+
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def _is_loopback_url(url: str) -> bool:
+    """URL 호스트가 로컬 루프백(127.0.0.1/localhost/::1)인지 판별한다."""
+    host = (urlparse(url).hostname or "").strip().lower()
+    return host in _LOOPBACK_HOSTS
 
 
 @runtime_checkable
@@ -136,18 +145,27 @@ class OpenAIDenseEncoder:
         if client is not None:
             self._client = client
         else:
+            import httpx
             from openai import OpenAI
 
             resolved_key = api_key or self.cfg.get("api_key") or os.getenv("OPENAI_API_KEY")
             if not resolved_key:
                 raise ValueError("OpenAIDenseEncoder 사용 시 OPENAI_API_KEY가 필요합니다.")
+            resolved_timeout = float(self.cfg.get("timeout", timeout))
             client_kwargs: dict[str, Any] = {
                 "api_key": resolved_key,
-                "timeout": float(self.cfg.get("timeout", timeout)),
+                "timeout": resolved_timeout,
             }
-            resolved_base_url = base_url or self.cfg.get("base_url")
+            resolved_base_url = base_url or self.cfg.get("base_url") or os.getenv("OPENAI_BASE_URL")
             if resolved_base_url:
-                client_kwargs["base_url"] = str(resolved_base_url)
+                resolved_base_url_str = str(resolved_base_url)
+                client_kwargs["base_url"] = resolved_base_url_str
+                if _is_loopback_url(resolved_base_url_str):
+                    # 로컬 루프백 서버 호출은 시스템 HTTP_PROXY 영향을 받지 않도록 trust_env=False를 적용한다.
+                    client_kwargs["http_client"] = httpx.Client(
+                        timeout=resolved_timeout,
+                        trust_env=False,
+                    )
             self._client = OpenAI(**client_kwargs)
 
     def _request_embeddings(self, texts: list[str]) -> np.ndarray:
@@ -190,12 +208,7 @@ def build_dense_encoder(
     **kwargs: Any,
 ) -> DenseEncoder:
     """설정의 backend 값에 따라 KureEncoder 또는 OpenAIDenseEncoder를 생성한다."""
-    raw_backend = (
-        backend
-        or dense_cfg.get("backend")
-        or os.getenv("DENSE_BACKEND")
-        or "kure"
-    )
+    raw_backend = backend or dense_cfg.get("backend") or os.getenv("DENSE_BACKEND") or "kure"
     resolved = str(raw_backend).strip().lower()
     if resolved in {"kure", "kure-v3", "kure-v2", "kure-v1", "local", "sentence-transformers"}:
         return KureEncoder(dense_cfg, device=device)

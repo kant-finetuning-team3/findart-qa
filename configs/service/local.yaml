@@ -10,6 +10,3 @@ observability:
 
 security:
   require_debug_pin: false
-
-paths:
-  dense_cache_dir: "data/experiments/u_10o0o/rag_adaptive_crag/vectors"

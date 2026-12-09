@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Iterable
-import re
 from typing import Any
 
 from .constants import FAIL, FULL, GRADES, JUDGE_MODES, PARTIAL, SCORING_VERSION
@@ -75,9 +75,7 @@ def is_stripped_header_artifact(
     return len(body) < _SHORT_HEADERLESS_BODY_LIMIT
 
 
-def human_sheet(
-    pack: dict[str, Any], ids: list[int] | None = None
-) -> list[dict[str, Any]]:
+def human_sheet(pack: dict[str, Any], ids: list[int] | None = None) -> list[dict[str, Any]]:
     """검증된 패킷 내 'ok' 문항을 대상으로 블라인드 사람 검수 시트 템플릿을 생성한다."""
     verify_packet(pack)
     indexed = unique(pack["cases"], "question_id")
@@ -109,9 +107,7 @@ def human_sheet(
 def human_decision(case: dict[str, Any], row: dict[str, Any]) -> dict[str, Any]:
     """단일 문항에 대해 작성 완료된 사람 판정 레코드를 검증하고 추출한다."""
     require(
-        row["grade"] in GRADES
-        and bool(row["reviewed_by"].strip())
-        and bool(row["reason"].strip()),
+        row["grade"] in GRADES and bool(row["reviewed_by"].strip()) and bool(row["reason"].strip()),
         "Human decision needs a grade, reviewer and reason",
     )
     require(
@@ -174,9 +170,7 @@ def agreement(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "exact": sum(matrix[g, g] for g in GRADES),
         "auto_full_human_fail": matrix[FULL, FAIL],
         "matrix_auto_to_human": {
-            auto_grade: {
-                human_grade: matrix[auto_grade, human_grade] for human_grade in GRADES
-            }
+            auto_grade: {human_grade: matrix[auto_grade, human_grade] for human_grade in GRADES}
             for auto_grade in GRADES
         },
     }
@@ -206,9 +200,7 @@ def _score_case(
         "context_digest": None if contexts is None else digest(contexts),
         "expected_document": case["expected_document"],
         "generation": case["generation"],
-        "stripped_header_artifact": is_stripped_header_artifact(
-            case["task"]["question"], contexts
-        ),
+        "stripped_header_artifact": is_stripped_header_artifact(case["task"]["question"], contexts),
         "status": status,
         "auto": None,
         "human": None,
@@ -265,18 +257,13 @@ def score(
         )
         judge_mode = reviews["judge"].get("judge_mode", "hybrid")
         require(judge_mode in JUDGE_MODES, f"Unknown judge mode: {judge_mode}")
-    require(
-        reviews["protocol"] == pack["protocol"], "Reviews use another grading protocol"
-    )
+    require(reviews["protocol"] == pack["protocol"], "Reviews use another grading protocol")
 
     auto_by_request = unique(reviews["rows"], "request_id")
     human_by_request = unique(overrides or [], "request_id")
-    ok_request_ids = {
-        case["request_id"] for case in pack["cases"] if case["status"] == "ok"
-    }
+    ok_request_ids = {case["request_id"] for case in pack["cases"] if case["status"] == "ok"}
     require(
-        set(auto_by_request) <= ok_request_ids
-        and set(human_by_request) <= ok_request_ids,
+        set(auto_by_request) <= ok_request_ids and set(human_by_request) <= ok_request_ids,
         "Review refers to a stale or unknown answer",
     )
 
@@ -286,9 +273,7 @@ def score(
         for case in pack["cases"]
     ]
     pending_ids = (
-        row["question_id"]
-        for row in scored_rows
-        if row["status"] == "ok" and row["grade"] is None
+        row["question_id"] for row in scored_rows if row["status"] == "ok" and row["grade"] is None
     )
     return {
         "protocol": pack["protocol"],
@@ -307,9 +292,7 @@ def score(
 
 def counts(rows: list[dict[str, Any]], layer: str | None = None) -> dict[str, Any]:
     """전체 문항 분모를 기준으로 등급별 건수와 완전 충족률을 집계한다."""
-    values = [
-        (row.get(layer) or {}).get("grade") if layer else row["grade"] for row in rows
-    ]
+    values = [(row.get(layer) or {}).get("grade") if layer else row["grade"] for row in rows]
     hist = Counter(values)
     total = len(rows)
     return {
@@ -319,7 +302,7 @@ def counts(rows: list[dict[str, Any]], layer: str | None = None) -> dict[str, An
         "insufficient": hist[FAIL],
         "execution_failures": sum(row["status"] != "ok" for row in rows),
         "pending": sum(
-            row["status"] == "ok" and value is None for row, value in zip(rows, values)
+            row["status"] == "ok" and value is None for row, value in zip(rows, values, strict=True)
         ),
         "full_rate": hist[FULL] / total if total else None,
     }
@@ -332,21 +315,15 @@ def rag_breakdown(rows: list[dict[str, Any]]) -> dict[str, Any]:
         (row.get("expected_document") or {}).get("retrieved") is True for row in rows
     )
     in_contexts_rows = [
-        row
-        for row in rows
-        if (row.get("expected_document") or {}).get("in_contexts") is True
+        row for row in rows if (row.get("expected_document") or {}).get("in_contexts") is True
     ]
     sufficient_rows = [row for row in rows if row.get("coverage") == "sufficient"]
-    insufficient_rows = [
-        row for row in rows if row.get("coverage") in _INSUFFICIENT_COVERAGES
-    ]
+    insufficient_rows = [row for row in rows if row.get("coverage") in _INSUFFICIENT_COVERAGES]
 
     in_contexts_count = len(in_contexts_rows)
     sufficient_count = len(sufficient_rows)
     insufficient_total = len(insufficient_rows)
-    grounded_count = sum(
-        row.get("grounding") == "grounded" for row in insufficient_rows
-    )
+    grounded_count = sum(row.get("grounding") == "grounded" for row in insufficient_rows)
     unsupported_minor_count = sum(
         row.get("grounding") == "unsupported_minor" for row in insufficient_rows
     )
@@ -369,9 +346,7 @@ def rag_breakdown(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "abstention_given_insufficient": {
             "total": insufficient_total,
             "grounded_count": grounded_count,
-            "grounded_rate": (
-                grounded_count / insufficient_total if insufficient_total else None
-            ),
+            "grounded_rate": (grounded_count / insufficient_total if insufficient_total else None),
             "unsupported_minor_count": unsupported_minor_count,
             "unsupported_core_count": unsupported_core_count,
             "hallucination_rate": (
@@ -385,9 +360,7 @@ def rag_breakdown(rows: list[dict[str, Any]]) -> dict[str, Any]:
 
 def clean_subset(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """원천 헤더 절단 불능 문항을 제외한 유효 문항(Clean-N) 기준 점수를 보조 집계한다."""
-    excluded_ids = sorted(
-        row["question_id"] for row in rows if row.get("stripped_header_artifact")
-    )
+    excluded_ids = sorted(row["question_id"] for row in rows if row.get("stripped_header_artifact"))
     clean_rows = [row for row in rows if not row.get("stripped_header_artifact")]
     return {
         "excluded_count": len(excluded_ids),
@@ -396,18 +369,14 @@ def clean_subset(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def _summarize_side(
-    side_rows: dict[int, dict[str, Any]], panel_ids: list[int]
-) -> dict[str, Any]:
+def _summarize_side(side_rows: dict[int, dict[str, Any]], panel_ids: list[int]) -> dict[str, Any]:
     all_rows = list(side_rows.values())
     return {
         "adjudicated": counts(all_rows),
         "automatic": counts(all_rows, "auto"),
         "human_panel": counts([side_rows[qid] for qid in panel_ids], "human"),
         "agreement": agreement(all_rows),
-        "diagnostics": dict(
-            Counter(tag for row in all_rows for tag in row["diagnostics"])
-        ),
+        "diagnostics": dict(Counter(tag for row in all_rows for tag in row["diagnostics"])),
         "rag_breakdown": rag_breakdown(all_rows),
         "clean_subset": clean_subset(all_rows),
     }
@@ -422,14 +391,11 @@ def _pair_bucket(base_grade: str | None, candidate_grade: str | None) -> str:
     }[(base_grade == FULL, candidate_grade == FULL)]
 
 
-def compare(
-    base: dict[str, Any], candidate: dict[str, Any], scope: str = "sft"
-) -> dict[str, Any]:
+def compare(base: dict[str, Any], candidate: dict[str, Any], scope: str = "sft") -> dict[str, Any]:
     """전체 문항 분모를 유지하면서 기준선과 후보 두 채점 결과를 문항 단위로 짝비교한다."""
     require(scope in {"sft", "pipeline"}, "Invalid comparison scope")
     require(
-        base["protocol"] == candidate["protocol"]
-        and base["judge"] == candidate["judge"],
+        base["protocol"] == candidate["protocol"] and base["judge"] == candidate["judge"],
         "Use the same key, mode, judge model, revision, prompt and settings for both",
     )
     require(
@@ -439,9 +405,7 @@ def compare(
 
     left = unique(base["questions"], "question_id")
     right = unique(candidate["questions"], "question_id")
-    require(
-        bool(left) and left.keys() == right.keys(), "Question lists differ or are empty"
-    )
+    require(bool(left) and left.keys() == right.keys(), "Question lists differ or are empty")
 
     pairs: dict[str, list[int]] = {
         "both": [],
@@ -456,10 +420,7 @@ def compare(
 
     for qid, base_row in left.items():
         cand_row = right[qid]
-        if (
-            base_row["context_digest"] is not None
-            and cand_row["context_digest"] is not None
-        ):
+        if base_row["context_digest"] is not None and cand_row["context_digest"] is not None:
             if base_row["context_digest"] != cand_row["context_digest"]:
                 require(
                     scope == "pipeline",
@@ -484,10 +445,7 @@ def compare(
         if base_row["human"] and cand_row["human"]:
             human_panel_ids.append(qid)
 
-        if any(
-            row["grade"] is None and row["status"] == "ok"
-            for row in (base_row, cand_row)
-        ):
+        if any(row["grade"] is None and row["status"] == "ok" for row in (base_row, cand_row)):
             pairs["pending"].append(qid)
         else:
             pairs[_pair_bucket(base_row["grade"], cand_row["grade"])].append(qid)
@@ -500,8 +458,7 @@ def compare(
         "pairs": pairs,
         "different_context_ids": changed_contexts,
         "coverage_disagreements": conflicting_coverage,
-        "automatic_complete": base["automatic_complete"]
-        and candidate["automatic_complete"],
+        "automatic_complete": base["automatic_complete"] and candidate["automatic_complete"],
         "review_needed": needed,
         "human_pairs": len(human_panel_ids),
         "human_ids": human_panel_ids,

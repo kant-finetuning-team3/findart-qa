@@ -21,14 +21,25 @@ service = [
     "httpx",
     "python-dotenv",
     "langgraph",
-    "langchain-core",
     "openai",
     "langfuse",
 ]
 dense-local = ["sentence-transformers"]
+e2e = ["playwright"]
 
 [dependency-groups]
-dev = ["findart-qa[experiments,service,dense-local]"]
+lint = ["ruff>=0.11"]
+ci = ["findart-qa[experiments,service]", { include-group = "lint" }]
+dev = ["findart-qa[experiments,service,dense-local]", { include-group = "lint" }]
 
 [tool.setuptools.packages.find]
 include = ["src*"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+exclude = ["experimentals", "data", "runtime", "web"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "UP", "B", "SIM", "RUF"]
+ignore = ["E501", "RUF001", "RUF002", "RUF003"]

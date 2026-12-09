@@ -5,6 +5,7 @@ import {
   MAX_SOURCE_PANEL_WIDTH,
   MIN_SOURCE_PANEL_WIDTH,
   clampSourcePanelWidth,
+  dedupeCitationMeta,
   formatSnippetPreview,
   groupHighlightedBlocks,
   isLineRangeOverlapping,
@@ -106,6 +107,43 @@ test("parseInlineTokens allows safe http/https/mailto links and blocks javascrip
   const unsafe = parseInlineTokens("위험 [클릭](javascript:alert(1)) 및 [데이터](data:text/html,hi)");
   assert.equal(unsafe.some((t) => t.type === "link"), false);
   assert.equal(collectText(unsafe), "위험 클릭 및 데이터");
+});
+
+test("parseInlineTokens and formatSnippetPreview handle CommonMark angle-bracketed URLs and block unsafe schemes", () => {
+  const skUrl = "https://www.skhynix.com/ir/UI-FR-IR12_T6";
+  const angleLinkMd = `참고: [<${skUrl}>](<${skUrl}>) 확인`;
+  const tokens = parseInlineTokens(angleLinkMd);
+  const linkToken = tokens.find((t) => t.type === "link");
+  assert.ok(linkToken && linkToken.type === "link");
+  assert.equal(linkToken.href, skUrl);
+  assert.equal(linkToken.label, skUrl);
+  assert.equal(collectText(tokens), `참고: ${skUrl} 확인`);
+
+  const snippet = formatSnippetPreview(angleLinkMd);
+  assert.equal(snippet, `참고: ${skUrl} 확인`);
+
+  const unsafeAngle = parseInlineTokens(
+    "차단 [<javascript:alert(1)>](<javascript:alert(1)>) 및 [링크](<javascript:void(0)>)",
+  );
+  assert.equal(unsafeAngle.some((t) => t.type === "link"), false);
+  assert.equal(collectText(unsafeAngle), "차단 <javascript:alert(1)> 및 링크");
+});
+
+test("parseMarkdownBlocks strips redundant double bullets '- \\-' while preserving inline escaped hyphens", () => {
+  const md = [
+    "- \\- SK하이닉스 이사회 내 위원회 구성 현황",
+    "- **※ 관련공시**: \\-",
+  ].join("\n");
+
+  const blocks = parseMarkdownBlocks(md, 1);
+  assert.equal(blocks.length, 1);
+  assert.equal(blocks[0]?.type, "list");
+  if (blocks[0]?.type === "list") {
+    assert.equal(blocks[0].items.length, 2);
+    assert.equal(blocks[0].items[0]?.text, "SK하이닉스 이사회 내 위원회 구성 현황");
+    assert.equal(blocks[0].items[1]?.text, "**※ 관련공시**: \\-");
+    assert.equal(collectText(parseInlineTokens(blocks[0].items[1]!.text)), "※ 관련공시: -");
+  }
 });
 
 test("parseMarkdownBlocks preserves nested indented bullet depths", () => {
@@ -241,12 +279,60 @@ test("groupHighlightedBlocks merges contiguous multi-block+table spans and separ
   assert.equal(isLineRangeOverlapping(3, 8, [9, 12]), false);
 });
 
-test("clampSourcePanelWidth enforces min/max bounds and viewport chat-area headroom", () => {
-  assert.equal(clampSourcePanelWidth(Number.NaN), DEFAULT_SOURCE_PANEL_WIDTH);
-  assert.equal(clampSourcePanelWidth(120), MIN_SOURCE_PANEL_WIDTH);
-  assert.equal(clampSourcePanelWidth(1200), MAX_SOURCE_PANEL_WIDTH);
+test("clampSourcePanelWidth enforces updated 540 default, 380~780 bounds, and 360px chat headroom", () => {
+  assert.equal(DEFAULT_SOURCE_PANEL_WIDTH, 540);
+  assert.equal(MIN_SOURCE_PANEL_WIDTH, 380);
+  assert.equal(MAX_SOURCE_PANEL_WIDTH, 780);
+  assert.equal(clampSourcePanelWidth(Number.NaN), 540);
+  assert.equal(clampSourcePanelWidth(120), 380);
+  assert.equal(clampSourcePanelWidth(1200), 780);
   // 좁은 뷰포트(900px)에서는 채팅 본문 최소폭(360px)을 남겨 540px 이하로 제한
   assert.equal(clampSourcePanelWidth(700, 900), 540);
-  // 매우 좁은 뷰포트에서도 최소 패널폭(360px) 하한 유지
-  assert.equal(clampSourcePanelWidth(500, 600), MIN_SOURCE_PANEL_WIDTH);
+  // 매우 좁은 뷰포트에서도 최소 패널폭(380px) 하한 유지
+  assert.equal(clampSourcePanelWidth(500, 600), 380);
+});
+
+test("dedupeCitationMeta suppresses redundant heading, line span, and docTitle-contained meta badges", () => {
+  // 1. headingLabel === spanText ('1~2행' / '1~2행') -> spanText 숨김
+  assert.deepEqual(
+    dedupeCitationMeta({
+      docTitle: "SK하이닉스 2024 사업보고서",
+      headingLabel: "1~2행",
+      spanText: "1~2행",
+    }),
+    {
+      headingLabel: "1~2행",
+      spanText: null,
+      metaBadge: null,
+    },
+  );
+
+  // 2. headingLabel이 spanText를 포함 ('배당 정책 (10~20행)' / '10~20행') -> spanText 숨김
+  assert.deepEqual(
+    dedupeCitationMeta({
+      docTitle: "HMM 2024 사업보고서",
+      headingLabel: "배당 정책 (10~20행)",
+      spanText: "10~20행",
+    }),
+    {
+      headingLabel: "배당 정책 (10~20행)",
+      spanText: null,
+      metaBadge: null,
+    },
+  );
+
+  // 3. docTitle이 metaBadge를 포함 ('SK하이닉스 사업보고서' / 'SK하이닉스') -> metaBadge 숨김
+  assert.deepEqual(
+    dedupeCitationMeta({
+      docTitle: "SK하이닉스 사업보고서",
+      headingLabel: "이사회 현황",
+      spanText: "30~45행",
+      metaBadge: "SK하이닉스",
+    }),
+    {
+      headingLabel: "이사회 현황",
+      spanText: "30~45행",
+      metaBadge: null,
+    },
+  );
 });

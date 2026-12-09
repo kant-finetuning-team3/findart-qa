@@ -172,26 +172,34 @@ test("findSiblingCitations returns numbered sibling list for active citation", (
   assert.deepEqual(findSiblingCitations(citations, null), []);
 });
 
-test("RagCitationTree truncates snippet previews cleanly without line-clamp + block Tailwind conflict", () => {
-  const src = readFileSync(
+test("RagCitationTree and RagChatWorkspace have zero Tailwind v4 line-clamp + block conflicts", () => {
+  const filesToCheck = [
+    "src/components/rag/RagCitationTree.tsx",
+    "src/components/rag/RagChatWorkspace.tsx",
+  ];
+
+  for (const relPath of filesToCheck) {
+    const src = readFileSync(resolve(process.cwd(), relPath), "utf8");
+    const classMatches = [...src.matchAll(/className="([^"]+)"/g)].map((m) => m[1]);
+
+    for (const cls of classMatches) {
+      const tokens = cls.split(/\s+/);
+      const hasLineClamp = tokens.some((t) => /^line-clamp-\d+$/.test(t));
+      const hasBlock = tokens.includes("block");
+      assert.equal(
+        hasLineClamp && hasBlock,
+        false,
+        `Tailwind v4 conflict in ${relPath}: 'block' overrides 'line-clamp-*' display:-webkit-box in "${cls}"`,
+      );
+    }
+  }
+
+  const treeSrc = readFileSync(
     resolve(process.cwd(), "src/components/rag/RagCitationTree.tsx"),
     "utf8",
   );
-  const classMatches = [...src.matchAll(/className="([^"]+)"/g)].map((m) => m[1]);
-
-  for (const cls of classMatches) {
-    const tokens = cls.split(/\s+/);
-    const hasLineClamp = tokens.some((t) => /^line-clamp-\d+$/.test(t));
-    const hasBlock = tokens.includes("block");
-    assert.equal(
-      hasLineClamp && hasBlock,
-      false,
-      `Tailwind v4 conflict: 'block' overrides 'line-clamp-*' display:-webkit-box in "${cls}"`,
-    );
-  }
-
   const previewTagMatches = [
-    ...src.matchAll(/<span\s+className="([^"]+)"[^>]*>\s*\{preview\}\s*<\/span>/g),
+    ...treeSrc.matchAll(/<span\s+className="([^"]+)"[^>]*>\s*\{preview\}\s*<\/span>/g),
   ];
   assert.ok(
     previewTagMatches.length >= 2,

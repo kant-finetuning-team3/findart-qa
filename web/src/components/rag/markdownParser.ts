@@ -1,8 +1,8 @@
 import type { RagHighlightTarget } from "./types";
 
-export const DEFAULT_SOURCE_PANEL_WIDTH = 480;
-export const MIN_SOURCE_PANEL_WIDTH = 360;
-export const MAX_SOURCE_PANEL_WIDTH = 760;
+export const DEFAULT_SOURCE_PANEL_WIDTH = 540;
+export const MIN_SOURCE_PANEL_WIDTH = 380;
+export const MAX_SOURCE_PANEL_WIDTH = 780;
 const MIN_CHAT_MAIN_WIDTH = 360;
 
 const ASCII_PUNCTUATION = new Set(
@@ -123,8 +123,11 @@ export function formatSnippetPreview(snippet: string): string {
   if (!snippet) return "";
   // 1. <br>/<br/> 및 잘린 끝단 <br 조각을 먼저 공백으로 치환
   let out = snippet.replace(BR_TAG_RE, " ").replace(TRAILING_BROKEN_BR_RE, " ");
-  // 2. 마크다운 링크 [text](url) -> text
-  out = out.replace(/\[([^\]]+)\]\((?:[^)\s]+(?:\s+"[^"]*")?)\)/g, "$1");
+  // 2. 마크다운 링크 [text](url) 및 CommonMark [text](<url>) -> text
+  out = out.replace(
+    /\[([^\]]+)\]\((?:<[^>\r\n]+>|[^)\s]+)(?:\s+"[^"]*")?\)/g,
+    "$1",
+  );
   // 3. 자동 링크 <https?://...> / <mailto:...> -> URL / 이메일 텍스트
   out = out.replace(/<(https?:\/\/[^\s<>]+)>/gi, "$1");
   out = out.replace(/<mailto:([^\s<>]+)>/gi, "$1");
@@ -175,6 +178,24 @@ function isSafeLinkHref(rawHref: string): boolean {
     lower.startsWith("https://") ||
     lower.startsWith("mailto:")
   );
+}
+
+function extractLinkHref(rawTarget: string): string {
+  const trimmed = rawTarget.trim();
+  if (trimmed.startsWith("<")) {
+    const closeAngle = trimmed.indexOf(">");
+    if (closeAngle > 1) {
+      return trimmed.slice(1, closeAngle).trim();
+    }
+  }
+  return trimmed.split(/\s+/)[0] ?? "";
+}
+
+function unwrapAngleUrlLabel(rawLabel: string): string | null {
+  const match = /^<((?:https?:\/\/|mailto:)[^\s<>]+)>$/i.exec(rawLabel.trim());
+  if (!match) return null;
+  const inner = match[1];
+  return inner.toLowerCase().startsWith("mailto:") ? inner.slice(7) : inner;
 }
 
 function findUnescapedChar(text: string, target: string, startIdx: number): number {
@@ -342,20 +363,30 @@ export function parseInlineTokens(text: string): RagInlineToken[] {
         if (closeParen > closeBracket + 2) {
           const rawLabel = text.slice(i + 1, closeBracket);
           const rawTarget = text.slice(closeBracket + 2, closeParen).trim();
-          const href = rawTarget.split(/\s+/)[0] ?? "";
+          const href = extractLinkHref(rawTarget);
+          const unwrappedUrlLabel = unwrapAngleUrlLabel(rawLabel);
           if (isSafeLinkHref(href)) {
             flushText();
-            tokens.push({
-              type: "link",
-              href,
-              label: unescapeMarkdownText(rawLabel),
-              children: parseInlineTokens(rawLabel),
-            });
+            if (unwrappedUrlLabel !== null) {
+              tokens.push({
+                type: "link",
+                href,
+                label: unwrappedUrlLabel,
+                children: [{ type: "text", value: unwrappedUrlLabel }],
+              });
+            } else {
+              tokens.push({
+                type: "link",
+                href,
+                label: unescapeMarkdownText(rawLabel),
+                children: parseInlineTokens(rawLabel),
+              });
+            }
             i = closeParen + 1;
             continue;
           }
           // 안전하지 않은 스킴(javascript:, data:, vbscript: 등)은 일반 텍스트로 차단
-          textBuf += unescapeMarkdownText(rawLabel);
+          textBuf += unwrappedUrlLabel ?? unescapeMarkdownText(rawLabel);
           i = closeParen + 1;
           continue;
         }
@@ -461,7 +492,7 @@ function matchListLine(
     return {
       ordered: false,
       indent: getIndentWidth(ulMatch[1]),
-      text: ulMatch[2],
+      text: ulMatch[2].replace(/^\\-\s+/, ""),
     };
   }
   const olMatch = /^(\s*)\d+[.)]\s+(.+)$/.exec(rawLine);
@@ -733,4 +764,54 @@ export function clampSourcePanelWidth(
   return Math.round(
     Math.min(effectiveMax, Math.max(MIN_SOURCE_PANEL_WIDTH, safeWidth)),
   );
+}
+
+export interface DedupeCitationMetaInput {
+  docTitle?: string | null;
+  headingLabel?: string | null;
+  spanText?: string | null;
+  metaBadge?: string | null;
+}
+
+export interface DedupeCitationMetaResult {
+  headingLabel: string | null;
+  spanText: string | null;
+  metaBadge: string | null;
+}
+
+function normalizeMetaForCompare(value?: string | null): string {
+  if (!value) return "";
+  return sanitizeInlineLabel(value).replace(/\s+/g, "").toLowerCase();
+}
+
+export function dedupeCitationMeta(
+  input: DedupeCitationMetaInput,
+): DedupeCitationMetaResult {
+  const cleanDocTitle = input.docTitle ? sanitizeInlineLabel(input.docTitle) : "";
+  const cleanHeading = input.headingLabel ? sanitizeInlineLabel(input.headingLabel) : "";
+  const cleanSpan = input.spanText ? sanitizeInlineLabel(input.spanText) : "";
+  const cleanMetaBadge = input.metaBadge ? sanitizeInlineLabel(input.metaBadge) : "";
+
+  const normDocTitle = normalizeMetaForCompare(cleanDocTitle);
+  const normHeading = normalizeMetaForCompare(cleanHeading);
+  const normSpan = normalizeMetaForCompare(cleanSpan);
+  const normMetaBadge = normalizeMetaForCompare(cleanMetaBadge);
+
+  const headingLabel =
+    !cleanHeading || (normDocTitle && normDocTitle.includes(normHeading))
+      ? null
+      : cleanHeading;
+
+  const visibleNormHeading = headingLabel ? normHeading : "";
+  const spanText =
+    !cleanSpan || (visibleNormHeading && visibleNormHeading.includes(normSpan))
+      ? null
+      : cleanSpan;
+
+  const metaBadge =
+    !cleanMetaBadge || (normDocTitle && normDocTitle.includes(normMetaBadge))
+      ? null
+      : cleanMetaBadge;
+
+  return { headingLabel, spanText, metaBadge };
 }

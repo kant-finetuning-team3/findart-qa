@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowUpRight, ChevronDown, ChevronRight } from "lucide-react";
 import { groupCitations } from "./citationGrouping";
 import {
+  dedupeCitationMeta,
   formatSnippetPreview,
   normalizeLineSpan,
   sanitizeInlineLabel,
@@ -122,9 +123,14 @@ export function RagCitationTree({
           if (group.items.length === 1) {
             const item = group.items[0];
             const active = isItemActive(item, activeCitationId, activeSectionId);
-            const headingLabel = resolveExcerptHeading(item.citation);
+            const rawHeadingLabel = resolveExcerptHeading(item.citation);
             const preview = formatSnippetPreview(item.citation.snippet);
-            const spanText = formatLineSpanText(item.citation.lineSpan);
+            const rawSpanText = formatLineSpanText(item.citation.lineSpan);
+            const { headingLabel, spanText } = dedupeCitationMeta({
+              docTitle: cleanDocTitle,
+              headingLabel: rawHeadingLabel,
+              spanText: rawSpanText,
+            });
             const badgeNum = item.displayIndex ?? item.displayNumber;
 
             return (
@@ -159,7 +165,7 @@ export function RagCitationTree({
                     <span className="truncate text-xs font-semibold text-slate-900">
                       {cleanDocTitle}
                     </span>
-                    {headingLabel && headingLabel !== cleanDocTitle ? (
+                    {headingLabel ? (
                       <span className="truncate text-[11px] text-slate-500">
                         {headingLabel}
                       </span>
@@ -190,6 +196,16 @@ export function RagCitationTree({
           const hasActiveChild = group.items.some((item) =>
             isItemActive(item, activeCitationId, activeSectionId),
           );
+          const groupMetaBadge =
+            metaParts
+              .map(
+                (part) =>
+                  dedupeCitationMeta({
+                    docTitle: cleanDocTitle,
+                    metaBadge: part,
+                  }).metaBadge,
+              )
+              .find((badge): badge is string => Boolean(badge)) ?? null;
 
           return (
             <div
@@ -229,9 +245,9 @@ export function RagCitationTree({
                   {cleanDocTitle}
                 </span>
 
-                {metaParts.length > 0 ? (
+                {groupMetaBadge ? (
                   <span className="hidden max-w-[140px] shrink-0 truncate text-[11px] text-slate-500 sm:inline">
-                    {metaParts[0]}
+                    {groupMetaBadge}
                   </span>
                 ) : null}
 
@@ -249,13 +265,19 @@ export function RagCitationTree({
                         activeCitationId,
                         activeSectionId,
                       );
-                      const headingLabel = resolveExcerptHeading(item.citation);
+                      const rawHeadingLabel = resolveExcerptHeading(item.citation);
                       const preview = formatSnippetPreview(
                         item.citation.snippet,
                       );
-                      const spanText = formatLineSpanText(
+                      const rawSpanText = formatLineSpanText(
                         item.citation.lineSpan,
                       );
+                      const { headingLabel: dedupedHeading, spanText } =
+                        dedupeCitationMeta({
+                          headingLabel: rawHeadingLabel,
+                          spanText: rawSpanText,
+                        });
+                      const headingLabel = dedupedHeading ?? rawHeadingLabel;
                       const badgeNum = item.displayIndex ?? item.displayNumber;
 
                       return (

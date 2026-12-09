@@ -164,6 +164,82 @@ function formatLineSpanLabel(span: [number, number]): string {
   return span[0] === span[1] ? `${span[0]}행` : `${span[0]}~${span[1]}행`;
 }
 
+function ScrollableMarkdownTable({
+  highlighted,
+  children,
+}: {
+  highlighted: boolean;
+  children: React.ReactNode;
+}) {
+  const scrollRef = React.useRef<HTMLDivElement>(null);
+  const [scrollState, setScrollState] = React.useState({
+    canScroll: false,
+    hasMoreRight: false,
+  });
+
+  const updateScrollState = React.useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const canScroll = el.scrollWidth > el.clientWidth + 2;
+    const hasMoreRight =
+      canScroll && el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+    setScrollState((prev) =>
+      prev.canScroll === canScroll && prev.hasMoreRight === hasMoreRight
+        ? prev
+        : { canScroll, hasMoreRight },
+    );
+  }, []);
+
+  React.useEffect(() => {
+    updateScrollState();
+    if (typeof ResizeObserver === "undefined") return;
+    const el = scrollRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => {
+      updateScrollState();
+    });
+    observer.observe(el);
+    const tableEl = el.querySelector("table");
+    if (tableEl) observer.observe(tableEl);
+    return () => {
+      observer.disconnect();
+    };
+  }, [updateScrollState]);
+
+  return (
+    <div className="max-w-full">
+      {scrollState.canScroll && scrollState.hasMoreRight ? (
+        <div className="mb-1 flex items-center justify-end">
+          <span className="pointer-events-none inline-flex items-center gap-1 rounded-md bg-slate-100/90 px-1.5 py-0.5 text-[10.5px] font-medium text-slate-500">
+            ↔ 좌우 스크롤
+          </span>
+        </div>
+      ) : null}
+      <div
+        className={
+          highlighted
+            ? "relative max-w-full overflow-hidden rounded-lg border border-slate-200/90 bg-white"
+            : "relative max-w-full overflow-hidden rounded-xl border border-slate-200 bg-white"
+        }
+      >
+        <div
+          ref={scrollRef}
+          onScroll={updateScrollState}
+          className="max-w-full overflow-x-auto"
+        >
+          {children}
+        </div>
+        {scrollState.canScroll && scrollState.hasMoreRight ? (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-white via-white/80 to-transparent"
+          />
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 function renderMarkdownBlock(
   block: RagMarkdownBlock,
   key: string,
@@ -211,15 +287,8 @@ function renderMarkdownBlock(
       );
 
       return (
-        <div
-          key={key}
-          className={
-            highlightTarget
-              ? "max-w-full overflow-x-auto rounded-lg border border-slate-200/90 bg-white"
-              : "max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-white"
-          }
-        >
-          <table className="w-full min-w-[360px] border-collapse text-left text-[13px]">
+        <ScrollableMarkdownTable key={key} highlighted={Boolean(highlightTarget)}>
+          <table className="w-full min-w-[360px] border-collapse text-left text-[13px] [overflow-wrap:break-word]">
             {block.hasHeader && block.headers.length > 0 ? (
               <thead>
                 <tr
@@ -238,7 +307,7 @@ function renderMarkdownBlock(
                     <th
                       key={hIdx}
                       scope="col"
-                      className={`px-3 py-2.5 whitespace-nowrap tabular-nums ${alignClass(block.alignments[hIdx])}`}
+                      className={`px-3 py-2.5 whitespace-nowrap tabular-nums [word-break:keep-all] ${hIdx === 0 ? "min-w-[84px]" : ""} ${alignClass(block.alignments[hIdx])}`}
                     >
                       {renderInline(h, ctx, `${key}-th-${hIdx}`)}
                     </th>
@@ -270,7 +339,7 @@ function renderMarkdownBlock(
                     {colIndexes.map((cIdx) => (
                       <td
                         key={cIdx}
-                        className={`px-3 py-2 align-top leading-relaxed tabular-nums text-slate-700 ${alignClass(block.alignments[cIdx])}`}
+                        className={`px-3 py-2 align-top leading-relaxed tabular-nums text-slate-700 [word-break:keep-all] ${cIdx === 0 ? "min-w-[84px]" : ""} ${alignClass(block.alignments[cIdx])}`}
                       >
                         {renderInline(
                           row.cells[cIdx] ?? "",
@@ -284,7 +353,7 @@ function renderMarkdownBlock(
               })}
             </tbody>
           </table>
-        </div>
+        </ScrollableMarkdownTable>
       );
     }
 
@@ -442,7 +511,7 @@ export function RagMarkdown({
                     }
                   : undefined
               }
-              className={`scroll-mt-4 transition-colors ${
+              className={`scroll-mt-6 transition-colors ${
                 isActive ? activeBandPadding : inactiveBandPadding
               }`}
             >
@@ -560,7 +629,7 @@ export function RagMarkdown({
               }
               className={
                 isHighlighted
-                  ? "scroll-mt-4 rounded-xl border p-4 transition-colors"
+                  ? "scroll-mt-6 rounded-xl border p-4 transition-colors"
                   : "rounded-xl border border-slate-200/80 bg-white p-4"
               }
             >

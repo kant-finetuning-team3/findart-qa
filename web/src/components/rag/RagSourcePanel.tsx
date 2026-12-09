@@ -101,7 +101,7 @@ export function RagSourcePanel({
             type="button"
             onClick={onClose}
             aria-label="원문 보기 닫기"
-            className="inline-flex min-h-8 min-w-8 cursor-pointer items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-950"
+            className="inline-flex min-h-10 min-w-10 cursor-pointer items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-950 lg:min-h-8 lg:min-w-8"
           >
             <X className="size-4" aria-hidden="true" />
           </button>
@@ -148,7 +148,7 @@ export function RagSourcePanel({
                       }
                     : undefined
                 }
-                className={`inline-flex min-h-7 max-w-[220px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 ${
+                className={`inline-flex min-h-9 max-w-[220px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 lg:min-h-7 ${
                   isActive
                     ? "font-semibold"
                     : "border-slate-200 bg-white font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-100 hover:text-slate-950"

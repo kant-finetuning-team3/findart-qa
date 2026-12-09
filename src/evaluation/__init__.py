@@ -90,12 +90,13 @@ CONFIG = DEFAULT_CONFIG_DIR
 
 
 def __getattr__(name: str) -> Any:
+    config_dir = get_config_dir()
     if name == "POLICY":
-        return load_policy()
+        return load_policy(config_dir)
     if name == "PROMPT":
-        return load_judge_prompt()
+        return load_judge_prompt(config_dir)
     if name == "PURE_PROMPT":
-        return load_pure_judge_prompt()
+        return load_pure_judge_prompt(config_dir)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 

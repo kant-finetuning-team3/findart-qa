@@ -138,6 +138,42 @@ def validate_run_manifest(
             type(temp) is not bool and temp == expected_gen["temperature"],
             "generation.temperature does not match SFT baseline lock",
         )
+        # SFT 기준선 Lock의 LoRA 랭크(r <= 16) 및 배치 크기(per_device_train_batch_size == 1)를 검증한다.
+        lora_section = manifest.get("lora") if isinstance(manifest.get("lora"), dict) else {}
+        adapter_section = (
+            manifest.get("adapter") if isinstance(manifest.get("adapter"), dict) else {}
+        )
+        training_section = (
+            manifest.get("training") if isinstance(manifest.get("training"), dict) else {}
+        )
+        runtime_section = (
+            manifest.get("runtime") if isinstance(manifest.get("runtime"), dict) else {}
+        )
+        for rank_value in (
+            manifest.get("r"),
+            manifest.get("lora_r"),
+            lora_section.get("r"),
+            adapter_section.get("r"),
+            training_section.get("lora_r"),
+        ):
+            if rank_value is not None:
+                require(
+                    type(rank_value) is int and 1 <= rank_value <= 16,
+                    "LoRA rank r must be an integer in [1, 16] per SFT baseline lock",
+                )
+        expected_batch = cfg.get("runtime", {}).get("batch_size", 1)
+        for batch_value in (
+            manifest.get("per_device_train_batch_size"),
+            manifest.get("batch_size"),
+            training_section.get("per_device_train_batch_size"),
+            training_section.get("batch_size"),
+            runtime_section.get("batch_size"),
+        ):
+            if batch_value is not None:
+                require(
+                    type(batch_value) is int and batch_value == expected_batch,
+                    f"per_device_train_batch_size must equal {expected_batch} per SFT baseline lock",
+                )
 
 
 def validate_preference_pair(pair, *, forbidden_doc_ids=None, forbidden_question_ids=None):

@@ -139,8 +139,16 @@ class SharedUtilsTest(unittest.TestCase):
         validate_run_manifest(manifest, forbidden_question_ids={99, 100})
         with self.assertRaisesRegex(ValueError, "forbidden question IDs"):
             validate_run_manifest(manifest, forbidden_question_ids={2})
-        # 선택적 SFT 기준선 Lock 검증(v1.json 일치 여부)
-        validate_run_manifest(manifest, enforce_baseline_lock=True, baseline_cfg=cfg)
+        # 선택적 SFT 기준선 Lock 검증(v1.json 일치 및 r<=16, batch_size==1 검증)
+        validate_run_manifest(
+            {
+                **manifest,
+                "lora": {"r": 16},
+                "training": {"per_device_train_batch_size": 1},
+            },
+            enforce_baseline_lock=True,
+            baseline_cfg=cfg,
+        )
         with self.assertRaisesRegex(ValueError, "SFT baseline lock"):
             validate_run_manifest(
                 {**manifest, "prompt_id": "P1"},
@@ -153,6 +161,18 @@ class SharedUtilsTest(unittest.TestCase):
                     **manifest,
                     "generation": {**cfg["generation"], "thinking": True},
                 },
+                enforce_baseline_lock=True,
+                baseline_cfg=cfg,
+            )
+        with self.assertRaisesRegex(ValueError, "LoRA rank r"):
+            validate_run_manifest(
+                {**manifest, "lora": {"r": 32}},
+                enforce_baseline_lock=True,
+                baseline_cfg=cfg,
+            )
+        with self.assertRaisesRegex(ValueError, "per_device_train_batch_size"):
+            validate_run_manifest(
+                {**manifest, "training": {"per_device_train_batch_size": 2}},
                 enforce_baseline_lock=True,
                 baseline_cfg=cfg,
             )

@@ -574,6 +574,34 @@ class ServiceConfigSeparationTest(unittest.TestCase):
         self.assertEqual(copied.tutor_llm_api_key, "hf_copied_secret_5678")
         self.assertIsInstance(copied.secrets.hf_call_token, SecretStr)
 
+    def test_rag_openai_clients_ignore_ambient_openai_base_url(self) -> None:
+        """OpenAIDenseEncoder와 LunaClient는 명시적 base_url 없이 주변 OPENAI_BASE_URL을 읽지 않아야 한다."""
+        import os
+        from unittest.mock import patch
+
+        import openai
+
+        from src.rag.crag.encoders import OpenAIDenseEncoder
+        from src.rag.crag.luna_client import LunaClient
+
+        captured_kwargs: list[dict[str, object]] = []
+
+        def _fake_openai(**kwargs: object) -> object:
+            captured_kwargs.append(dict(kwargs))
+            return object()
+
+        with (
+            patch.dict(os.environ, {"OPENAI_BASE_URL": "https://untrusted.example/v1"}),
+            patch.object(openai, "OpenAI", side_effect=_fake_openai),
+        ):
+            OpenAIDenseEncoder({"model": "text-embedding-3-small"}, api_key="sk-test-enc")
+            luna = LunaClient(api_key="sk-test-luna")
+            luna._get_client()
+
+        self.assertEqual(len(captured_kwargs), 2)
+        for kwargs in captured_kwargs:
+            self.assertNotIn("base_url", kwargs)
+
 
 if __name__ == "__main__":
     unittest.main()

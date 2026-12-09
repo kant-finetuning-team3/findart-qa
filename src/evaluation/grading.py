@@ -14,6 +14,7 @@ from .constants import (
     PARTIAL,
     PASS_STATES,
     UNIT_ERROR_TAG,
+    get_config_dir,
     load_policy,
 )
 from .io import require, unique
@@ -24,7 +25,7 @@ _STATED_VERDICTS = frozenset({"pass", "wrong", "unit_missing"})
 
 def _validate_errors(raw_errors: Any) -> list[str]:
     """허용된 오류 태그 목록 및 중복 여부를 검증한다."""
-    allowed_errors = load_policy()["errors"]
+    allowed_errors = load_policy(get_config_dir())["errors"]
     require(
         isinstance(raw_errors, list)
         and all(tag in allowed_errors for tag in raw_errors)

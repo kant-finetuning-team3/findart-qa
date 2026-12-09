@@ -109,6 +109,7 @@ class _LocalMockTutorServer:
 
     def __init__(self, chunk_delay_sec: float = 0.0) -> None:
         self.chunk_delay_sec = chunk_delay_sec
+        self.hold_event: threading.Event | None = None
         self.received_bodies: list[dict[str, Any]] = []
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
@@ -177,6 +178,9 @@ class _LocalMockTutorServer:
                         self.wfile.flush()
                     except (BrokenPipeError, ConnectionResetError):
                         return
+                    if idx == 0 and parent.hold_event is not None:
+                        # 취소 테스트 시 첫 청크 이후 명시적 해제 전까지 스트림 종료를 결정론적으로 지연한다.
+                        parent.hold_event.wait(timeout=5.0)
                 done_payload = {
                     "id": "chatcmpl-e2e-final",
                     "object": "chat.completion.chunk",
@@ -534,23 +538,29 @@ class E2EDemoSmokeTests(unittest.TestCase):
                     self.assertEqual(thread_body["turns"][0]["trace_id"], done_trace_id)
                     self.assertIn("10,147,727", thread_body["turns"][0]["answer"])
 
-                    # 5. 명시적 취소 엔드포인트 및 cancelled 터미널 이벤트 검증
-                    cancel_start = client.post(
-                        "/api/v1/chat/runs",
-                        json={
-                            "question": "그럼 합계 매출액은 얼마인가요?",
-                            "thread_id": "e2e-cancel-thread",
-                        },
-                    )
-                    self.assertEqual(cancel_start.status_code, 202)
-                    cancel_data = cancel_start.json()
-                    cancel_res = client.post(
-                        f"/api/v1/chat/runs/{cancel_data['run_id']}/cancel",
-                        headers={"X-Run-Token": cancel_data["run_token"]},
-                    )
-                    self.assertEqual(cancel_res.status_code, 200)
-                    self.assertEqual(cancel_res.json()["status"], "cancelled")
-                    self.assertTrue(cancel_res.json()["cancelled"])
+                    # 5. 명시적 취소 엔드포인트 및 cancelled 터미널 이벤트 검증 (게이트로 타이밍 레이스 제거)
+                    cancel_gate = threading.Event()
+                    mock_tutor.hold_event = cancel_gate
+                    try:
+                        cancel_start = client.post(
+                            "/api/v1/chat/runs",
+                            json={
+                                "question": "HMM의 합계 매출액은 얼마인가요?",
+                                "thread_id": "e2e-cancel-thread",
+                            },
+                        )
+                        self.assertEqual(cancel_start.status_code, 202)
+                        cancel_data = cancel_start.json()
+                        cancel_res = client.post(
+                            f"/api/v1/chat/runs/{cancel_data['run_id']}/cancel",
+                            headers={"X-Run-Token": cancel_data["run_token"]},
+                        )
+                        self.assertEqual(cancel_res.status_code, 200)
+                        self.assertEqual(cancel_res.json()["status"], "cancelled")
+                        self.assertTrue(cancel_res.json()["cancelled"])
+                    finally:
+                        cancel_gate.set()
+                        mock_tutor.hold_event = None
 
                     cancel_stream = client.get(
                         f"/api/v1/chat/runs/{cancel_data['run_id']}/stream",

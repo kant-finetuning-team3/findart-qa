@@ -583,6 +583,29 @@ class RagBreakdownAndCleanSubsetTest(unittest.TestCase):
         self.assertEqual(comp["candidate"]["rag_breakdown"], rb)
         self.assertEqual(comp["candidate"]["clean_subset"], cs)
 
+    def test_grading_and_facade_policy_honor_monkeypatched_config_dir(self):
+        """src.evaluation.CONFIG 몽키패치 시 grading._validate_errors와 POLICY가 패치 경로를 따라야 한다."""
+        with TemporaryDirectory() as tmp:
+            custom_cfg = Path(tmp) / "custom_eval_cfg"
+            custom_cfg.mkdir(parents=True)
+            base_policy = json.loads(
+                (evaluation_pkg.DEFAULT_CONFIG_DIR / "policy.json").read_text(encoding="utf-8")
+            )
+            custom_policy = {
+                **base_policy,
+                "errors": [*base_policy["errors"], "커스텀_오류_테스트"],
+            }
+            (custom_cfg / "policy.json").write_text(
+                json.dumps(custom_policy, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            with patch.object(evaluation_pkg, "CONFIG", custom_cfg):
+                self.assertIn("커스텀_오류_테스트", evaluation_pkg.POLICY["errors"])
+                self.assertEqual(
+                    grading._validate_errors(["커스텀_오류_테스트"]),
+                    ["커스텀_오류_테스트"],
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

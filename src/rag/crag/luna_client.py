@@ -181,7 +181,7 @@ class LunaClient:
                         "OPENAI_API_KEY가 설정되지 않아 gpt-6-luna를 호출할 수 없습니다."
                     )
                 client_kwargs: dict[str, Any] = {"api_key": key}
-                resolved_base_url = self._base_url or os.environ.get("OPENAI_BASE_URL")
+                resolved_base_url = self._base_url
                 if resolved_base_url:
                     resolved_base_url_str = str(resolved_base_url)
                     client_kwargs["base_url"] = resolved_base_url_str

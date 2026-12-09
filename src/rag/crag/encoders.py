@@ -156,7 +156,7 @@ class OpenAIDenseEncoder:
                 "api_key": resolved_key,
                 "timeout": resolved_timeout,
             }
-            resolved_base_url = base_url or self.cfg.get("base_url") or os.getenv("OPENAI_BASE_URL")
+            resolved_base_url = base_url or self.cfg.get("base_url")
             if resolved_base_url:
                 resolved_base_url_str = str(resolved_base_url)
                 client_kwargs["base_url"] = resolved_base_url_str

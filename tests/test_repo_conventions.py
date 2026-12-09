@@ -290,7 +290,13 @@ class RepositoryConventionsTest(unittest.TestCase):
         )
 
     def test_tracked_markdown_relative_links_resolve(self):
-        md_files = [ROOT / "README.md", ROOT / "AGENTS.md", ROOT / "DESIGN.md"]
+        md_files = [
+            ROOT / "README.md",
+            ROOT / "AGENTS.md",
+            ROOT / "DESIGN.md",
+            ROOT / "CLAUDE.md",
+            ROOT / "web" / "AGENTS.md",
+        ]
         for folder_name in ("src", "docs", "reports", "deployment", "experimentals"):
             folder = ROOT / folder_name
             if folder.exists():
@@ -362,8 +368,11 @@ class RepositoryConventionsTest(unittest.TestCase):
         self.assertTrue(config_dir.is_dir(), "configs/service 디렉터리가 필요합니다")
         offenders: list[str] = []
         for yaml_file in sorted(config_dir.glob("*.yaml")):
-            text = yaml_file.read_text(encoding="utf-8")
-            if "data/experiments/" in text or "data/experiments" in text:
+            # 주석('#') 뒷부분은 제외하고 실제 설정 값에 개인 실험 경로가 있는지 검사한다.
+            effective_lines = [
+                line.split("#", 1)[0] for line in yaml_file.read_text(encoding="utf-8").splitlines()
+            ]
+            if any("data/experiments" in line for line in effective_lines):
                 offenders.append(str(yaml_file.relative_to(ROOT)))
         self.assertEqual(
             offenders,

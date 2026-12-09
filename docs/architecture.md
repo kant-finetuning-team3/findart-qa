@@ -9,12 +9,12 @@ FinDart 공시 질의응답에 적용할 코드·모듈·인터페이스 규약�
 | 경로 | 현재 구현 상태 | 역할과 승격 대상 |
 | --- | --- | --- |
 | `src/` | `evaluation/` 패키지, `corpus.py`, `baseline.py`, `rag.py`, `postthink.py`, `evaluation_reports.py`, `rag_crag/` 패키지, `service/` 패키지 구현 | 팀 공통 모듈. 평가 패키지, 데이터 격리·기준선·공용 BM25 RAG 조립기(`top1_p0`/`top3_multidoc`)·2단계 Post-Think 추론기(`b512g`/`p0lock`), 승격된 Bounded H3 Adaptive-CRAG 코어(`src/rag_crag/`, 교체형 `DenseEncoder` 포함), FastAPI HTTP/SSE·SQLite·PII 마스킹·Langfuse 트레이서 백엔드(`src/service/`) |
-| `scripts/` | `prepare_findart.py`, `prepare_rag_eval.py`, `evaluate.py` 구현 | 팀 공용 데이터 준비, 무누수 RAG Dev 추출·고정 RAG 입력 조립, 배치 평가·보정(`hybrid`/`pure_llm`, `calibrate`) CLI 진입점 |
+| `scripts/` | `prepare_findart.py`, `prepare_rag_eval.py`, `evaluate.py`, `verify_live_hf_endpoint.py` 구현 | 팀 공용 데이터 준비, 무누수 RAG Dev 추출·고정 RAG 입력 조립, 배치 평가·보정(`hybrid`/`pure_llm`, `calibrate`), 확정 HF vLLM 14B 엔드포인트 4대 검증 CLI |
 | `configs/` | `evaluation/v1/`, `sft-baseline/v1.json`, `sft-postthink/v14.json` 구현 | 평가 기준(`judge.md`·`pure_judge.md`·`calibration-anchors.json`·`calibration-policy.json`), 공식 고정 세트(`test*.json`·`calibration.json`)·후보 풀(`train-dev.json`), SFT 기준선 및 팀 합의 Post-Think 설정 |
 | `tests/` | `test_evaluation.py`, `test_evaluation_modules.py`, `test_pure_judge_calibration.py`, `test_rag_assembly.py`, `test_rag_eval_cli.py`, `test_postthink.py`, `test_common_test.py`, `test_shared_utils.py`, `test_repo_conventions.py` 구현 | 채택한 공통 동작·데이터 분할·평가·순수 LLM Judge 보정·공용 RAG 조립·CLI·Post-Think 추론·저장소 규약 회귀 검사 |
-| `tests_service/` | `test_rag_crag_promotion.py`, `test_service_core.py`, `test_orchestrator_stream.py`, `test_fastapi_endpoints.py`, `test_e2e_demo_smoke.py` 구현 | `src/rag_crag/`·`src/service/`·실시간 SSE·FastAPI 보안 가드·빌드된 SPA 포함 풀스택 E2E 스모크 회귀 검사 |
-| `web/` | Vite + React 19 + TypeScript + Tailwind v4 SPA 구현 | 공시 챗봇 UI, 실시간 SSE 스트리밍, 온디맨드 공시 원문/표 뷰어, 디버그 인스펙터 및 Langfuse 딥링크 |
-| `deployment/` | `Dockerfile.api`, `compose.production.yaml`, `Caddyfile.findart.snippet`, `.env.example`, `README.md` 구현 | `my-cloud` ARM64 단일 컨테이너 프로덕션 패키징, Caddy SSE 무버퍼링 역방향 프록시, 튜터 14B 전환 체크리스트 |
+| `tests_service/` | `test_rag_crag_promotion.py`, `test_service_core.py`, `test_orchestrator_stream.py`, `test_fastapi_endpoints.py`, `test_e2e_demo_smoke.py`, `test_hf_endpoint_client.py`, `test_live_hf_verifier.py` 구현 | `src/rag_crag/`·`src/service/`·HF 8192 클램핑/2-Stage Post-Think 클라이언트·실시간 SSE·FastAPI 보안 가드·실엔드포인트 검증 CLI·빌드된 SPA 포함 풀스택 E2E 스모크 회귀 검사 |
+| `web/` | Vite + React 19 + TypeScript + Tailwind v4 SPA 구현 | 공시 챗봇 UI, 실시간 SSE 스트리밍, 온디맨드 공시 원문/표 뷰어, 디버그 인스펙터(추론 모드 전환 포함) 및 Langfuse 딥링크 |
+| `deployment/` | `Dockerfile.api`, `compose.production.yaml`, `Caddyfile.findart.snippet`, `.env.example`, `deploy_my_cloud.sh`, `README.md` 구현 | `my-cloud` ARM64 단일 컨테이너 프로덕션 패키징, Caddy SSE 무버퍼링 역방향 프록시, 안전한 원격 배포 스크립트 및 HF 14B 실연동 체크리스트 |
 | `AGENTS.md` / `CLAUDE.md` | 루트 규칙 진입점 구현 | 에이전트 자동 인지용 디렉터리 경계·승격·누수 방지 요약 규약 |
 | `experimentals/` | 팀원별 개인 실험 코드 | `experimentals/<github-id>/<track>/` 아래 개인 실험 ([협업 규약](team-rules.md#개인-실험과-공통-반영) 준수) |
 
@@ -102,6 +102,7 @@ SFT 학습 결과를 RAG 비교(STEP 5)나 FastAPI 시연(STEP 6)에 연결할 �
   - **응답 페이로드**: **답변(`answer`), 근거 출처(`sources`: `document_id`, `company`, `doc_type`, `title`, `excerpt`, `line_span`, `score`), 모델·어댑터 버전(`model_version`), 처리 시간(`latency_ms`), Langfuse `trace_id`, 상태(`status`: `sufficient | clarify | evidence_insufficient | model_call_failed | blocked`)** 를 포함한다.
   - **오류 구분 및 보안 가드**:
     - 검색 근거 부족(`evidence_insufficient`)·질의 모호(`clarify`)는 14B 호출 전 단락 반환하고, 모델 엔드포인트 호출 실패(`model_call_failed`)와 명확히 분리한다.
-    - `DEBUG_PIN` 설정 시 `include_diagnostics`·`include_thinking` 또는 비기본 RAG 프로필 전환은 `X-Debug-Pin` 불일치 시 `403`으로 차단한다.
-    - IP 슬라이딩 레이트리밋 및 일일 채팅 예산 초과 시 `429`를 반환하며, `DOCS_ENABLED=false`(기본값)에서는 `/docs`·`/openapi.json`을 비활성화한다.
-    - 동일 `trace_id`로 Langfuse에서 라우팅·검색·CRAG·14B 생성·오류·피드백을 연결 추적하고, Langfuse 미설정·장애 시에는 fail-open으로 서비스 응답을 유지한다.
+    - `DEBUG_PIN` 설정 시 `include_diagnostics`·`include_thinking`, 비기본 RAG 프로필 또는 비기본 `thinking_mode` 전환은 `X-Debug-Pin` 불일치 시 `403`으로 차단한다.
+    - IP 슬라이딩 레이트리밋(`chat` 기본 20/분, `debug_pin` 5/분, `feedback` 30/분) 및 일일 채팅 예산 초과 시 `429`를 반환하며, `DOCS_ENABLED=false`(기본값)에서는 `/docs`·`/openapi.json`을 비활성화한다.
+    - 확정 HF vLLM 엔드포인트(`https://6b1793659790a466df7a5b9d.endpoints.huggingface.cloud/v1`, `max_model_len=8192`) 연동 시 기본 추론 모드는 `postthink_b512g`(Stage-1 `qwen3-14b-base` + Stage-2 LoRA `continue_final_message=true`)이며 Base 모델 미노출 시 단일 모델 `b512g_fallback`으로 자동 폴백한다. 선제 문맥 상한(`TUTOR_LLM_MAX_CONTEXT_CHARS=7200`), HTTP 400 `max_tokens` 자동 클램핑, Cold-Start 재시도(`warming_up` 상태)를 내장하며 [`scripts/verify_live_hf_endpoint.py`](../scripts/verify_live_hf_endpoint.py)와 [`deployment/deploy_my_cloud.sh`](../deployment/deploy_my_cloud.sh)로 검증·배포한다.
+    - 동일 `trace_id`로 Langfuse에서 라우팅·검색·CRAG·14B 생성(`effective_thinking_mode`·`max_tokens_clamped`·`cold_start_retries` 메타데이터 포함)·오류·피드백을 연결 추적하고, Langfuse 미설정·장애 시에는 fail-open으로 서비스 응답을 유지한다.

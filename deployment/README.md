@@ -54,15 +54,52 @@ docker exec oraeweb-caddy caddy reload --config /etc/caddy/Caddyfile
 
 설정 변경 후 컨테이너를 재기동하면 `DenseChunkStore` 시그니처에 따라 새 캐시가 자동 생성된다.
 
-## 4. 튜터 14B 엔드포인트 확정 후 5분 전환·검증 체크리스트
+## 4. 확정 HF vLLM 14B 엔드포인트 실연동·검증 및 원클릭 배포
 
-튜터가 OpenAI 호환 14B 엔드포인트를 발급하면 `deployment/.env`에서 아래 4개 값만 교체하고 재기동한다.
+확정된 팀 Hugging Face vLLM 엔드포인트는 `https://6b1793659790a466df7a5b9d.endpoints.huggingface.cloud/v1` 이며, `deployment/.env.example` 에 기본값이 선반영되어 있다.
+
+### 핵심 추론·안정성 계약
+- **인증 토큰 폴백 체인**: `TUTOR_LLM_API_KEY` → `HF_CALL_TOKEN` → `SFT_ENDPOINT_TOKEN` → `HF_TOKEN` 순으로 자동 탐색한다.
+- **기본 추론 모드 (`postthink_b512g`) 및 자동 폴백**: `/v1/models` 탐색 결과 `qwen3-14b-base`(`TUTOR_LLM_BASE_MODEL`)가 존재하면 Stage-1 Base `<think>`(`max_tokens=512`) → Stage-2 LoRA(`continue_final_message=true`, `max_tokens=768`) 2-Stage Post-Think 스트리밍을 수행하고, 단일 모델만 노출된 경우 단일 모델 thinking(`effective_thinking_mode=b512g_fallback`, `thinking_fallback_reason=base_model_unavailable`)으로 자동 폴백한다.
+- **vLLM 8192 컨텍스트 가드 & HTTP 400 자동 클램핑**: 오케스트레이터가 `TUTOR_LLM_MAX_CONTEXT_CHARS=7200` 선제 문맥 상한을 적용하며, 8192 초과 HTTP 400 발생 시 `max_tokens`를 `min(req, max_ctx - in_toks - 32)`로 클램핑해 재시도한다(가용 토큰이 128 미만이면 말미 문맥을 안전 축약 후 1회 재시도).
+- **Cold-Start 재시도**: HF 엔드포인트 절전 기동 시 HTTP 502/503/504 또는 일시 연결 오류에 대해 최대 `TUTOR_LLM_COLD_START_RETRIES=3`회 지수 백오프 재시도와 `warming_up` SSE 상태를 전송한다.
+
+### 4-1. 실엔드포인트 1커맨드 검증 (`scripts/verify_live_hf_endpoint.py`)
+
+배포 전후로 `/v1/models`·`p0lock`·`postthink_b512g`(또는 폴백)·8192 클램핑 4대 항목을 비밀 토큰 출력 없이 검증한다.
+
+```bash
+# 로컬 모의 Multi-LoRA 서버로 자가 점검 (외부 네트워크 불필요)
+python3 scripts/verify_live_hf_endpoint.py --mock-local
+
+# 확정 HF 엔드포인트 실연동 검증 (deployment/.env 또는 HF_CALL_TOKEN 사용)
+python3 scripts/verify_live_hf_endpoint.py --env-file deployment/.env
+```
+
+### 4-2. `my-cloud` ARM64 원격 배포 스크립트 (`deployment/deploy_my_cloud.sh`)
+
+원격 `deployment/.env`를 덮어쓰지 않고 코드 동기화 → ARM64 Docker Compose 빌드/기동 → 선택적 Caddy 리로드 → `/api/health/ready` 확인을 자동화한다.
+
+```bash
+# 실행 예정 명령 사전 확인 (원격 변경 없음)
+./deployment/deploy_my_cloud.sh --host my-cloud --remote-dir /opt/findart-qa/app --dry-run
+
+# 실제 배포 (+ 필요 시 --reload-caddy 추가)
+./deployment/deploy_my_cloud.sh --host my-cloud --remote-dir /opt/findart-qa/app
+```
+
+수동으로 엔드포인트만 교체할 때는 `deployment/.env`에서 아래 핵심 값을 갱신한 뒤 재기동한다.
 
 ```dotenv
 TUTOR_LLM_PROVIDER=openai_compat
-TUTOR_LLM_BASE_URL=https://<tutor-host>/v1
-TUTOR_LLM_API_KEY=<tutor-key>
-TUTOR_LLM_MODEL=<tutor-model-id>
+TUTOR_LLM_BASE_URL=https://6b1793659790a466df7a5b9d.endpoints.huggingface.cloud/v1
+TUTOR_LLM_API_KEY=<hf-call-token>
+TUTOR_LLM_MODEL=auto
+TUTOR_LLM_BASE_MODEL=qwen3-14b-base
+TUTOR_LLM_THINKING_MODE=postthink_b512g
+TUTOR_LLM_MAX_MODEL_LEN=8192
+TUTOR_LLM_MAX_CONTEXT_CHARS=7200
+LUNA_MODEL=gpt-6-luna
 ```
 
 ```bash

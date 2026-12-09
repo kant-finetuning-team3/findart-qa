@@ -41,12 +41,13 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 │   ├── evaluation/v1/
 │   ├── sft-baseline/v1.json
 │   └── sft-postthink/v14.json
-├── deployment/                  # my-cloud ARM64 단일 컨테이너 배포 자산 (Dockerfile.api, compose, Caddyfile, .env.example)
+├── deployment/                  # my-cloud ARM64 단일 컨테이너 배포 자산 (Dockerfile.api, compose, Caddyfile, .env.example, deploy_my_cloud.sh)
 ├── reports/test-results.md
 ├── scripts/
 │   ├── evaluate.py
 │   ├── prepare_findart.py
-│   └── prepare_rag_eval.py
+│   ├── prepare_rag_eval.py
+│   └── verify_live_hf_endpoint.py # HF vLLM 14B 엔드포인트 4대 검증 CLI (모델 탐색·p0lock·postthink_b512g·8192 클램핑)
 ├── src/
 │   ├── AGENTS.md
 │   ├── __init__.py
@@ -123,6 +124,10 @@ uvicorn src.service.app:app --host 127.0.0.1 --port 8000 --reload
 # 4) 별도 터미널에서 Vite SPA 개발 서버 실행 (/api -> 127.0.0.1:8000 자동 프록시)
 npm --prefix web install
 npm --prefix web run dev
+
+# 5) 확정 HF vLLM 14B 엔드포인트(6b1793659790a466df7a5b9d.endpoints.huggingface.cloud/v1) 4대 검증
+python3 scripts/verify_live_hf_endpoint.py --mock-local
+python3 scripts/verify_live_hf_endpoint.py --env-file .env
 ```
 
-프로덕션 단일 컨테이너 빌드(`web/dist` 통합 서빙) 및 `my-cloud` ARM64 배포 절차는 [프로덕션 배포 가이드](deployment/README.md)를 참고합니다.
+기본 실연동 모드는 팀 합의 2-Stage Post-Think(`postthink_b512g`, `qwen3-14b-base` 미존재 시 단일 모델 `b512g_fallback` 자동 폴백)이며 vLLM `8192` 컨텍스트 가드·HTTP 400 자동 클램핑과 Cold-Start 재시도를 내장합니다. 프로덕션 단일 컨테이너 빌드(`web/dist` 통합 서빙) 및 `my-cloud` ARM64 원격 배포([`deployment/deploy_my_cloud.sh`](deployment/deploy_my_cloud.sh)) 절차는 [프로덕션 배포 가이드](deployment/README.md)를 참고합니다.

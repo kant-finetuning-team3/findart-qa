@@ -107,10 +107,10 @@ export function RagCitationTree({
   };
 
   return (
-    <div className="mt-1 min-w-0 max-w-full border-t border-slate-100 pt-3">
+    <div className="mt-1 min-w-0 max-w-full overflow-hidden border-t border-slate-100 pt-3">
       <p className="mb-2 text-[11px] font-semibold text-slate-500">{title}</p>
 
-      <div className="grid min-w-0 max-w-full gap-2">
+      <div className="grid grid-cols-1 min-w-0 max-w-full gap-2">
         {groups.map((group) => {
           const gKey = group.groupKey ?? group.key;
           const cleanDocTitle = sanitizeInlineLabel(group.docTitle);
@@ -154,7 +154,7 @@ export function RagCitationTree({
                   {badgeNum}
                 </span>
 
-                <span className="min-w-0 flex-1">
+                <span className="min-w-0 flex-1 overflow-hidden">
                   <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
                     <span className="truncate text-xs font-semibold text-slate-900">
                       {cleanDocTitle}
@@ -171,7 +171,7 @@ export function RagCitationTree({
                     ) : null}
                   </span>
                   {preview ? (
-                    <span className="mt-0.5 line-clamp-1 block text-[11.5px] leading-relaxed text-slate-500">
+                    <span className="mt-0.5 block truncate text-[11.5px] leading-relaxed text-slate-500">
                       {preview}
                     </span>
                   ) : null}
@@ -242,7 +242,7 @@ export function RagCitationTree({
 
               {isExpanded ? (
                 <div className="border-t border-slate-100 bg-slate-50/40 px-3 py-2">
-                  <div className="ml-2 grid min-w-0 gap-1.5 border-l-2 border-slate-200 pl-3">
+                  <div className="ml-2 grid grid-cols-1 min-w-0 gap-1.5 border-l-2 border-slate-200 pl-3">
                     {group.items.map((item) => {
                       const active = isItemActive(
                         item,
@@ -293,7 +293,7 @@ export function RagCitationTree({
                             {badgeNum}
                           </span>
 
-                          <span className="min-w-0 flex-1">
+                          <span className="min-w-0 flex-1 overflow-hidden">
                             <span className="flex min-w-0 items-center gap-1.5">
                               <span className="truncate text-xs font-medium text-slate-900">
                                 {headingLabel}
@@ -305,7 +305,7 @@ export function RagCitationTree({
                               ) : null}
                             </span>
                             {preview ? (
-                              <span className="mt-0.5 line-clamp-2 block break-words text-[11.5px] leading-relaxed text-slate-600 [overflow-wrap:anywhere]">
+                              <span className="mt-0.5 block truncate text-[11.5px] leading-relaxed text-slate-600">
                                 {preview}
                               </span>
                             ) : null}

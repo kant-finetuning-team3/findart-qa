@@ -229,14 +229,25 @@ export function RagChatWorkspace({
     }
   }, [submitDisabled]);
 
+  // 질문을 보낸 직후나 다른 대화를 연 직후에는 스크롤 위치와 상관없이 최신 턴으로 내린다.
+  // 답변 생성 중에는 고정을 유지해 한 번에 길게 붙는 답변 끝까지 따라가고, 생성이 끝나면 푼다.
+  const pinToLatestRef = useRef(true);
+
+  useEffect(() => {
+    pinToLatestRef.current = true;
+  }, [activeThreadId]);
+
   useEffect(() => {
     const vp = viewportRef.current;
     if (!vp || isEmpty) return;
     const distanceFromBottom = vp.scrollHeight - vp.scrollTop - vp.clientHeight;
-    if (distanceFromBottom < 180) {
+    if (pinToLatestRef.current || distanceFromBottom < 180) {
       vp.scrollTo({ top: vp.scrollHeight, behavior: "smooth" });
     }
-  }, [turns, isEmpty]);
+    if (!isRunning) {
+      pinToLatestRef.current = false;
+    }
+  }, [turns, isEmpty, isRunning]);
 
   function handleViewportScroll() {
     const vp = viewportRef.current;
@@ -270,6 +281,7 @@ export function RagChatWorkspace({
     }
     setInputError("");
     setDraft("");
+    pinToLatestRef.current = true;
     onSendQuestion(text);
   }
 

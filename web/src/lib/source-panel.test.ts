@@ -136,3 +136,92 @@ test("formatSiblingChipLabel prefers lineSpan, then excerptLabel, then sectionHe
     "배당 관련 사항",
   );
 });
+
+test("formatSiblingChipLabel sanitizes escaped punctuation and <br> tags in excerptLabel and sectionHeading", () => {
+  assert.equal(
+    formatSiblingChipLabel(
+      makeCitation({
+        id: "S5",
+        docId: "doc-a",
+        lineSpan: undefined,
+        excerptLabel: "1\\. 정정대상 공시서류<br/>R\\&D 투자\\(원\\)",
+      }),
+    ),
+    "1. 정정대상 공시서류 R&D 투자(원)",
+  );
+
+  assert.equal(
+    formatSiblingChipLabel(
+      makeCitation({
+        id: "S6",
+        docId: "doc-a",
+        lineSpan: [],
+        excerptLabel: "<br>  <br/>",
+        sectionHeading: "#### 2\\. 주요 원재료<br>가격변동 \\~ 2024\\.",
+      }),
+    ),
+    "#### 2. 주요 원재료 가격변동 ~ 2024.",
+  );
+
+  assert.equal(
+    formatSiblingChipLabel(
+      makeCitation({
+        id: "S7",
+        docId: "doc-a",
+        lineSpan: undefined,
+        excerptLabel: "발행가액 \\80,000,000,000<br>",
+      }),
+    ),
+    "발행가액 \\80,000,000,000",
+  );
+});
+
+test("buildSourceHighlightTargets sanitizes escaped punctuation and <br> tags in heading and label", () => {
+  const c1 = makeCitation({
+    id: "S1",
+    docId: "doc-a",
+    sectionId: "doc-a:10-25:1",
+    lineSpan: [10, 25],
+    sectionHeading: "1\\. 정정대상<br/>공시서류 \\(요약\\)",
+  });
+  const c2 = makeCitation({
+    id: "S2",
+    docId: "doc-a",
+    sectionId: "doc-a:40-55:2",
+    lineSpan: [40, 55],
+    sectionHeading: "2\\. 주요 원재료<br>가격변동 \\- 2024",
+  });
+
+  const siblings: RagNumberedCitation[] = [
+    { citation: c1, globalIndex: 1, groupIndex: 1, itemIndex: 1, displayNumber: "1\\-1" },
+    { citation: c2, globalIndex: 2, groupIndex: 1, itemIndex: 2, displayNumber: "1-2<br>" },
+  ];
+
+  const targets = buildSourceHighlightTargets(c1, siblings);
+  assert.deepEqual(targets, [
+    {
+      id: "doc-a:10-25:1",
+      label: "1-1",
+      heading: "1. 정정대상 공시서류 (요약)",
+      lineSpan: [10, 25],
+      active: true,
+    },
+    {
+      id: "doc-a:40-55:2",
+      label: "1-2",
+      heading: "2. 주요 원재료 가격변동 - 2024",
+      lineSpan: [40, 55],
+      active: false,
+    },
+  ]);
+
+  const fallbackTargets = buildSourceHighlightTargets(c2, []);
+  assert.deepEqual(fallbackTargets, [
+    {
+      id: "doc-a:40-55:2",
+      heading: "2. 주요 원재료 가격변동 - 2024",
+      lineSpan: [40, 55],
+      active: true,
+    },
+  ]);
+});

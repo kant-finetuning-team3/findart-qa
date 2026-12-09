@@ -2,8 +2,24 @@
 
 from __future__ import annotations
 
-from src.service.app import app, create_app
-from src.service.config import ServiceSettings, ThinkingModeLiteral
+from typing import TYPE_CHECKING, Any
+
+from src.service.app import create_app
+from src.service.config import (
+    ConfigValidationError,
+    EnvNameLiteral,
+    LLMFileConfig,
+    ObservabilityFileConfig,
+    PathsFileConfig,
+    RAGFileConfig,
+    SecurityFileConfig,
+    ServiceFileConfig,
+    ServiceMetaConfig,
+    ServiceSecrets,
+    ServiceSettings,
+    ThinkingModeLiteral,
+    validate_runtime_contract,
+)
 from src.service.llm_client import (
     ContextOverflowInfo,
     DeterministicMockTutorLLM,
@@ -74,27 +90,37 @@ __all__ = [
     "ChatStatus",
     "CompaniesResponse",
     "CompanySummary",
+    "ConfigValidationError",
     "ContextOverflowInfo",
     "DebugPinVerifyRequest",
     "DebugPinVerifyResponse",
     "DeterministicMockTutorLLM",
     "DocumentOutlineItem",
     "DocumentResponse",
+    "EnvNameLiteral",
     "FeedbackRating",
     "FeedbackRequest",
     "FeedbackResponse",
     "FinDartChatOrchestrator",
     "HealthReadyResponse",
     "HealthResponse",
+    "LLMFileConfig",
     "LLMStreamChunk",
     "LatencyBreakdown",
     "ModelCallError",
     "ModelDiscoveryResult",
+    "ObservabilityFileConfig",
     "OpenAICompatTutorLLM",
+    "PathsFileConfig",
+    "RAGFileConfig",
     "RagProfile",
     "RateLimitDecision",
     "SSEEvent",
     "SSEEventName",
+    "SecurityFileConfig",
+    "ServiceFileConfig",
+    "ServiceMetaConfig",
+    "ServiceSecrets",
     "ServiceSettings",
     "ServiceStorage",
     "ServiceTracer",
@@ -118,4 +144,17 @@ __all__ = [
     "mask_pii",
     "mask_pii_payload",
     "parse_vllm_context_overflow",
+    "validate_runtime_contract",
 ]
+
+if TYPE_CHECKING:
+    from src.service.app import app
+
+
+def __getattr__(name: str) -> Any:
+    """패키지 수준 `app` 접근 시 `src.service.app.app`으로 지연 위임한다."""
+    if name == "app":
+        from src.service import app as app_module
+
+        return app_module.app
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -238,11 +238,25 @@ class LiveHFVerifierAndDeployTest(unittest.TestCase):
         args: list[str],
         *,
         extra_env: dict[str, str] | None = None,
+        include_hf_token: bool = True,
     ) -> subprocess.CompletedProcess[str]:
         env = os.environ.copy()
+        for key_to_strip in (
+            "TUTOR_LLM_API_KEY",
+            "SFT_ENDPOINT_TOKEN",
+            "HF_TOKEN",
+            "FINDART_ENV",
+            "HF_CALL_TOKEN",
+            "OPENAI_API_KEY",
+            "LANGFUSE_PUBLIC_KEY",
+            "LANGFUSE_SECRET_KEY",
+            "DEBUG_PIN",
+        ):
+            env.pop(key_to_strip, None)
         env["NO_PROXY"] = "127.0.0.1,localhost"
         env["no_proxy"] = "127.0.0.1,localhost"
-        env["TUTOR_LLM_API_KEY"] = SECRET_TOKEN
+        if include_hf_token:
+            env["HF_CALL_TOKEN"] = SECRET_TOKEN
         if extra_env:
             env.update(extra_env)
         return subprocess.run(
@@ -257,7 +271,7 @@ class LiveHFVerifierAndDeployTest(unittest.TestCase):
 
     def test_verifier_multi_lora_server_passes_all_4_checks_without_secret_leak(self) -> None:
         """Multi-LoRA 모의 서버에서 4대 점검이 모두 통과하고 토큰이 출력에 누출되지 않는다."""
-        with _MockLiveHFServer(models=["qwen3-14b-base", "findart-v14-lora"]) as server:
+        with _MockLiveHFServer(models=["qwen3-14b-base", "v14_a1_postthink_dual"]) as server:
             proc = self._run_verifier(["--base-url", server.base_url])
 
         self.assertEqual(proc.returncode, 0, msg=f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}")
@@ -288,7 +302,9 @@ class LiveHFVerifierAndDeployTest(unittest.TestCase):
     def test_verifier_single_model_server_falls_back_cleanly_without_secret_leak(self) -> None:
         """단일 모델 서버에서는 postthink_b512g가 b512g_fallback으로 자동 폴백하며 4대 점검을 통과한다."""
         with _MockLiveHFServer(models=["findart-v14-lora"]) as server:
-            proc = self._run_verifier(["--base-url", server.base_url])
+            proc = self._run_verifier(
+                ["--base-url", server.base_url, "--model", "findart-v14-lora"]
+            )
 
         self.assertEqual(proc.returncode, 0, msg=f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}")
         combined = proc.stdout + "\n" + proc.stderr
@@ -309,14 +325,54 @@ class LiveHFVerifierAndDeployTest(unittest.TestCase):
         self.assertFalse(checks["postthink_b512g_streaming"]["details"]["think_tag_leaked"])
         self.assertTrue(checks["long_input_8192_clamp"]["details"]["max_tokens_clamped"])
 
+    def test_verifier_runs_with_only_hf_call_token_even_under_production_env(
+        self,
+    ) -> None:
+        """OPENAI_API_KEY·Langfuse·DEBUG_PIN 없이 HF_CALL_TOKEN만으로(심지어 FINDART_ENV=production에서도) 4대 점검을 통과한다."""
+        with _MockLiveHFServer(models=["qwen3-14b-base", "v14_a1_postthink_dual"]) as server:
+            proc = self._run_verifier(
+                ["--base-url", server.base_url],
+                extra_env={"FINDART_ENV": "production"},
+            )
+
+        self.assertEqual(proc.returncode, 0, msg=f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}")
+        self.assertNotIn(SECRET_TOKEN, proc.stdout + "\n" + proc.stderr)
+        report = _extract_json_summary(proc.stdout)
+        self.assertTrue(report["overall_ok"])
+        checks = {item["name"]: item for item in report["checks"]}
+        self.assertEqual(
+            checks["models_discovery"]["details"]["resolved_model"],
+            "v14_a1_postthink_dual",
+        )
+        self.assertTrue(checks["models_discovery"]["details"]["base_model_available"])
+
+    def test_verifier_exits_cleanly_without_traceback_when_hf_call_token_missing(
+        self,
+    ) -> None:
+        """HF_CALL_TOKEN이 누락되면 파이썬 트레이스백 없이 안내 메시지와 non-zero 종료코드를 반환한다."""
+        proc = self._run_verifier(
+            ["--base-url", "http://127.0.0.1:1/v1"],
+            include_hf_token=False,
+        )
+        combined = proc.stdout + "\n" + proc.stderr
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("HF_CALL_TOKEN", combined)
+        self.assertNotIn("Traceback", combined)
+
     def test_verifier_mock_local_flag_succeeds_self_contained(self) -> None:
-        """--mock-local 옵션은 외부 네트워크 없이 자체 모의 서버로 4대 점검을 통과한다."""
-        proc = self._run_verifier(["--mock-local"])
+        """--mock-local 옵션은 비밀 키 없이도 base.yaml 기본 모델 ID로 자체 모의 서버 4대 점검을 통과한다."""
+        proc = self._run_verifier(["--mock-local"], include_hf_token=False)
         self.assertEqual(proc.returncode, 0, msg=f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}")
         self.assertNotIn(SECRET_TOKEN, proc.stdout + proc.stderr)
         report = _extract_json_summary(proc.stdout)
         self.assertTrue(report["overall_ok"])
         self.assertEqual(len(report["checks"]), 4)
+        checks = {item["name"]: item for item in report["checks"]}
+        self.assertEqual(
+            checks["models_discovery"]["details"]["resolved_model"],
+            "v14_a1_postthink_dual",
+        )
+        self.assertTrue(checks["models_discovery"]["details"]["base_model_available"])
 
     def test_deploy_my_cloud_script_syntax_executable_and_dry_run(self) -> None:
         """deployment/deploy_my_cloud.sh 문법, 실행 권한 및 --dry-run 안전 계약을 검증한다."""

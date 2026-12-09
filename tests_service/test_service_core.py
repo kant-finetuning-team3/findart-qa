@@ -49,47 +49,55 @@ class _FakeClock:
 
 
 class ServiceConfigTest(unittest.TestCase):
-    """환경변수 기반 ServiceSettings 로더 검증."""
+    """2계층 YAML 프로파일과 SecretStr 기반 ServiceSettings 로더 검증."""
 
-    def test_defaults_and_env_overrides(self) -> None:
-        default_settings = ServiceSettings.from_env({})
-        self.assertEqual(default_settings.default_profile, "adaptive_crag")
-        self.assertEqual(default_settings.thread_ttl_hours, 24)
-        self.assertFalse(default_settings.docs_enabled)
-        self.assertFalse(default_settings.langfuse_configured)
+    def test_defaults_and_profile_loading(self) -> None:
+        test_settings = ServiceSettings.load("test", env={})
+        self.assertEqual(test_settings.default_profile, "bm25_top3")
+        self.assertEqual(test_settings.tutor_llm_provider, "mock")
+        self.assertEqual(test_settings.dense_backend, "none")
+        self.assertEqual(test_settings.thread_ttl_hours, 24)
+        self.assertFalse(test_settings.docs_enabled)
+        self.assertFalse(test_settings.langfuse_configured)
         self.assertEqual(
-            default_settings.sqlite_path,
-            default_settings.runtime_dir / "service.sqlite3",
+            test_settings.sqlite_path,
+            test_settings.runtime_dir / "service.sqlite3",
         )
 
-        custom = ServiceSettings.from_env(
-            {
-                "DEFAULT_PROFILE": "hybrid_no_luna",
-                "TUTOR_LLM_PROVIDER": "openai_compat",
-                "TUTOR_LLM_BASE_URL": "http://127.0.0.1:8080/v1",
-                "TUTOR_LLM_API_KEY": "sk-local",
-                "TUTOR_LLM_MODEL": "findart-qwen3-14b",
-                "TUTOR_LLM_MODEL_VERSION": "v14_a1_postthink_dual",
-                "TUTOR_LLM_EXTRA_BODY_JSON": '{"chat_template_kwargs": {"enable_thinking": false}}',
+        custom = ServiceSettings.load(
+            "local",
+            env={
+                "HF_CALL_TOKEN": "hf-local-token",
                 "OPENAI_API_KEY": "sk-openai",
-                "DENSE_BACKEND": "openai",
                 "LANGFUSE_PUBLIC_KEY": "pk-lf",
                 "LANGFUSE_SECRET_KEY": "sk-lf",
-                "LANGFUSE_HOST": "https://lf.example.com",
-                "LANGFUSE_PROJECT_ID": "proj-findart",
                 "DEBUG_PIN": "9988",
-                "DAILY_CHAT_LIMIT": "120",
-                "RATE_LIMIT_PER_MIN": "15",
-                "THREAD_TTL_HOURS": "12",
-                "DATA_DIR": "/tmp/findart-data",
-                "RUNTIME_DIR": "/tmp/findart-runtime",
-                "STATIC_DIR": "/tmp/findart-static",
-                "DOCS_ENABLED": "true",
+            },
+        ).model_copy(
+            update={
+                "default_profile": "hybrid_no_luna",
+                "tutor_llm_base_url": "http://127.0.0.1:8080/v1",
+                "tutor_llm_model": "findart-qwen3-14b",
+                "tutor_llm_model_version": "v14_a1_postthink_dual",
+                "tutor_llm_extra_body": {
+                    "chat_template_kwargs": {"enable_thinking": False}
+                },
+                "dense_backend": "openai",
+                "langfuse_enabled": True,
+                "langfuse_host": "https://lf.example.com",
+                "langfuse_project_id": "proj-findart",
+                "daily_chat_limit": 120,
+                "rate_limit_per_min": 15,
+                "thread_ttl_hours": 12,
+                "data_dir": Path("/tmp/findart-data"),
+                "runtime_dir": Path("/tmp/findart-runtime"),
+                "static_dir": Path("/tmp/findart-static"),
             }
         )
         self.assertEqual(custom.default_profile, "hybrid_no_luna")
         self.assertEqual(custom.tutor_llm_provider, "openai_compat")
         self.assertEqual(custom.tutor_llm_base_url, "http://127.0.0.1:8080/v1")
+        self.assertEqual(custom.tutor_llm_api_key, "hf-local-token")
         self.assertEqual(custom.tutor_llm_model_version, "v14_a1_postthink_dual")
         self.assertEqual(
             custom.parsed_tutor_extra_body(),
@@ -426,7 +434,11 @@ class ServiceTracerTest(unittest.TestCase):
 
     def test_fail_open_when_unconfigured_or_broken_client(self) -> None:
         # 미설정 상태에서도 예외 없이 동작해야 한다.
-        unconfigured = ServiceTracer(ServiceSettings.from_env({}))
+        unconfigured = ServiceTracer(
+            ServiceSettings.load("test", env={}).model_copy(
+                update={"langfuse_host": None}
+            )
+        )
         self.assertFalse(unconfigured.enabled)
         self.assertIsNone(unconfigured.langfuse_trace_url("a" * 32))
         with unconfigured.start_turn_trace(
@@ -448,11 +460,12 @@ class ServiceTracerTest(unittest.TestCase):
         broken_client.get_trace_url.side_effect = RuntimeError("url failed")
         broken_client.flush.side_effect = RuntimeError("flush failed")
 
-        settings = ServiceSettings.from_env(
-            {
-                "LANGFUSE_PUBLIC_KEY": "pk-test",
-                "LANGFUSE_SECRET_KEY": "sk-test",
-                "LANGFUSE_HOST": "https://lf.example.com",
+        settings = ServiceSettings.load("test", env={}).model_copy(
+            update={
+                "langfuse_enabled": True,
+                "langfuse_public_key": "pk-test",
+                "langfuse_secret_key": "sk-test",
+                "langfuse_host": "https://lf.example.com",
             }
         )
         broken_tracer = ServiceTracer(settings, client=broken_client)
@@ -482,12 +495,13 @@ class ServiceTracerTest(unittest.TestCase):
             span_exporter=exporter,
         )
         lf_client.create_score = MagicMock()
-        settings = ServiceSettings.from_env(
-            {
-                "LANGFUSE_PUBLIC_KEY": "pk-test",
-                "LANGFUSE_SECRET_KEY": "sk-test",
-                "LANGFUSE_HOST": "https://lf.example.com",
-                "LANGFUSE_PROJECT_ID": "proj-123",
+        settings = ServiceSettings.load("test", env={}).model_copy(
+            update={
+                "langfuse_enabled": True,
+                "langfuse_public_key": "pk-test",
+                "langfuse_secret_key": "sk-test",
+                "langfuse_host": "https://lf.example.com",
+                "langfuse_project_id": "proj-123",
             }
         )
         tracer = ServiceTracer(settings, client=lf_client)

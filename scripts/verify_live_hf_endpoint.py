@@ -22,12 +22,13 @@ if str(ROOT) not in sys.path:
 
 from dotenv import dotenv_values
 
-from src.service.config import ServiceSettings
+from src.service.config import (
+    CANONICAL_SECRET_KEYS,
+    ConfigValidationError,
+    ServiceSettings,
+)
 from src.service.llm_client import OpenAICompatTutorLLM, build_tutor_llm
 
-DEFAULT_HF_ENDPOINT_URL = (
-    "https://6b1793659790a466df7a5b9d.endpoints.huggingface.cloud/v1"
-)
 _SYSTEM_PROMPT = (
     "당신은 한국 기업 공시 분석 도우미입니다. "
     "제공된 공시 지문만 근거로 삼아 수치와 단위를 정확히 답변하세요."
@@ -68,13 +69,7 @@ def _collect_secret_values(
     if api_key:
         candidates.append(api_key)
     source = env_map if env_map is not None else os.environ
-    for env_key in (
-        "TUTOR_LLM_API_KEY",
-        "HF_CALL_TOKEN",
-        "SFT_ENDPOINT_TOKEN",
-        "HF_TOKEN",
-        "OPENAI_API_KEY",
-    ):
+    for env_key in CANONICAL_SECRET_KEYS:
         val = str(source.get(env_key, "")).strip()
         if val:
             candidates.append(val)
@@ -103,7 +98,7 @@ class _LocalMockVLLMServer:
     """--mock-local 단독 검증용 로컬 Multi-LoRA + 8192 클램핑 모의 HTTP 서버."""
 
     def __init__(self, *, models: list[str] | None = None) -> None:
-        self.models = models or ["qwen3-14b-base", "findart-v14-lora"]
+        self.models = models or ["qwen3-14b-base", "v14_a1_postthink_dual"]
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
 
@@ -348,7 +343,7 @@ async def run_verification(
     built = build_tutor_llm(settings)
     if not isinstance(built, OpenAICompatTutorLLM):
         raise RuntimeError(
-            "TUTOR_LLM_BASE_URL이 설정되지 않아 OpenAICompatTutorLLM을 생성할 수 없습니다."
+            "llm.provider가 openai_compat가 아니어서 OpenAICompatTutorLLM을 생성할 수 없습니다."
         )
     client = built
     checks: list[CheckResult] = []
@@ -570,7 +565,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--base-url",
         default=None,
-        help=f"OpenAI 호환 v1 엔드포인트 URL (미지정 시 환경변수 또는 {DEFAULT_HF_ENDPOINT_URL})",
+        help="OpenAI 호환 v1 엔드포인트 URL 덮어쓰기 (미지정 시 configs/service/base.yaml의 llm.base_url 사용)",
     )
     parser.add_argument(
         "--env-file",
@@ -586,18 +581,18 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--model",
         default=None,
-        help="주 모델 식별자 덮어쓰기 (기본값: auto)",
+        help="주 모델 식별자 덮어쓰기 (미지정 시 configs/service/base.yaml의 llm.model 사용)",
     )
     parser.add_argument(
         "--base-model",
         default=None,
-        help="Stage-1 Base 모델 식별자 덮어쓰기 (기본값: qwen3-14b-base)",
+        help="Stage-1 Base 모델 식별자 덮어쓰기 (미지정 시 configs/service/base.yaml의 llm.base_model 사용)",
     )
     parser.add_argument(
         "--timeout",
         type=float,
         default=None,
-        help="요청 타임아웃(초) 덮어쓰기 (기본값: 180)",
+        help="요청 타임아웃(초) 덮어쓰기 (미지정 시 configs/service/base.yaml의 llm.timeout_sec 사용)",
     )
     return parser.parse_args(argv)
 
@@ -618,44 +613,62 @@ def _load_env_mapping(env_file: Path | None) -> dict[str, str]:
 def main(argv: list[str] | None = None) -> int:
     """CLI 진입점: 4대 검증을 실행하고 표 + JSON 요약을 출력한다."""
     args = _parse_args(argv)
-    env_map = _load_env_mapping(args.env_file)
-    base_settings = ServiceSettings.from_env(env=env_map)
+    env_map: dict[str, str] = {}
+    secrets: list[str] = []
 
-    if args.mock_local:
-        os.environ.setdefault("NO_PROXY", "127.0.0.1,localhost")
-        os.environ.setdefault("no_proxy", "127.0.0.1,localhost")
-        with _LocalMockVLLMServer() as mock_server:
-            settings = base_settings.model_copy(
-                update={
-                    "tutor_llm_provider": "openai_compat",
-                    "tutor_llm_base_url": mock_server.base_url,
-                    "tutor_llm_api_key": "mock-local-token",
-                    "tutor_llm_model": args.model or "auto",
-                    "tutor_llm_base_model": args.base_model or "qwen3-14b-base",
-                    "tutor_llm_timeout_sec": args.timeout or 30.0,
-                }
+    try:
+        env_map = _load_env_mapping(args.env_file)
+        secrets = _collect_secret_values(None, env_map)
+
+        if args.mock_local:
+            os.environ.setdefault("NO_PROXY", "127.0.0.1,localhost")
+            os.environ.setdefault("no_proxy", "127.0.0.1,localhost")
+            # --mock-local도 base.yaml의 명시 모델 ID(v14_a1_postthink_dual / qwen3-14b-base)를 그대로 사용한다.
+            base_settings = ServiceSettings.load_llm_only(
+                env=env_map, require_hf_token=False
             )
-            secrets = _collect_secret_values(base_settings.tutor_llm_api_key, env_map)
+            with _LocalMockVLLMServer() as mock_server:
+                settings = base_settings.model_copy(
+                    update={
+                        "tutor_llm_provider": "openai_compat",
+                        "tutor_llm_base_url": mock_server.base_url,
+                        "tutor_llm_api_key": "mock-local-token",
+                        "tutor_llm_model": args.model or base_settings.tutor_llm_model,
+                        "tutor_llm_base_model": (
+                            args.base_model or base_settings.tutor_llm_base_model
+                        ),
+                        "tutor_llm_timeout_sec": args.timeout or 30.0,
+                    }
+                )
+                secrets = _collect_secret_values(
+                    base_settings.secrets.get_hf_call_token(), env_map
+                )
+                report = asyncio.run(run_verification(settings, secrets=secrets))
+        else:
+            # 실엔드포인트 검증은 활성 프로파일과 무관하게 base.yaml + HF_CALL_TOKEN만 요구한다.
+            base_settings = ServiceSettings.load_llm_only(
+                env=env_map, require_hf_token=True
+            )
+            updates: dict[str, Any] = {}
+            if args.base_url:
+                updates["tutor_llm_base_url"] = args.base_url
+            if args.model:
+                updates["tutor_llm_model"] = args.model
+            if args.base_model:
+                updates["tutor_llm_base_model"] = args.base_model
+            if args.timeout is not None:
+                updates["tutor_llm_timeout_sec"] = args.timeout
+            settings = (
+                base_settings.model_copy(update=updates) if updates else base_settings
+            )
+            secrets = _collect_secret_values(
+                settings.secrets.get_hf_call_token(), env_map
+            )
             report = asyncio.run(run_verification(settings, secrets=secrets))
-    else:
-        target_url = (
-            args.base_url
-            or base_settings.tutor_llm_base_url
-            or DEFAULT_HF_ENDPOINT_URL
-        )
-        updates: dict[str, Any] = {
-            "tutor_llm_provider": "openai_compat",
-            "tutor_llm_base_url": target_url,
-        }
-        if args.model:
-            updates["tutor_llm_model"] = args.model
-        if args.base_model:
-            updates["tutor_llm_base_model"] = args.base_model
-        if args.timeout is not None:
-            updates["tutor_llm_timeout_sec"] = args.timeout
-        settings = base_settings.model_copy(update=updates)
-        secrets = _collect_secret_values(settings.tutor_llm_api_key, env_map)
-        report = asyncio.run(run_verification(settings, secrets=secrets))
+    except (ConfigValidationError, ValueError, FileNotFoundError) as exc:
+        safe_msg = _scrub_secrets(str(exc), secrets)
+        print(f"오류: {safe_msg}", file=sys.stderr)
+        return 1
 
     table_text = _scrub_secrets(_format_table(report), secrets)
     json_text = _scrub_secrets(

@@ -1,0 +1,17 @@
+# FinDart QA my-cloud 운영 환경 오버레이 (FINDART_ENV=production)
+
+service:
+  docs_enabled: false
+
+observability:
+  langfuse_enabled: true
+  langfuse_environment: "production"
+
+security:
+  require_debug_pin: true
+
+paths:
+  data_dir: "/opt/findart-qa/data"
+  runtime_dir: "/opt/findart-qa/runtime"
+  static_dir: "/app/web/dist"
+  dense_cache_dir: "/opt/findart-qa/runtime/dense-cache"

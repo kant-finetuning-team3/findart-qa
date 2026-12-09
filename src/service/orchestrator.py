@@ -415,13 +415,14 @@ class FinDartChatOrchestrator:
                     dense_encoder=self._explicit_dense_encoder,
                 )
 
+                openai_api_key = self.settings.secrets.get_openai_api_key()
                 if self._explicit_luna is not None:
                     self.luna = self._explicit_luna
-                elif self.settings.openai_api_key:
+                elif openai_api_key:
                     self.luna = LunaClient(
                         model=self.settings.luna_model,
                         cache_dir=self.settings.runtime_dir / "luna_cache",
-                        api_key=self.settings.openai_api_key,
+                        api_key=openai_api_key,
                     )
                 else:
                     self.luna = None

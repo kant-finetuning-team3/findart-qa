@@ -19,11 +19,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     HOME=/tmp \
-    HF_HOME=/opt/findart-qa/runtime/hf-cache \
-    DATA_DIR=/opt/findart-qa/data \
-    RUNTIME_DIR=/opt/findart-qa/runtime \
-    STATIC_DIR=/app/web/dist \
-    DOCS_ENABLED=false
+    FINDART_ENV=production \
+    HF_HOME=/opt/findart-qa/runtime/hf-cache
 
 WORKDIR /app
 

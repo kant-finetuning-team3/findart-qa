@@ -1,0 +1,14 @@
+# FinDart QA 로컬 개발 환경 오버레이 (FINDART_ENV=local)
+
+service:
+  docs_enabled: true
+
+observability:
+  langfuse_enabled: false
+  langfuse_environment: "local"
+
+security:
+  require_debug_pin: false
+
+paths:
+  dense_cache_dir: "data/experiments/u_10o0o/rag_adaptive_crag/vectors"

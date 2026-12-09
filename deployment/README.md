@@ -4,7 +4,11 @@
 
 ## 1. 아키텍처 및 보안 경계
 
-- **단일 컨테이너**: `deployment/Dockerfile.api`가 Stage 1(`node:22-alpine`)에서 `web/dist`를 빌드한 뒤 Stage 2(`python:3.12-slim`)에서 FastAPI + 정적 SPA를 함께 서빙한다.
+- **단일 컨테이너**: `deployment/Dockerfile.api`가 Stage 1(`node:22-alpine`)에서 `web/dist`를 빌드한 뒤 Stage 2(`python:3.12-slim`)에서 `configs/service` YAML 프로파일과 FastAPI + 정적 SPA를 함께 패키징·서빙한다.
+- **설정(YAML) · 비밀(`.env`) 완전 분리 및 기동 시 Fail-Fast**:
+  - 모든 비민감 설정(엔드포인트 URL, 명시 모델 ID `v14_a1_postthink_dual`, 베이스 모델 `qwen3-14b-base`, 8192 예산, `/opt/findart-qa` 경로, `docs_enabled=false`, `langfuse_enabled=true`, `require_debug_pin=true`)은 2계층 YAML([`configs/service/base.yaml`](../configs/service/base.yaml) + [`configs/service/production.yaml`](../configs/service/production.yaml))로 이미지에 포함된다.
+  - `deployment/.env`([`deployment/.env.example`](.env.example))는 `FINDART_ENV=production`과 5종 표준 비밀(`HF_CALL_TOKEN`, `OPENAI_API_KEY`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `DEBUG_PIN`) 총 6키만 관리한다.
+  - `compose.production.yaml`은 `FINDART_ENV: production`, `HF_HOME: /opt/findart-qa/runtime/hf-cache`, `env_file: [.env]`만 주입하며, 5종 비밀 중 어느 하나라도 누락되거나 YAML 오타가 있으면 기동 시 `ConfigValidationError`로 즉시 중단(Fail-Fast)된다.
 - **비공개 네트워크**: 호스트 포트를 열지 않고 기존 외부 네트워크 `my-cloud_default`에만 연결하며, `oraeweb-caddy`가 `deployment/Caddyfile.findart.snippet`으로 TLS 종료 및 SSE 무버퍼링(`flush_interval -1`) 역방향 프록시를 담당한다.
 - **최소 권한 런타임**: 비루트 UID/GID `10001:10001`, `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, `mem_limit: 7g`, `tmpfs /tmp`.
 
@@ -19,12 +23,12 @@ sudo chown -R 10001:10001 /opt/findart-qa/runtime
 sudo chmod -R a+rX /opt/findart-qa/data
 ```
 
-2. 환경변수 파일을 생성한다.
+2. 비밀 전용 6키 환경변수 파일을 생성한다.
 
 ```bash
 cp deployment/.env.example deployment/.env
 chmod 600 deployment/.env
-# deployment/.env 를 열어 TUTOR_LLM_*, OPENAI_API_KEY, LANGFUSE_*, DEBUG_PIN 등을 입력
+# deployment/.env 를 열어 HF_CALL_TOKEN, OPENAI_API_KEY, LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY, DEBUG_PIN 5종을 입력
 ```
 
 3. ARM64 이미지를 빌드하고 기동한다.
@@ -44,35 +48,35 @@ docker exec oraeweb-caddy caddy reload --config /etc/caddy/Caddyfile
 
 ## 3. ARM64 CPU 지연 점검: `KURE-v3` vs `KURE-v2` / `OpenAI Embeddings`
 
-`my-cloud` ARM64 CPU 환경에서 첫 기동 시 `rag_documents.jsonl`(905건)의 밀집 임베딩 캐시가 `DENSE_CACHE_DIR`에 1회 생성된다. 이후 질의당 임베딩 지연을 확인하고 필요 시 아래 기준으로 전환한다.
+`my-cloud` ARM64 CPU 환경에서 첫 기동 시 `rag_documents.jsonl`(905건)의 밀집 임베딩 캐시가 `paths.dense_cache_dir`(`/opt/findart-qa/runtime/dense-cache`)에 1회 생성된다. 이후 질의당 임베딩 지연을 확인하고 필요 시 [`configs/service/production.yaml`](../configs/service/production.yaml)(또는 `base.yaml`)의 `rag` 섹션을 아래 기준으로 전환한 뒤 이미지를 재빌드한다.
 
-| 설정 | `.env` 값 | 권장 조건 |
+| 설정 | `configs/service/production.yaml` (`rag`) | 권장 조건 |
 | --- | --- | --- |
-| 기본 (`KURE-v3`) | `DENSE_BACKEND=kure`, `DENSE_MODEL=nlpai-lab/KURE-v3` | ARM64 CPU 질의 임베딩 지연이 1.5초 이하일 때 |
-| 경량 로컬 (`KURE-v2`) | `DENSE_BACKEND=kure`, `DENSE_MODEL=nlpai-lab/KURE-v2` | `KURE-v3` 지연이 크거나 메모리 여유를 더 확보해야 할 때 |
-| 원격 임베딩 (`OpenAI`) | `DENSE_BACKEND=openai`, `DENSE_MODEL=text-embedding-3-small`, 빌드 시 `INSTALL_DENSE_LOCAL=false` | 로컬 임베딩 지연을 제거하고 이미지 크기·RAM을 최소화할 때 |
+| 기본 (`KURE-v3`) | `dense_backend: "kure"`, `dense_model: "nlpai-lab/KURE-v3"` | ARM64 CPU 질의 임베딩 지연이 1.5초 이하일 때 |
+| 경량 로컬 (`KURE-v2`) | `dense_backend: "kure"`, `dense_model: "nlpai-lab/KURE-v2"` | `KURE-v3` 지연이 크거나 메모리 여유를 더 확보해야 할 때 |
+| 원격 임베딩 (`OpenAI`) | `dense_backend: "openai"`, `dense_model: "text-embedding-3-small"`, 빌드 시 `INSTALL_DENSE_LOCAL=false` | 로컬 임베딩 지연을 제거하고 이미지 크기·RAM을 최소화할 때 |
 
-설정 변경 후 컨테이너를 재기동하면 `DenseChunkStore` 시그니처에 따라 새 캐시가 자동 생성된다.
+설정 변경 후 컨테이너를 재빌드·재기동하면 `DenseChunkStore` 시그니처에 따라 새 캐시가 자동 생성된다.
 
 ## 4. 확정 HF vLLM 14B 엔드포인트 실연동·검증 및 원클릭 배포
 
-확정된 팀 Hugging Face vLLM 엔드포인트는 `https://6b1793659790a466df7a5b9d.endpoints.huggingface.cloud/v1` 이며, `deployment/.env.example` 에 기본값이 선반영되어 있다.
+확정된 팀 Hugging Face vLLM 엔드포인트는 `https://6b1793659790a466df7a5b9d.endpoints.huggingface.cloud/v1` 이며, [`configs/service/base.yaml`](../configs/service/base.yaml)에 명시 모델(`v14_a1_postthink_dual`) 및 베이스 모델(`qwen3-14b-base`)과 함께 고정되어 있다.
 
 ### 핵심 추론·안정성 계약
-- **인증 토큰 폴백 체인**: `TUTOR_LLM_API_KEY` → `HF_CALL_TOKEN` → `SFT_ENDPOINT_TOKEN` → `HF_TOKEN` 순으로 자동 탐색한다.
-- **기본 추론 모드 (`postthink_b512g`) 및 자동 폴백**: `/v1/models` 탐색 결과 `qwen3-14b-base`(`TUTOR_LLM_BASE_MODEL`)가 존재하면 Stage-1 Base `<think>`(`max_tokens=512`) → Stage-2 LoRA(`continue_final_message=true`, `max_tokens=768`) 2-Stage Post-Think 스트리밍을 수행하고, 단일 모델만 노출된 경우 단일 모델 thinking(`effective_thinking_mode=b512g_fallback`, `thinking_fallback_reason=base_model_unavailable`)으로 자동 폴백한다.
-- **vLLM 8192 컨텍스트 가드 & HTTP 400 자동 클램핑**: 오케스트레이터가 `TUTOR_LLM_MAX_CONTEXT_CHARS=7200` 선제 문맥 상한을 적용하며, 8192 초과 HTTP 400 발생 시 `max_tokens`를 `min(req, max_ctx - in_toks - 32)`로 클램핑해 재시도한다(가용 토큰이 128 미만이면 말미 문맥을 안전 축약 후 1회 재시도).
-- **Cold-Start 재시도**: HF 엔드포인트 절전 기동 시 HTTP 502/503/504 또는 일시 연결 오류에 대해 최대 `TUTOR_LLM_COLD_START_RETRIES=3`회 지수 백오프 재시도와 `warming_up` SSE 상태를 전송한다.
+- **단일 인증 키 (`HF_CALL_TOKEN`) 및 무폴백 계약**: 튜터 14B 엔드포인트 인증은 오직 `HF_CALL_TOKEN`만 사용한다(레거시 별칭 폴백·`model="auto"`·더미 토큰 금지). 누락 시 기동 단계에서 `ConfigValidationError`로 즉시 실패한다.
+- **기본 추론 모드 (`adaptive_postthink`) 및 자동 폴백**: `/v1/models` 탐색 결과 `qwen3-14b-base`(`llm.base_model`)가 존재하면 Stage-1 Base `<think>`(`max_tokens=512`) → Stage-2 LoRA(`continue_final_message=true`, `max_tokens=768`) 2-Stage Post-Think 스트리밍을 수행하고, 단일 모델만 노출된 경우 단일 모델 thinking(`effective_thinking_mode=b512g_fallback`, `thinking_fallback_reason=base_model_unavailable`)으로 자동 폴백한다.
+- **vLLM 8192 컨텍스트 가드 & HTTP 400 자동 클램핑**: 오케스트레이터가 `llm.max_context_chars=7200` 선제 문맥 상한을 적용하며, 8192 초과 HTTP 400 발생 시 `max_tokens`를 `min(req, max_ctx - in_toks - 32)`로 클램핑해 재시도한다(가용 토큰이 128 미만이면 말미 문맥을 안전 축약 후 1회 재시도).
+- **Cold-Start 재시도**: HF 엔드포인트 절전 기동 시 HTTP 502/503/504 또는 일시 연결 오류에 대해 최대 `llm.cold_start_retries=3`회 지수 백오프 재시도와 `warming_up` SSE 상태를 전송한다.
 
 ### 4-1. 실엔드포인트 1커맨드 검증 (`scripts/verify_live_hf_endpoint.py`)
 
-배포 전후로 `/v1/models`·`p0lock`·`postthink_b512g`(또는 폴백)·8192 클램핑 4대 항목을 비밀 토큰 출력 없이 검증한다.
+배포 전후로 `/v1/models`·`p0lock`·`postthink_b512g`(또는 폴백)·8192 클램핑 4대 항목을 비밀 토큰 출력 없이 검증한다. `ServiceSettings.load()`로 `configs/service/base.yaml` + `HF_CALL_TOKEN`을 로드한다.
 
 ```bash
 # 로컬 모의 Multi-LoRA 서버로 자가 점검 (외부 네트워크 불필요)
 python3 scripts/verify_live_hf_endpoint.py --mock-local
 
-# 확정 HF 엔드포인트 실연동 검증 (deployment/.env 또는 HF_CALL_TOKEN 사용)
+# 확정 HF 엔드포인트 실연동 검증 (deployment/.env의 HF_CALL_TOKEN 사용)
 python3 scripts/verify_live_hf_endpoint.py --env-file deployment/.env
 ```
 
@@ -88,22 +92,19 @@ python3 scripts/verify_live_hf_endpoint.py --env-file deployment/.env
 ./deployment/deploy_my_cloud.sh --host my-cloud --remote-dir /opt/findart-qa/app
 ```
 
-수동으로 엔드포인트만 교체할 때는 `deployment/.env`에서 아래 핵심 값을 갱신한 뒤 재기동한다.
+수동으로 엔드포인트 URL이나 모델 ID를 교체할 때는 [`configs/service/base.yaml`](../configs/service/base.yaml)(또는 `production.yaml`)의 `llm` 섹션을 갱신해 재빌드하고, 토큰 교체 시에만 `deployment/.env`의 `HF_CALL_TOKEN`을 갱신한 뒤 재기동한다.
 
 ```dotenv
-TUTOR_LLM_PROVIDER=openai_compat
-TUTOR_LLM_BASE_URL=https://6b1793659790a466df7a5b9d.endpoints.huggingface.cloud/v1
-TUTOR_LLM_API_KEY=<hf-call-token>
-TUTOR_LLM_MODEL=auto
-TUTOR_LLM_BASE_MODEL=qwen3-14b-base
-TUTOR_LLM_THINKING_MODE=postthink_b512g
-TUTOR_LLM_MAX_MODEL_LEN=8192
-TUTOR_LLM_MAX_CONTEXT_CHARS=7200
-LUNA_MODEL=gpt-6-luna
+FINDART_ENV=production
+HF_CALL_TOKEN=<hf-call-token>
+OPENAI_API_KEY=<openai-api-key>
+LANGFUSE_PUBLIC_KEY=<langfuse-public-key>
+LANGFUSE_SECRET_KEY=<langfuse-secret-key>
+DEBUG_PIN=<4자 이상 운영 디버그 PIN>
 ```
 
 ```bash
-docker compose -f deployment/compose.production.yaml up -d --force-recreate
+docker compose -f deployment/compose.production.yaml up -d --build --force-recreate
 ```
 
 재기동 직후 아래 6개 `curl` 명령을 순서대로 실행해 전체 경로를 5분 내에 검증한다.

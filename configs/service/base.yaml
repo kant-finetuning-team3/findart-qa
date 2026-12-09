@@ -1,0 +1,90 @@
+# FinDart QA 서비스 공통 기본 설정 (비민감 구조 설정 전용)
+# 모든 비밀 키(HF_CALL_TOKEN, OPENAI_API_KEY, LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY, DEBUG_PIN)는 .env에서만 관리한다.
+
+service:
+  # 서비스 버전 (FastAPI OpenAPI 및 /api/health 응답에 노출)
+  version: "0.1.0"
+  # Swagger(/docs)·ReDoc(/redoc)·OpenAPI(/openapi.json) 노출 여부 (local.yaml에서만 true)
+  docs_enabled: false
+
+llm:
+  # 튜터 14B 공급자: openai_compat | mock
+  provider: "openai_compat"
+  # Hugging Face Dedicated Inference Endpoint(vLLM OpenAI 호환) 기본 URL
+  base_url: "https://6b1793659790a466df7a5b9d.endpoints.huggingface.cloud/v1"
+  # 기본 응답 모델(LoRA 어댑터 ID; 공백 및 "auto" 금지)
+  model: "v14_a1_postthink_dual"
+  # 2-Stage Post-Think 1단계 추론용 베이스 모델 ID
+  base_model: "qwen3-14b-base"
+  # UI·로그·진단 패널 표기용 모델 버전 식별자
+  model_version: "qwen3-14b-postthink-v14"
+  # 추론 모드: postthink_b512g | adaptive_postthink | b512g | p0lock | endpoint_default
+  thinking_mode: "adaptive_postthink"
+  # 1단계 사고과정 토큰 상한
+  think_budget: 512
+  # 2단계 최종 답변 토큰 상한
+  answer_budget: 768
+  # vLLM 서빙 컨텍스트 창 길이(토큰)
+  max_model_len: 8192
+  # 프롬프트 문맥 최대 문자 수
+  max_context_chars: 7200
+  # 단일 응답 최대 생성 토큰 수
+  max_tokens: 1024
+  # 샘플링 온도 (결정론적 그리디: 0.0)
+  temperature: 0.0
+  # 엔드포인트 HTTP 타임아웃(초)
+  timeout_sec: 180.0
+  # HF 502/503/504 Cold-Start 지수 백오프 재시도 횟수
+  cold_start_retries: 3
+  # 동시 엔드포인트 요청 상한
+  max_concurrency: 2
+  # OpenAI 호환 API 추가 요청 본문(딕셔너리)
+  extra_body: {}
+
+rag:
+  # 기본 RAG 파이프라인 프로파일: adaptive_crag | hybrid_no_luna | bm25_top3
+  default_profile: "adaptive_crag"
+  # Adaptive-CRAG Stage A/B 질의 라우팅·검증용 Luna 모델명
+  luna_model: "gpt-6-luna"
+  # 밀집 임베딩 백엔드: kure | openai | none
+  dense_backend: "kure"
+  # 밀집 임베딩 모델 식별자
+  dense_model: "nlpai-lab/KURE-v3"
+
+observability:
+  # Langfuse 트레이싱 활성화 여부 (true일 때 LANGFUSE_PUBLIC_KEY/SECRET_KEY 필수)
+  langfuse_enabled: true
+  # Langfuse 서버 호스트 URL
+  langfuse_host: "https://cloud.langfuse.com"
+  # Langfuse 딥링크 생성용 프로젝트 ID (미설정 시 빈 문자열)
+  langfuse_project_id: ""
+  # Langfuse 트레이스 환경 라벨
+  langfuse_environment: "production"
+  # Langfuse 릴리스 태그
+  langfuse_release: "0.1.0"
+
+security:
+  # 디버그 모드 진입 시 DEBUG_PIN 필수 여부 (true일 때 4자 이상 필수)
+  require_debug_pin: true
+  # 일일 채팅 요청 예산 상한 (0이면 무제한)
+  daily_chat_limit: 300
+  # IP당 분당 채팅 요청 레이트리밋
+  rate_limit_per_min: 20
+  # IP당 분당 디버그 PIN 오입력 레이트리밋
+  debug_pin_rate_limit_per_min: 5
+  # IP당 분당 피드백 제출 레이트리밋
+  feedback_rate_limit_per_min: 30
+  # 대화 스레드 SQLite 보존 시간(시간)
+  thread_ttl_hours: 24
+
+paths:
+  # 공시 코퍼스·데이터 루트 디렉터리
+  data_dir: "data"
+  # SQLite DB·runs.jsonl 런타임 저장 디렉터리
+  runtime_dir: "runtime"
+  # 빌드된 프론트엔드 SPA 정적 자산 경로
+  static_dir: "web/dist"
+  # 밀집 임베딩 벡터 캐시 경로
+  dense_cache_dir: "runtime/vectors"
+  # 사용자 지정 RAG 설정 파일 경로 (null이면 기본 내장 구성 사용)
+  rag_config_path: null

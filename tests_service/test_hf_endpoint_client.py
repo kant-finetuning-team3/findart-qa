@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import TracebackType
 from typing import Any, Self
 
-from src.service.config import ServiceSettings
+from src.service.config import ConfigValidationError, ServiceSettings
 from src.service.llm_client import (
     DeterministicMockTutorLLM,
     LLMStreamChunk,
@@ -224,51 +224,40 @@ async def _collect_chunks(
 
 
 class HFEndpointConfigTest(unittest.TestCase):
-    """ServiceSettings의 HF 토큰 폴백 체인, 8192·Post-Think 기본값 및 LUNA_MODEL 기본값을 검증한다."""
+    """ServiceSettings.load()의 단일 HF_CALL_TOKEN 계약, 8192·Post-Think 기본값 및 LUNA_MODEL 기본값을 검증한다."""
 
-    def test_hf_api_key_fallback_chain_and_defaults(self) -> None:
-        defaults = ServiceSettings.from_env({})
-        self.assertEqual(defaults.luna_model, "gpt-6-luna")
-        self.assertEqual(defaults.tutor_llm_model, "auto")
-        self.assertEqual(defaults.tutor_llm_base_model, "qwen3-14b-base")
-        self.assertEqual(defaults.tutor_llm_thinking_mode, "postthink_b512g")
-        self.assertEqual(defaults.tutor_llm_think_budget, 512)
-        self.assertEqual(defaults.tutor_llm_answer_budget, 768)
-        self.assertEqual(defaults.tutor_llm_max_model_len, 8192)
-        self.assertEqual(defaults.tutor_llm_max_context_chars, 7200)
-        self.assertEqual(defaults.tutor_llm_cold_start_retries, 3)
-        self.assertEqual(defaults.tutor_llm_timeout_sec, 180.0)
-
-        # TUTOR_LLM_API_KEY -> HF_CALL_TOKEN -> SFT_ENDPOINT_TOKEN -> HF_TOKEN 우선순위 확인
-        s_primary = ServiceSettings.from_env(
-            {
-                "TUTOR_LLM_API_KEY": "tok-primary",
+    def test_hf_single_canonical_key_and_yaml_defaults(self) -> None:
+        local_cfg = ServiceSettings.load(
+            "local",
+            env={
                 "HF_CALL_TOKEN": "tok-call",
-                "SFT_ENDPOINT_TOKEN": "tok-sft",
-                "HF_TOKEN": "tok-hf",
-            }
+                "OPENAI_API_KEY": "sk-openai-test",
+            },
         )
-        self.assertEqual(s_primary.tutor_llm_api_key, "tok-primary")
+        self.assertEqual(local_cfg.luna_model, "gpt-6-luna")
+        self.assertEqual(local_cfg.tutor_llm_model, "v14_a1_postthink_dual")
+        self.assertEqual(local_cfg.tutor_llm_base_model, "qwen3-14b-base")
+        self.assertEqual(local_cfg.tutor_llm_thinking_mode, "adaptive_postthink")
+        self.assertEqual(local_cfg.tutor_llm_think_budget, 512)
+        self.assertEqual(local_cfg.tutor_llm_answer_budget, 768)
+        self.assertEqual(local_cfg.tutor_llm_max_model_len, 8192)
+        self.assertEqual(local_cfg.tutor_llm_max_context_chars, 7200)
+        self.assertEqual(local_cfg.tutor_llm_cold_start_retries, 3)
+        self.assertEqual(local_cfg.tutor_llm_timeout_sec, 180.0)
+        self.assertEqual(local_cfg.tutor_llm_api_key, "tok-call")
 
-        s_call = ServiceSettings.from_env(
-            {
-                "HF_CALL_TOKEN": "tok-call",
-                "SFT_ENDPOINT_TOKEN": "tok-sft",
-                "HF_TOKEN": "tok-hf",
-            }
-        )
-        self.assertEqual(s_call.tutor_llm_api_key, "tok-call")
-
-        s_sft = ServiceSettings.from_env(
-            {
-                "SFT_ENDPOINT_TOKEN": "tok-sft",
-                "HF_TOKEN": "tok-hf",
-            }
-        )
-        self.assertEqual(s_sft.tutor_llm_api_key, "tok-sft")
-
-        s_hf = ServiceSettings.from_env({"HF_TOKEN": "tok-hf"})
-        self.assertEqual(s_hf.tutor_llm_api_key, "tok-hf")
+        # 레거시 별칭 키는 폴백으로 허용되지 않고 HF_CALL_TOKEN 누락 오류로 즉시 실패해야 한다.
+        with self.assertRaises(ConfigValidationError) as ctx:
+            ServiceSettings.load(
+                "local",
+                env={
+                    "TUTOR_LLM_API_KEY": "tok-primary",
+                    "SFT_ENDPOINT_TOKEN": "tok-sft",
+                    "HF_TOKEN": "tok-hf",
+                    "OPENAI_API_KEY": "sk-openai-test",
+                },
+            )
+        self.assertIn("HF_CALL_TOKEN", str(ctx.exception))
 
 
 class HFEndpointClientTest(unittest.TestCase):
@@ -346,7 +335,7 @@ class HFEndpointClientTest(unittest.TestCase):
             client = OpenAICompatTutorLLM(
                 base_url=srv.base_url,
                 api_key="hf-test-token",
-                model="auto",
+                model="findart-v14-merged",
                 thinking_mode="p0lock",
                 default_max_tokens=1024,
             )
@@ -397,7 +386,7 @@ class HFEndpointClientTest(unittest.TestCase):
             client = OpenAICompatTutorLLM(
                 base_url=srv.base_url,
                 api_key="hf-test-token",
-                model="auto",
+                model="findart-v14-merged",
                 thinking_mode="p0lock",
                 default_max_tokens=1024,
             )
@@ -440,7 +429,7 @@ class HFEndpointClientTest(unittest.TestCase):
             client = OpenAICompatTutorLLM(
                 base_url=srv.base_url,
                 api_key="hf-test-token",
-                model="auto",
+                model="findart-v14-merged",
                 thinking_mode="p0lock",
                 cold_start_retries=3,
                 cold_start_base_delay_sec=1.5,
@@ -474,7 +463,7 @@ class HFEndpointClientTest(unittest.TestCase):
             client = OpenAICompatTutorLLM(
                 base_url=srv.base_url,
                 api_key="hf-test-token",
-                model="auto",
+                model="findart-v14-merged",
                 thinking_mode="p0lock",
                 cold_start_retries=1,
                 cold_start_base_delay_sec=1.0,
@@ -493,7 +482,7 @@ class HFEndpointClientTest(unittest.TestCase):
             client = OpenAICompatTutorLLM(
                 base_url=srv.base_url,
                 api_key="hf-test-token",
-                model="auto",
+                model="findart-v14-lora",
                 base_model="qwen3-14b-base",
                 thinking_mode="postthink_b512g",
                 think_budget=512,
@@ -577,13 +566,14 @@ class HFEndpointClientTest(unittest.TestCase):
 
     def test_single_model_server_falls_back_to_b512g_fallback(self) -> None:
         with _MockHFVLLMServer(models=["findart-v14-merged"]) as srv:
-            settings = ServiceSettings.from_env(
-                {
-                    "TUTOR_LLM_BASE_URL": srv.base_url,
-                    "HF_CALL_TOKEN": "hf-fallback-token",
-                    "TUTOR_LLM_MODEL": "auto",
-                    "TUTOR_LLM_BASE_MODEL": "qwen3-14b-base",
-                    "TUTOR_LLM_THINKING_MODE": "postthink_b512g",
+            settings = ServiceSettings.load("test", env={}).model_copy(
+                update={
+                    "tutor_llm_provider": "openai_compat",
+                    "tutor_llm_base_url": srv.base_url,
+                    "tutor_llm_api_key": "hf-fallback-token",
+                    "tutor_llm_model": "findart-v14-merged",
+                    "tutor_llm_base_model": "qwen3-14b-base",
+                    "tutor_llm_thinking_mode": "postthink_b512g",
                 }
             )
             client = build_tutor_llm(settings)
@@ -652,6 +642,49 @@ class HFEndpointClientTest(unittest.TestCase):
         meta_p0 = [c.metadata for c in chunks_p0 if c.kind == "meta" and c.metadata][-1]
         self.assertEqual(meta_p0["effective_thinking_mode"], "p0lock")
         self.assertEqual(meta_p0["cold_start_retries"], 0)
+
+    def test_openai_compat_rejects_empty_api_key_and_auto_or_blank_model(self) -> None:
+        """OpenAICompatTutorLLM은 빈 api_key와 'auto'/공백 model을 즉시 거부해야 한다."""
+        for bad_key in (None, "", "   "):
+            with self.assertRaises(ValueError):
+                OpenAICompatTutorLLM(
+                    base_url="http://127.0.0.1:8000/v1",
+                    api_key=bad_key,  # type: ignore[arg-type]
+                    model="v14_a1_postthink_dual",
+                )
+
+        for bad_model in ("auto", "AUTO", "", "   "):
+            with self.assertRaises(ValueError):
+                OpenAICompatTutorLLM(
+                    base_url="http://127.0.0.1:8000/v1",
+                    api_key="hf-test-token",
+                    model=bad_model,
+                )
+
+        # build_tutor_llm 역시 openai_compat에서 빈 키·auto 모델·누락 base_url을 거부해야 한다.
+        base_test = ServiceSettings.load("test", env={})
+        with self.assertRaises(ValueError):
+            build_tutor_llm(
+                base_test.model_copy(
+                    update={
+                        "tutor_llm_provider": "openai_compat",
+                        "tutor_llm_base_url": "http://127.0.0.1:8000/v1",
+                        "tutor_llm_api_key": None,
+                        "tutor_llm_model": "v14_a1_postthink_dual",
+                    }
+                )
+            )
+        with self.assertRaises(ValueError):
+            build_tutor_llm(
+                base_test.model_copy(
+                    update={
+                        "tutor_llm_provider": "openai_compat",
+                        "tutor_llm_base_url": "http://127.0.0.1:8000/v1",
+                        "tutor_llm_api_key": "hf-test-token",
+                        "tutor_llm_model": "auto",
+                    }
+                )
+            )
 
 
 if __name__ == "__main__":

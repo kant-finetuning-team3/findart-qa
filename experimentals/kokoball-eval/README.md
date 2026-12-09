@@ -13,6 +13,7 @@
 | `rag-next` | 기본 설정(D0)에서 최종 설정(FW)까지, 새 문항(3세트)·temperature 0.2 확인 | D0 22 → FW 50 / 80, 개발 3세트 D0 9 → FW 13 / 40(유지 확인), T02 미채택(greedy 유지) |
 | `prompt-check` | 시스템 지시 문장 추가 | 전부 미채택 |
 | `token-budget` | 입력·출력 토큰 배분 | 전부 미채택 |
+| `rag-budget` | 서비스 RAG(`fw_top2_off`, `Exp 2`)에서 `FW` 문맥 예산 `3400→6000` (Dev 100, 같은 Judge 블라인드) | `30→38`(+8), 회귀 1 → 사람 판정 11문항 대체 후에도 `+8`·회귀 1로 **`b6000` 확정**(P95 사후 예외 공개) |
 | `retrieval-til` | TIL 기반 추가 검색(Parent-Child, b 상한, 공시유형 필터) | 전부 오프라인 진입 기준(+1.0%p) 미달(Parent-Child +0.94%p) |
 | `threshold-rewrite` | 점수 격차(`margin_gap`) 분기 및 질의 정제(`QR1`)·RRF 2차 재검색(14B 120문항 확인) | `margin_gap` AUROC 0.8105(분기 제안); 14B 120문항 FW 59 vs `QR1_FW` 61(+2) vs `QR1_QR3_rrf` 58(−1) → 기준(+4) 미달로 FW 유지 |
 

@@ -6,6 +6,8 @@ import {
   useState,
   type CSSProperties,
   type ReactNode,
+  type TouchEvent as ReactTouchEvent,
+  type WheelEvent as ReactWheelEvent,
 } from "react";
 import {
   ArrowDown,
@@ -30,6 +32,13 @@ import { RagCitationTree } from "./RagCitationTree";
 import { RagMarkdown } from "./RagMarkdown";
 import { RagSourcePanel } from "./RagSourcePanel";
 import { RagUsageGuideDialog } from "./RagUsageGuideDialog";
+import {
+  decideAutoScroll,
+  resolveFollowModeAfterScroll,
+  resolveFollowModeOnUpwardIntent,
+  type AutoScrollFollowMode,
+  type AutoScrollIntent,
+} from "./autoScroll";
 import { findSiblingCitations } from "./citationGrouping";
 import {
   clampSourcePanelWidth,
@@ -230,34 +239,82 @@ export function RagChatWorkspace({
   }, [submitDisabled]);
 
   // 질문을 보낸 직후나 다른 대화를 연 직후에는 스크롤 위치와 상관없이 최신 턴으로 내린다.
-  // 답변 생성 중에는 고정을 유지해 한 번에 길게 붙는 답변 끝까지 따라가고, 생성이 끝나면 푼다.
-  const pinToLatestRef = useRef(true);
+  // 스트리밍 중 사용자가 위로 스크롤하면 즉시 고정 이탈(detached)해 스크롤 싸움을 방지하고,
+  // 다시 바닥에 도달하거나 "맨 아래로"를 누르면 추종을 재개한다.
+  const followModeRef = useRef<AutoScrollFollowMode>("pinned");
+  const scrollIntentRef = useRef<AutoScrollIntent>("instant");
+  const lastScrollTopRef = useRef(0);
+  const touchStartYRef = useRef<number | null>(null);
 
   useEffect(() => {
-    pinToLatestRef.current = true;
+    followModeRef.current = "pinned";
+    scrollIntentRef.current = "instant";
+    lastScrollTopRef.current = 0;
   }, [activeThreadId]);
 
   useEffect(() => {
     const vp = viewportRef.current;
     if (!vp || isEmpty) return;
     const distanceFromBottom = vp.scrollHeight - vp.scrollTop - vp.clientHeight;
-    if (pinToLatestRef.current || distanceFromBottom < 180) {
-      vp.scrollTo({ top: vp.scrollHeight, behavior: "smooth" });
-    }
-    if (!isRunning) {
-      pinToLatestRef.current = false;
+    const decision = decideAutoScroll({
+      mode: followModeRef.current,
+      isRunning,
+      distanceFromBottom,
+      pendingIntent: scrollIntentRef.current,
+    });
+    scrollIntentRef.current = decision.nextIntent;
+    followModeRef.current = decision.nextMode;
+    if (decision.shouldScroll) {
+      vp.scrollTo({ top: vp.scrollHeight, behavior: decision.behavior });
     }
   }, [turns, isEmpty, isRunning]);
+
+  function handleViewportWheel(e: ReactWheelEvent<HTMLElement>) {
+    if (e.deltaY < 0) {
+      followModeRef.current = resolveFollowModeOnUpwardIntent({
+        mode: followModeRef.current,
+        isRunning,
+      });
+    }
+  }
+
+  function handleViewportTouchStart(e: ReactTouchEvent<HTMLElement>) {
+    touchStartYRef.current = e.touches[0]?.clientY ?? null;
+  }
+
+  function handleViewportTouchMove(e: ReactTouchEvent<HTMLElement>) {
+    const startY = touchStartYRef.current;
+    const currentY = e.touches[0]?.clientY;
+    if (startY !== null && currentY !== undefined && currentY - startY > 12) {
+      followModeRef.current = resolveFollowModeOnUpwardIntent({
+        mode: followModeRef.current,
+        isRunning,
+      });
+    }
+  }
 
   function handleViewportScroll() {
     const vp = viewportRef.current;
     if (!vp) return;
-    setShowScrollBottom(vp.scrollHeight - vp.scrollTop - vp.clientHeight > 160);
+    const distanceFromBottom = vp.scrollHeight - vp.scrollTop - vp.clientHeight;
+    followModeRef.current = resolveFollowModeAfterScroll({
+      mode: followModeRef.current,
+      isRunning,
+      prevScrollTop: lastScrollTopRef.current,
+      nextScrollTop: vp.scrollTop,
+      distanceFromBottom,
+    });
+    lastScrollTopRef.current = vp.scrollTop;
+    setShowScrollBottom(distanceFromBottom > 160);
   }
 
   function scrollToLatest() {
     const vp = viewportRef.current;
     if (!vp) return;
+    if (isRunning) {
+      followModeRef.current = "pinned";
+    }
+    scrollIntentRef.current = null;
     vp.scrollTo({ top: vp.scrollHeight, behavior: "smooth" });
   }
 
@@ -281,7 +338,8 @@ export function RagChatWorkspace({
     }
     setInputError("");
     setDraft("");
-    pinToLatestRef.current = true;
+    followModeRef.current = "pinned";
+    scrollIntentRef.current = "smooth";
     onSendQuestion(text);
   }
 
@@ -840,6 +898,9 @@ export function RagChatWorkspace({
             <main
               ref={viewportRef}
               onScroll={handleViewportScroll}
+              onWheel={handleViewportWheel}
+              onTouchStart={handleViewportTouchStart}
+              onTouchMove={handleViewportTouchMove}
               aria-label="대화 내용"
               className={`min-h-0 flex-1 overflow-y-auto px-4 sm:px-6 ${
                 isEmpty ? "flex flex-col justify-center" : "py-7"
@@ -1145,7 +1206,11 @@ export function RagChatWorkspace({
                                     <button
                                       type="button"
                                       disabled={isRunning || submitDisabled}
-                                      onClick={() => onRetryTurn(turn.id)}
+                                      onClick={() => {
+                                        followModeRef.current = "pinned";
+                                        scrollIntentRef.current = "smooth";
+                                        onRetryTurn(turn.id);
+                                      }}
                                       className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-45"
                                     >
                                       <RotateCw className="size-3.5" aria-hidden="true" />

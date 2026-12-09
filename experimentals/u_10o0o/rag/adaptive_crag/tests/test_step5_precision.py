@@ -760,6 +760,146 @@ class PrecisionSpanTest(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_table_inherits_section_and_doc_top_unit_and_scope_lines(self):
+        # 표 직전 5줄 바깥의 동일 상위 절 또는 문서 상단 단위줄과 연결/별도 기준줄이 발췌에 자동 상속되어야 한다.
+        doc_text = "\n".join(
+            [
+                "## 1. 요약 연결재무제표 현황",
+                "(단위 : 백만원)",
+                "당사는 글로벌 사업 확장으로 매출이 성장하였습니다.",
+                "### 가. 부문별 주요 실적",
+                "아래는 당기 부문별 세부 현황입니다.",
+                "매출은 국내 및 해외 법인 합산으로 집계되었습니다.",
+                "세부 사업 부문 구성은 전년과 동일합니다.",
+                "특이 사항은 주석을 참고하시기 바랍니다.",
+                "| 부문 | 제56기 | 제55기 |",
+                "| --- | --- | --- |",
+                "| 반도체 | 12,340 | 10,120 |",
+                "| 가전 | 5,670 | 5,400 |",
+            ]
+        )
+        catalog = StructureCatalog(
+            [
+                {
+                    "document_id": "doc_unit_inherit",
+                    "text": doc_text,
+                    "source_references": [
+                        {
+                            "source_doc_id": 77,
+                            "company": "삼성전자",
+                            "doc_type": "사업보고서",
+                        }
+                    ],
+                }
+            ]
+        )
+        filing = catalog.filings_by_id["doc_unit_inherit"]
+        self.assertEqual(len(filing.tables), 1)
+        # 5줄 바깥(L002)의 공통 단위줄이 임베딩 캐시를 깨지 않고 inherited_unit_line으로 자동 상속되어야 한다.
+        self.assertIsNone(filing.tables[0].unit_line)
+        self.assertEqual(filing.tables[0].inherited_unit_line, 1)
+        # 발췌 구간이 표 본문(L009~L012)만 지정해도 원문 단위줄과 연결재무제표 기준줄이 함께 보존되어야 한다.
+        ex, _ = assemble_line_span_excerpt(
+            filing,
+            [[9, 12]],
+            "삼성전자 반도체 제56기 매출은?",
+            max_chars=1200,
+            span_policy="balanced",
+        )
+        self.assertIn("(단위 : 백만원)", ex)
+        self.assertIn("연결재무제표", ex)
+
+    def test_hybrid_retriever_exposes_raw_bm25_and_dense_scores(self):
+        # DocCandidate가 순위 외에 원시 bm25_score와 dense_score를 함께 노출해야 한다.
+        _, _, retriever, _ = self._build_env()
+        sr = retriever.search("HMM 2024년 해운 매출액", top_k=3)
+        self.assertTrue(sr["candidates"])
+        c0 = sr["candidates"][0]
+        self.assertTrue(hasattr(c0, "bm25_score"))
+        self.assertTrue(hasattr(c0, "dense_score"))
+        self.assertGreater(c0.bm25_score, 0.0)
+
+    def test_insufficient_gate_only_abstains_in_service_mode_not_batch_eval(self):
+        # batch_eval 모드에서는 기권 게이트가 회수 파이프라인을 차단하지 않고 기존 폴백을 유지해야 한다.
+        catalog, sem_db, retriever, cfg = self._build_env()
+
+        def fake_transport(*, history, reasoning_effort, force_commit, tools):
+            return (
+                [
+                    {
+                        "type": "function_call",
+                        "call_id": "call_insuff_batch",
+                        "name": "commit_evidence",
+                        "arguments": json.dumps(
+                            {
+                                "evidences": [],
+                                "confidence": "low",
+                                "sufficiency": "insufficient",
+                                "generation_mode": "p0lock",
+                                "clarify_message": None,
+                            },
+                            ensure_ascii=False,
+                        ),
+                    }
+                ],
+                {"input_tokens": 100, "output_tokens": 20, "reasoning_tokens": 0},
+            )
+
+        wf = PrecisionSpanWorkflow(
+            sem_db,
+            retriever,
+            cfg,
+            tool_client=PrecisionToolClient(transport=fake_transport),
+        )
+        out = wf.run_question(
+            "HMM 2024년 해운 매출액은?",
+            mode="batch_eval",
+            run_options={"effort": "low", "max_steps": 2, "span_policy": "balanced"},
+        )
+        self.assertEqual(out["status"], "ok")
+        self.assertTrue(out["final_payload"]["contexts"])
+
+    def test_insufficient_evidence_triggers_abstention_gate_in_service_mode(self):
+        # service 모드에서 Luna가 sufficiency='insufficient'를 반환하면 저관련 문서를 14B에 넣지 않고 기권해야 한다.
+        catalog, sem_db, retriever, cfg = self._build_env()
+
+        def fake_transport(*, history, reasoning_effort, force_commit, tools):
+            return (
+                [
+                    {
+                        "type": "function_call",
+                        "call_id": "call_insuff",
+                        "name": "commit_evidence",
+                        "arguments": json.dumps(
+                            {
+                                "evidences": [],
+                                "confidence": "low",
+                                "sufficiency": "insufficient",
+                                "generation_mode": "p0lock",
+                                "clarify_message": None,
+                            },
+                            ensure_ascii=False,
+                        ),
+                    }
+                ],
+                {"input_tokens": 100, "output_tokens": 20, "reasoning_tokens": 0},
+            )
+
+        wf = PrecisionSpanWorkflow(
+            sem_db,
+            retriever,
+            cfg,
+            tool_client=PrecisionToolClient(transport=fake_transport),
+        )
+        out = wf.run_question(
+            "HMM 2030년 우주선 매출은 얼마인가?",
+            mode="service",
+            run_options={"effort": "low", "max_steps": 2, "span_policy": "balanced"},
+        )
+        self.assertEqual(out["status"], "abstain")
+        self.assertEqual(out["final_payload"]["contexts"], [])
+        self.assertTrue(out["final_payload"].get("clarify_message"))
+
 
 if __name__ == "__main__":
     unittest.main()

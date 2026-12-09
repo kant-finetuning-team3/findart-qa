@@ -579,6 +579,31 @@ class PrecisionSpanWorkflow:
                     all_ret_ids.insert(0, did)
             all_ret_ids = all_ret_ids[:5]
 
+        # 서비스 모드에서 근거 부족(insufficient) 판정 시 저관련 문서를 14B에 강제 주입하지 않고 기권한다.
+        if (
+            committed
+            and committed.get("sufficiency") == "insufficient"
+            and state.get("mode", "batch_eval") == "service"
+            and bool(opts.get("abstain_on_insufficient", True))
+        ):
+            telem = dict(state.get("telemetry") or {})
+            telem["confidence"] = "low"
+            telem["committed_docs"] = 0
+            telem["abstained"] = True
+            return {
+                "status": "abstain",
+                "generation_mode": "p0lock",
+                "final_payload": {
+                    "question": state["question"],
+                    "messages": [],
+                    "contexts": [],
+                    "retrieved_document_ids": all_ret_ids,
+                    "clarify_message": committed.get("clarify_message")
+                    or "보유한 공시 문서에서 질문에 직접 답할 수 있는 근거를 찾지 못했습니다.",
+                },
+                "telemetry": telem,
+            }
+
         # 서비스 모드에서 모호성 되묻기 요청 시(배치 모드는 폴백 진행)
         if (
             committed

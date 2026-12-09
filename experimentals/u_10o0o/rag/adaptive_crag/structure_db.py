@@ -52,6 +52,9 @@ def _korean_heading_sublevel(title: str) -> int:
     return 0
 _MARKER_RE = re.compile(r"\(\s*(?:\*+\d*|주\s*\d+)\s*\)")
 _UNIT_RE = re.compile(r"^[\s(*（\[]*단\s*위\s*[:：]")
+_SCOPE_LINE_RE = re.compile(
+    r"(연결\s*재무제표|별도\s*재무제표|연결\s*기준|별도\s*기준|요약\s*(?:연결|별도)\s*재무)"
+)
 _NOTE_PREFIX_RE = re.compile(r"^\s*(?:\(\s*(?:\*+\d*|주\s*\d+)\s*\)|※|주\s*\d+[.)])")
 _SUBHEAD_WORDS = {"금액", "비율", "비중", "수량", "단가", "당기", "전기", "증감", "구성비"}
 _GROUP_COL_RE = re.compile(r"구분|부문|분류|품\s*목|항목|사업소|계정|유형|지역")
@@ -153,6 +156,7 @@ class TableInfo:
     row_groups: dict[int, int]
     total_rows: tuple[int, ...]
     footnote_links: dict[int, tuple[int, ...]]
+    inherited_unit_line: int | None = None
 
 
 class FilingStructure:
@@ -185,6 +189,21 @@ class FilingStructure:
         self.line_to_section: dict[int, int] = {}
         self.line_section_ancestors: list[tuple[int, ...]] = []
         self._parse_sections()
+
+        # 문서 상단(L001~L025)의 짧은 연결/별도 기준선 및 문서 전체 단위줄 색인
+        self.scope_lines: tuple[int, ...] = tuple(
+            i
+            for i in range(min(25, len(self.norm_lines)))
+            if len(self.norm_lines[i]) <= 120
+            and not _is_table_line(self.raw_lines[i])
+            and _SCOPE_LINE_RE.search(self.norm_lines[i])
+        )
+        self.doc_unit_lines: tuple[int, ...] = tuple(
+            i
+            for i, norm_s in enumerate(self.norm_lines)
+            if not _is_table_line(self.raw_lines[i])
+            and (_UNIT_RE.match(norm_s) or _is_unit_line(norm_s))
+        )
 
         self.tables: list[TableInfo] = []
         self.line_to_table: dict[int, TableInfo] = {}
@@ -358,7 +377,7 @@ class FilingStructure:
             elif current_group is not None:
                 row_groups[row_i] = current_group
 
-        # 표 상단 5줄 이내 단위/기준일 행 탐색
+        # 표 상단 5줄 이내 직전 단위/기준일 행 탐색
         unit_line: int | None = None
         for probe in range(start - 1, max(-1, start - 6), -1):
             norm_s = self.norm_lines[probe]
@@ -369,6 +388,29 @@ class FilingStructure:
             if _UNIT_RE.match(norm_s) or _is_unit_line(norm_s):
                 unit_line = probe
                 break
+
+        # 직전 5줄에 단위줄이 없으면 동일 최상위 절(40줄 이내) 또는 문서 상단(L001~L015) 단일 공통 단위줄을 별도 필드로 상속한다.
+        inherited_unit_line: int | None = None
+        if unit_line is None:
+            sec_anc = self.line_section_ancestors[start]
+            top_anc = sec_anc[0] if sec_anc else None
+            for probe in range(start - 1, max(-1, start - 41), -1):
+                p_anc = self.line_section_ancestors[probe]
+                if top_anc is not None and p_anc and p_anc[0] != top_anc:
+                    break
+                if _is_table_line(self.raw_lines[probe]):
+                    continue
+                norm_s = self.norm_lines[probe]
+                if _UNIT_RE.match(norm_s) or _is_unit_line(norm_s):
+                    inherited_unit_line = probe
+                    break
+        if unit_line is None and inherited_unit_line is None and self.doc_unit_lines:
+            top_units = [i for i in self.doc_unit_lines if i < 15 and i < start]
+            distinct_texts = {
+                re.sub(r"\s+", "", self.norm_lines[i]) for i in self.doc_unit_lines
+            }
+            if top_units and len(distinct_texts) == 1:
+                inherited_unit_line = top_units[0]
 
         # 표 하단 8줄 이내 각주 행 탐색
         note_lines: list[int] = []
@@ -414,6 +456,7 @@ class FilingStructure:
             row_groups=row_groups,
             total_rows=tuple(total_rows),
             footnote_links=footnote_links,
+            inherited_unit_line=inherited_unit_line,
         )
 
     def section_for_line(self, line_idx: int) -> SectionInfo:
@@ -458,8 +501,13 @@ class FilingStructure:
         table = self.line_to_table.get(line_idx)
         if table is not None:
             deps.extend(table.header_lines)
-            if table.unit_line is not None:
-                deps.append(table.unit_line)
+            eff_unit = (
+                table.unit_line
+                if table.unit_line is not None
+                else table.inherited_unit_line
+            )
+            if eff_unit is not None:
+                deps.append(eff_unit)
             if line_idx in table.row_groups:
                 deps.append(table.row_groups[line_idx])
             if line_idx in table.footnote_links:

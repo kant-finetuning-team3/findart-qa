@@ -2,6 +2,7 @@
 
 service:
   docs_enabled: true
+  serve_static: false
 
 observability:
   langfuse_enabled: true

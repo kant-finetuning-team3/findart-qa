@@ -469,6 +469,45 @@ class FastAPIEndpointsTests(unittest.TestCase):
                 self.assertEqual(spa_resp.status_code, 200)
                 self.assertIn("FinDart SPA", spa_resp.text)
 
+    def test_serve_static_false_disables_spa_even_when_dist_exists(self) -> None:
+        """serve_static=False일 때는 web/dist가 존재해도 정적 SPA를 서빙하지 않고 개발 안내 JSON만 반환해야 한다."""
+        with TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            dist_dir = tmp_path / "dist"
+            assets_dir = dist_dir / "assets"
+            assets_dir.mkdir(parents=True)
+            (dist_dir / "index.html").write_text(
+                "<!doctype html><html><body>FinDart SPA</body></html>",
+                encoding="utf-8",
+            )
+            (assets_dir / "app-abc123.js").write_text(
+                "console.log('findart');",
+                encoding="utf-8",
+            )
+
+            settings = self._build_settings(
+                tmp_path,
+                static_dir=dist_dir,
+                docs_enabled=True,
+                serve_static=False,
+            )
+            orch = self._build_orchestrator(settings)
+            app = create_app(
+                settings=settings,
+                orchestrator=orch,
+                auto_initialize=True,
+            )
+            with TestClient(app) as client:
+                root_resp = client.get("/")
+                self.assertEqual(root_resp.status_code, 200)
+                body = root_resp.json()
+                self.assertFalse(body["serve_static"])
+                self.assertEqual(body["frontend_dev_url"], "http://127.0.0.1:5173")
+                self.assertEqual(body["docs_url"], "/docs")
+                self.assertEqual(client.get("/assets/app-abc123.js").status_code, 404)
+                self.assertEqual(client.get("/threads/demo-123").status_code, 404)
+                self.assertEqual(client.get("/api/health/ready").status_code, 200)
+
     def test_docs_enabled_true_exposes_openapi(self) -> None:
         """DOCS_ENABLED=True일 때 /openapi.json과 /docs가 200을 반환해야 한다."""
         with TemporaryDirectory() as tmp:

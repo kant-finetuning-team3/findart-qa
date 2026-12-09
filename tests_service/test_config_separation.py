@@ -57,6 +57,7 @@ class ServiceConfigSeparationTest(unittest.TestCase):
         self.assertEqual(settings.env_name, "local")
         self.assertEqual(settings.service_version, "0.1.0")
         self.assertTrue(settings.docs_enabled)
+        self.assertFalse(settings.serve_static)
 
         self.assertEqual(settings.tutor_llm_provider, "openai_compat")
         self.assertEqual(
@@ -112,6 +113,7 @@ class ServiceConfigSeparationTest(unittest.TestCase):
         prod = ServiceSettings.load("production", env=_prod_secrets())
         self.assertEqual(prod.env_name, "production")
         self.assertFalse(prod.docs_enabled)
+        self.assertTrue(prod.serve_static)
         self.assertTrue(prod.langfuse_enabled)
         self.assertEqual(prod.langfuse_environment, "production")
         self.assertTrue(prod.langfuse_configured)
@@ -128,6 +130,7 @@ class ServiceConfigSeparationTest(unittest.TestCase):
         test_cfg = ServiceSettings.load(env={"FINDART_ENV": "test"})
         self.assertEqual(test_cfg.env_name, "test")
         self.assertFalse(test_cfg.docs_enabled)
+        self.assertTrue(test_cfg.serve_static)
         self.assertEqual(test_cfg.tutor_llm_provider, "mock")
         self.assertEqual(test_cfg.tutor_llm_model, "mock-grounded-v1")
         self.assertEqual(test_cfg.tutor_llm_model_version, "mock-grounded-v1")

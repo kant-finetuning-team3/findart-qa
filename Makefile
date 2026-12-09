@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup server server-dev server-mock web-dev web-build test check verify-hf verify-hf-mock
+.PHONY: help setup dev dev-mock server server-dev server-mock web-dev web-build test check verify-hf verify-hf-mock
 
 help: ## 사용 가능한 Make 타깃 목록 출력
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -8,14 +8,46 @@ setup: ## Python(.venv) 및 프론트엔드(web/) 의존성 설치
 	uv sync
 	npm --prefix web ci
 
-server: ## 로컬 백엔드 서버 실행 (FINDART_ENV=local, 127.0.0.1:8000)
-	FINDART_ENV=local uv run uvicorn src.service.app:app
+dev: ## 로컬 풀스택 개발 서버 동시 실행 (API :8000 정적서빙 비활성 + Vite HMR :5173)
+	@bash -euo pipefail -c ' \
+	  API_PID=""; WEB_PID=""; \
+	  cleanup() { \
+	    if [ -n "$$WEB_PID" ]; then kill -- -"$$WEB_PID" 2>/dev/null || kill "$$WEB_PID" 2>/dev/null || true; fi; \
+	    if [ -n "$$API_PID" ]; then kill -- -"$$API_PID" 2>/dev/null || kill "$$API_PID" 2>/dev/null || true; fi; \
+	    wait 2>/dev/null || true; \
+	  }; \
+	  trap cleanup INT TERM EXIT; \
+	  echo "[dev] API: http://127.0.0.1:8000 (docs: /docs) | Web: http://127.0.0.1:5173"; \
+	  setsid env FINDART_ENV=local uv run uvicorn src.service.app:app --reload --host 127.0.0.1 --port 8000 & \
+	  API_PID=$$!; \
+	  setsid npm --prefix web run dev & \
+	  WEB_PID=$$!; \
+	  wait -n "$$API_PID" "$$WEB_PID"'
 
-server-dev: ## 로컬 백엔드 개발 서버 실행 (--reload, FINDART_ENV=local)
-	FINDART_ENV=local uv run uvicorn src.service.app:app --reload
+dev-mock: ## 오프라인 모의 풀스택 개발 서버 동시 실행 (비밀 0개 API :8000 + Vite HMR :5173)
+	@bash -euo pipefail -c ' \
+	  API_PID=""; WEB_PID=""; \
+	  cleanup() { \
+	    if [ -n "$$WEB_PID" ]; then kill -- -"$$WEB_PID" 2>/dev/null || kill "$$WEB_PID" 2>/dev/null || true; fi; \
+	    if [ -n "$$API_PID" ]; then kill -- -"$$API_PID" 2>/dev/null || kill "$$API_PID" 2>/dev/null || true; fi; \
+	    wait 2>/dev/null || true; \
+	  }; \
+	  trap cleanup INT TERM EXIT; \
+	  echo "[dev-mock] API: http://127.0.0.1:8000 (mock) | Web: http://127.0.0.1:5173"; \
+	  setsid env FINDART_ENV=test uv run uvicorn src.service.app:app --reload --host 127.0.0.1 --port 8000 & \
+	  API_PID=$$!; \
+	  setsid npm --prefix web run dev & \
+	  WEB_PID=$$!; \
+	  wait -n "$$API_PID" "$$WEB_PID"'
+
+server: ## 로컬 백엔드 API 서버 실행 (FINDART_ENV=local, 127.0.0.1:8000)
+	FINDART_ENV=local uv run uvicorn src.service.app:app --host 127.0.0.1 --port 8000
+
+server-dev: ## 로컬 백엔드 API 개발 서버 실행 (--reload, FINDART_ENV=local)
+	FINDART_ENV=local uv run uvicorn src.service.app:app --reload --host 127.0.0.1 --port 8000
 
 server-mock: ## 오프라인 모의 LLM 백엔드 서버 실행 (비밀 키 불필요, FINDART_ENV=test)
-	FINDART_ENV=test uv run uvicorn src.service.app:app --reload
+	FINDART_ENV=test uv run uvicorn src.service.app:app --reload --host 127.0.0.1 --port 8000
 
 web-dev: ## Vite 프론트엔드 개발 서버 실행 (포트 5173, /api -> :8000 프록시)
 	npm --prefix web run dev

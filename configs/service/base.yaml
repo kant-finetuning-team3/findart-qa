@@ -6,6 +6,8 @@ service:
   version: "0.1.0"
   # Swagger(/docs)·ReDoc(/redoc)·OpenAPI(/openapi.json) 노출 여부 (local.yaml에서만 true)
   docs_enabled: false
+  # FastAPI 정적 SPA(web/dist) 직접 서빙 여부 (local.yaml에서는 Vite 개발 서버 사용을 위해 false)
+  serve_static: true
   # 완료·실패·취소된 Resumable Run 인메모리 버퍼 보존 시간(초)
   run_ttl_sec: 600
   # 인메모리 버퍼에 보관할 최대 Run 수

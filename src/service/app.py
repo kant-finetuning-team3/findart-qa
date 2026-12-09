@@ -500,11 +500,11 @@ def create_app(
             content=body.model_dump(),
         )
 
-    # STATIC_DIR(web/dist)이 존재할 때만 정적 해시 자산 및 SPA index.html 폴백을 등록한다.
+    # serve_static=True이고 STATIC_DIR(web/dist)이 존재할 때만 정적 해시 자산 및 SPA index.html 폴백을 등록한다.
     static_dir = Path(resolved_settings.static_dir)
     index_html = static_dir / "index.html"
     assets_dir = static_dir / "assets"
-    if static_dir.is_dir() and index_html.is_file():
+    if resolved_settings.serve_static and static_dir.is_dir() and index_html.is_file():
 
         @application.get("/assets/{asset_path:path}", include_in_schema=False)
         async def serve_static_asset(asset_path: str) -> FileResponse:
@@ -539,6 +539,19 @@ def create_app(
                 index_html,
                 headers={"Cache-Control": "no-cache"},
             )
+    elif not resolved_settings.serve_static:
+
+        @application.get("/", include_in_schema=False)
+        async def api_dev_root() -> dict[str, Any]:
+            """정적 SPA 서빙이 비활성화된 로컬 개발 모드에서 API·프론트엔드 접속 주소를 안내한다."""
+            return {
+                "service": "findart-qa-api",
+                "env": resolved_settings.env_name,
+                "serve_static": False,
+                "frontend_dev_url": "http://127.0.0.1:5173",
+                "docs_url": "/docs" if resolved_settings.docs_enabled else None,
+                "health_url": "/api/health/ready",
+            }
 
     return application
 

@@ -4,7 +4,7 @@ service:
   docs_enabled: true
 
 observability:
-  langfuse_enabled: false
+  langfuse_enabled: true
   langfuse_environment: "local"
 
 security:

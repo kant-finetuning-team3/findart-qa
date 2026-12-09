@@ -359,7 +359,8 @@ class E2EDemoSmokeTests(unittest.TestCase):
         self.assertIn("flush_interval -1", caddy_text)
 
         env_example = (DEPLOYMENT_DIR / ".env.example").read_text(encoding="utf-8")
-        self.assertIn("TUTOR_LLM_BASE_URL=", env_example)
+        self.assertIn("FINDART_ENV=production", env_example)
+        self.assertIn("HF_CALL_TOKEN=", env_example)
         self.assertIn("DEBUG_PIN=", env_example)
         self.assertNotIn("sk-proj-", env_example)
         self.assertNotIn("sk-lf-", env_example)

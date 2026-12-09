@@ -11,10 +11,7 @@ services:
     env_file:
       - .env
     environment:
-      DATA_DIR: /opt/findart-qa/data
-      RUNTIME_DIR: /opt/findart-qa/runtime
-      STATIC_DIR: /app/web/dist
-      DOCS_ENABLED: ${DOCS_ENABLED:-false}
+      FINDART_ENV: production
       HF_HOME: /opt/findart-qa/runtime/hf-cache
     user: "10001:10001"
     read_only: true

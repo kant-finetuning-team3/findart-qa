@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from pydantic import SecretStr, ValidationError
+import yaml
 
 from src.service.config import (
     ConfigValidationError,
@@ -374,6 +375,114 @@ class ServiceConfigSeparationTest(unittest.TestCase):
             for line in (REPO_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
         ]
         self.assertIn("runtime", lines)
+
+    def test_env_example_files_contain_only_six_canonical_keys(self) -> None:
+        """루트와 deployment/.env.example은 정확히 6개 표준 키만 포함하고 비민감·별칭·실비밀이 없어야 한다."""
+        expected_keys = {
+            "FINDART_ENV",
+            "HF_CALL_TOKEN",
+            "OPENAI_API_KEY",
+            "LANGFUSE_PUBLIC_KEY",
+            "LANGFUSE_SECRET_KEY",
+            "DEBUG_PIN",
+        }
+        forbidden_tokens = (
+            "TUTOR_LLM_API_KEY",
+            "SFT_ENDPOINT_TOKEN",
+            "HF_TOKEN",
+            "TUTOR_LLM_PROVIDER",
+            "TUTOR_LLM_BASE_URL",
+            "TUTOR_LLM_MODEL",
+            "DEFAULT_PROFILE",
+            "DATA_DIR",
+            "RUNTIME_DIR",
+            "STATIC_DIR",
+            "DOCS_ENABLED",
+        )
+        secret_prefixes = ("hf_", "sk-", "pk-lf-", "sk-lf-")
+
+        for rel_path in (Path(".env.example"), Path("deployment/.env.example")):
+            path = REPO_ROOT / rel_path
+            self.assertTrue(path.exists(), f"{rel_path} 파일이 존재해야 한다")
+            content = path.read_text(encoding="utf-8")
+
+            parsed_keys: list[str] = []
+            for raw_line in content.splitlines():
+                stripped = raw_line.strip()
+                if not stripped or stripped.startswith("#"):
+                    continue
+                self.assertIn("=", stripped, f"{rel_path}의 잘못된 라인: {stripped}")
+                key, value = stripped.split("=", 1)
+                parsed_keys.append(key.strip())
+                val = value.strip()
+                for prefix in secret_prefixes:
+                    self.assertFalse(
+                        val.startswith(prefix),
+                        f"{rel_path}의 {key}에 실제 비밀 형태 값이 포함되면 안 된다",
+                    )
+
+            self.assertEqual(
+                len(parsed_keys),
+                len(set(parsed_keys)),
+                f"{rel_path}에 중복 키가 존재한다: {parsed_keys}",
+            )
+            self.assertEqual(
+                set(parsed_keys),
+                expected_keys,
+                f"{rel_path}의 키 집합이 6개 표준 키와 일치해야 한다",
+            )
+            for token in forbidden_tokens:
+                self.assertNotIn(
+                    token,
+                    content,
+                    f"{rel_path}에 비민감 설정 또는 레거시 별칭({token})이 남아 있다",
+                )
+
+    def test_compose_production_yaml_uses_findart_env_without_duplicate_path_envs(
+        self,
+    ) -> None:
+        """compose.production.yaml은 FINDART_ENV=production과 HF_HOME만 넘기고 경로·문서 중복 env를 제거해야 한다."""
+        compose_path = REPO_ROOT / "deployment" / "compose.production.yaml"
+        data = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
+        service = data["services"]["findart-api"]
+
+        env_files = service.get("env_file", [])
+        self.assertIn(".env", env_files)
+
+        environment = service.get("environment", {})
+        self.assertIsInstance(environment, dict)
+        self.assertEqual(environment.get("FINDART_ENV"), "production")
+        self.assertEqual(
+            environment.get("HF_HOME"), "/opt/findart-qa/runtime/hf-cache"
+        )
+        for duplicate_key in ("DATA_DIR", "RUNTIME_DIR", "STATIC_DIR", "DOCS_ENABLED"):
+            self.assertNotIn(duplicate_key, environment)
+        self.assertEqual(set(environment.keys()), {"FINDART_ENV", "HF_HOME"})
+
+    def test_dockerfile_api_bakes_configs_service(self) -> None:
+        """Dockerfile.api는 configs/service를 /app/configs/service로 이미지에 포함해야 한다."""
+        dockerfile_text = (REPO_ROOT / "deployment" / "Dockerfile.api").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("COPY configs/service /app/configs/service", dockerfile_text)
+
+    def test_production_profile_requires_each_of_five_secrets(self) -> None:
+        """production 프로파일은 더미 5종 비밀로 통과하고 5종 중 어느 하나라도 누락되면 즉시 실패해야 한다."""
+        prod = ServiceSettings.load("production", env=_prod_secrets())
+        self.assertEqual(prod.env_name, "production")
+
+        for missing_key in (
+            "HF_CALL_TOKEN",
+            "OPENAI_API_KEY",
+            "LANGFUSE_PUBLIC_KEY",
+            "LANGFUSE_SECRET_KEY",
+            "DEBUG_PIN",
+        ):
+            partial = _prod_secrets()
+            partial.pop(missing_key)
+            with self.assertRaises(ConfigValidationError) as ctx:
+                ServiceSettings.load("production", env=partial)
+            self.assertIn(missing_key, str(ctx.exception))
 
 
 if __name__ == "__main__":

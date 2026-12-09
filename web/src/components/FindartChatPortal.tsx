@@ -1029,59 +1029,64 @@ export function FindartChatPortal() {
   }, [debugMode, debugPin, healthQuery.data?.pin_required]);
 
   const headerExtra = (
-    <div className="flex flex-wrap items-center justify-end gap-1.5">
-      {debugMode ? (
-        <>
-          <label className="inline-flex items-center">
-            <span className="sr-only">RAG 프로파일 선택</span>
-            <select
-              aria-label="RAG 프로파일 선택"
-              value={selectedProfile}
-              onChange={(e) => setSelectedProfile(e.target.value as RagProfile)}
-              className="min-h-8 cursor-pointer rounded-lg border border-[#1d4354]/30 bg-[#e9f2f6] px-2 font-mono text-[11px] font-semibold text-[#1d4354] focus-visible:outline-2 focus-visible:outline-offset-2"
-            >
-              {availableProfiles.map((prof) => (
-                <option key={prof} value={prof}>
-                  {prof}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="inline-flex items-center">
-            <span className="sr-only">추론 모드 선택</span>
-            <select
-              aria-label="추론 모드 선택"
-              value={selectedThinkingMode}
-              onChange={(e) => {
-                thinkingModeEditedRef.current = true;
-                setSelectedThinkingMode(e.target.value as ThinkingMode);
-              }}
-              className="min-h-8 cursor-pointer rounded-lg border border-[#1d4354]/30 bg-[#e9f2f6] px-2 text-[11px] font-semibold text-[#1d4354] focus-visible:outline-2 focus-visible:outline-offset-2"
-            >
-              {THINKING_MODE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        </>
-      ) : null}
-      <button
-        type="button"
-        aria-pressed={debugMode}
-        onClick={handleToggleDebugMode}
-        className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 ${
-          debugMode
-            ? "border border-[#1d4354]/30 bg-[#e9f2f6] font-semibold text-[#1d4354] hover:bg-[#dceaf0]"
-            : "text-slate-700 hover:bg-slate-100 hover:text-slate-950"
-        }`}
-      >
-        <SlidersHorizontal className="size-3.5" aria-hidden="true" />
-        <span className="hidden sm:inline">점검 모드</span>
-      </button>
-    </div>
+    <button
+      type="button"
+      aria-pressed={debugMode}
+      aria-label="점검 모드"
+      title="점검 모드"
+      onClick={handleToggleDebugMode}
+      className={`inline-flex min-h-10 min-w-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4354] sm:min-h-9 sm:min-w-0 ${
+        debugMode
+          ? "border border-[#1d4354]/30 bg-[#e9f2f6] font-semibold text-[#1d4354] hover:bg-[#dceaf0]"
+          : "text-slate-700 hover:bg-slate-100 hover:text-slate-950"
+      }`}
+    >
+      <SlidersHorizontal className="size-3.5" aria-hidden="true" />
+      <span className="hidden sm:inline">점검 모드</span>
+    </button>
   );
+
+  const headerSubBar = debugMode ? (
+    <div
+      role="region"
+      aria-label="점검 모드 설정"
+      className="flex flex-wrap items-center justify-end gap-2"
+    >
+      <label className="inline-flex max-w-full items-center gap-1.5">
+        <span className="text-[11px] font-semibold text-slate-600">프로파일</span>
+        <select
+          aria-label="RAG 프로파일 선택"
+          value={selectedProfile}
+          onChange={(e) => setSelectedProfile(e.target.value as RagProfile)}
+          className="min-h-9 max-w-full cursor-pointer rounded-lg border border-[#1d4354]/30 bg-[#e9f2f6] px-2.5 font-mono text-xs font-semibold text-[#1d4354] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4354]"
+        >
+          {availableProfiles.map((prof) => (
+            <option key={prof} value={prof}>
+              {prof}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="inline-flex max-w-full items-center gap-1.5">
+        <span className="text-[11px] font-semibold text-slate-600">추론 모드</span>
+        <select
+          aria-label="추론 모드 선택"
+          value={selectedThinkingMode}
+          onChange={(e) => {
+            thinkingModeEditedRef.current = true;
+            setSelectedThinkingMode(e.target.value as ThinkingMode);
+          }}
+          className="min-h-9 max-w-full cursor-pointer rounded-lg border border-[#1d4354]/30 bg-[#e9f2f6] px-2.5 text-xs font-semibold text-[#1d4354] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4354]"
+        >
+          {THINKING_MODE_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      </label>
+    </div>
+  ) : null;
 
   const statusBanner = serviceReadiness.bannerText ? (
     <div
@@ -1119,6 +1124,7 @@ export function FindartChatPortal() {
         citationGroupBy="docTitle"
         citationNumbering="hierarchical"
         headerExtra={headerExtra}
+        headerSubBar={headerSubBar}
         statusBanner={statusBanner}
         onSendQuestion={handleSendQuestion}
         onCancelRun={handleCancelRun}

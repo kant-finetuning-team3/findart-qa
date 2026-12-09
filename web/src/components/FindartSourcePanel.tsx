@@ -148,7 +148,7 @@ export function FindartSourcePanel({
             type="button"
             onClick={onClose}
             aria-label="원문 보기 닫기"
-            className="inline-flex min-h-8 min-w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2"
+            className="inline-flex min-h-10 min-w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2 lg:min-h-8 lg:min-w-8"
           >
             <X className="size-4" aria-hidden="true" />
           </button>
@@ -166,7 +166,7 @@ export function FindartSourcePanel({
               role="tab"
               aria-selected={viewTab === "full"}
               onClick={() => setViewTab("full")}
-              className={`inline-flex min-h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 ${
+              className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 lg:min-h-7 ${
                 viewTab === "full"
                   ? "bg-white text-slate-950 shadow-2xs"
                   : "text-slate-600 hover:text-slate-900"
@@ -180,7 +180,7 @@ export function FindartSourcePanel({
               role="tab"
               aria-selected={viewTab === "excerpt"}
               onClick={() => setViewTab("excerpt")}
-              className={`inline-flex min-h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 ${
+              className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 lg:min-h-7 ${
                 viewTab === "excerpt"
                   ? "bg-white text-slate-950 shadow-2xs"
                   : "text-slate-600 hover:text-slate-900"
@@ -202,7 +202,7 @@ export function FindartSourcePanel({
                 type="button"
                 onClick={scrollToHighlighted}
                 style={{ color: theme.accent }}
-                className="inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-md px-2 text-[11px] font-semibold transition-colors hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2"
+                className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-md px-2 text-[11px] font-semibold transition-colors hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 lg:min-h-7"
               >
                 <LocateFixed className="size-3" aria-hidden="true" />
                 <span>근거 위치</span>
@@ -243,7 +243,7 @@ export function FindartSourcePanel({
                       }
                     : undefined
                 }
-                className="inline-flex min-h-7 max-w-full cursor-pointer items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-700 tabular-nums transition-colors hover:border-slate-300 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2"
+                className="inline-flex min-h-9 max-w-full cursor-pointer items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-700 tabular-nums transition-colors hover:border-slate-300 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 lg:min-h-7"
               >
                 <span>[{item.displayNumber}]</span>
                 <span className="max-w-[140px] truncate">{chipLabel}</span>

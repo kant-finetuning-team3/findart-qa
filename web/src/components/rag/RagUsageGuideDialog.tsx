@@ -54,7 +54,7 @@ export function RagUsageGuideDialog({
           type="button"
           onClick={onClose}
           aria-label="사용 안내 닫기"
-          className="inline-flex min-h-9 min-w-9 cursor-pointer items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4354]"
+          className="inline-flex min-h-10 min-w-10 cursor-pointer items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4354] sm:min-h-9 sm:min-w-9"
         >
           <X className="size-4" aria-hidden="true" />
         </button>
@@ -80,7 +80,7 @@ export function RagUsageGuideDialog({
         <section className="grid gap-1.5">
           <h3 className="text-sm font-bold text-slate-900">알아두실 점</h3>
           <ul className="list-disc space-y-1.5 pl-5 text-[13px]">
-            <li>답변에 표시된 출처 번호나 하단 근거 카드를 누르면 오른쪽에서 해당 공시 내용을 바로 확인할 수 있습니다.</li>
+            <li>답변 하단의 ‘참고한 원문’ 카드를 누르면 오른쪽에서 해당 공시 원문과 근거 구간을 바로 확인할 수 있습니다.</li>
             <li>이전 대화 맥락을 이어서 후속 질문을 할 수 있으며, 왼쪽 목록에서 언제든 새 대화를 시작할 수 있습니다.</li>
             <li>주민등록번호, 전화번호, 계좌번호, 카드번호 등 개인정보는 입력하지 마세요.</li>
             <li>본 서비스는 공시 사실 확인을 돕는 참고 도구이며 투자 자문이나 매매 추천을 제공하지 않습니다.</li>

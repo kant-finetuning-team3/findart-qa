@@ -8,6 +8,17 @@ export { RagMarkdown, type RagMarkdownProps } from "./RagMarkdown";
 export { RagSourcePanel, type RagSourcePanelProps } from "./RagSourcePanel";
 export { RagUsageGuideDialog } from "./RagUsageGuideDialog";
 export {
+  AUTO_SCROLL_NEAR_BOTTOM_PX,
+  AUTO_SCROLL_REATTACH_PX,
+  AUTO_SCROLL_UPWARD_DELTA_PX,
+  decideAutoScroll,
+  resolveFollowModeAfterScroll,
+  resolveFollowModeOnUpwardIntent,
+  type AutoScrollDecision,
+  type AutoScrollFollowMode,
+  type AutoScrollIntent,
+} from "./autoScroll";
+export {
   buildSourceHighlightTargets,
   findSiblingCitations,
   groupCitations,
@@ -46,7 +57,26 @@ export {
   type CancelRagRunOptions,
   type StartRagRunOptions,
   type SubscribeRagRunOptions,
+  type SubscribeRagRunResult,
 } from "./resumableStream";
+export {
+  DEFAULT_LEGACY_STORAGE_KEYS,
+  DEFAULT_THREADS_ENDPOINT,
+  DEFAULT_THREAD_QUERY_PARAM,
+  RagThreadClientError,
+  clearLegacyRagThreadStorage,
+  deleteRagThread,
+  fetchRagThread,
+  listRagThreads,
+  readThreadIdFromUrl,
+  writeThreadIdToUrl,
+  type RagThreadClientOptions,
+  type StorageRemoveLike,
+  type UrlHistoryLike,
+  type UrlLocationLike,
+  type UrlWindowLike,
+  type WriteThreadIdToUrlOptions,
+} from "./threadClient";
 export {
   loadActiveRagThreadId,
   loadStoredRagThreads,

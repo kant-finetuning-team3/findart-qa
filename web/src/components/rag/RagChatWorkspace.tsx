@@ -637,7 +637,14 @@ export function RagChatWorkspace({
           <ul className="flex w-full min-w-0 flex-col gap-1" aria-label="이전 대화 목록">
             {threads.map((thread) => {
               const isSelected = thread.id === activeThreadId && mode === "chat";
-              const hasRunningTurn = thread.turns.some((t) => t.running);
+              const hasRunningTurn =
+                thread.turns.length > 0
+                  ? thread.turns.some((t) => t.running)
+                  : Boolean(thread.hasRunningTurn);
+              const displayTurnCount =
+                thread.turns.length > 0
+                  ? thread.turns.length
+                  : (thread.turnCount ?? 0);
               return (
                 <li
                   key={thread.id}
@@ -685,7 +692,7 @@ export function RagChatWorkspace({
                         ) : null}
                       </span>
                       <span className="block w-full truncate text-[10px] font-normal text-slate-400">
-                        질문 {thread.turns.length}건 · {formatThreadTime(thread.updatedAt)}
+                        질문 {displayTurnCount}건 · {formatThreadTime(thread.updatedAt)}
                       </span>
                     </div>
                   </button>

@@ -112,6 +112,7 @@ export async function startRagRun(options: StartRagRunOptions): Promise<RagRunSt
   try {
     res = await fetchFn(options.endpoint, {
       method: "POST",
+      credentials: "same-origin",
       headers: {
         "Content-Type": "application/json",
         ...options.headers,
@@ -143,10 +144,9 @@ export async function startRagRun(options: StartRagRunOptions): Promise<RagRunSt
   if (
     !data ||
     typeof data !== "object" ||
-    typeof (data as RagRunStartResponse).run_id !== "string" ||
-    typeof (data as RagRunStartResponse).run_token !== "string"
+    typeof (data as RagRunStartResponse).run_id !== "string"
   ) {
-    throw new RagRunStreamError("invalid_response", "Missing run_id or run_token in start response", res.status);
+    throw new RagRunStreamError("invalid_response", "Missing run_id in start response", res.status);
   }
 
   return data as RagRunStartResponse;
@@ -208,6 +208,7 @@ export async function subscribeRagRun(
     try {
       const res = await fetchFn(url, {
         method: "GET",
+        credentials: "same-origin",
         headers,
         signal: options.signal,
       });
@@ -342,6 +343,7 @@ export async function cancelRagRun(options: CancelRagRunOptions): Promise<RagRun
   try {
     res = await fetchFn(url, {
       method: "POST",
+      credentials: "same-origin",
       headers,
       signal: options.signal,
     });

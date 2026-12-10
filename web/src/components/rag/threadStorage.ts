@@ -1,5 +1,10 @@
-import type { RagChatTurn, RagConversationThread } from "./types";
+import type { RagConversationThread } from "./types";
 
+/**
+ * Legacy compatibility shim kept for registry consumers.
+ * Conversation threads and run tokens are now persisted exclusively on the server (SSOT);
+ * browser localStorage is never written to and legacy keys are cleared on boot.
+ */
 export interface StorageLike {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
@@ -16,126 +21,48 @@ function resolveStorage(storage?: StorageLike | null): StorageLike | null {
   }
 }
 
-function sanitizeTurnForSave(turn: RagChatTurn): RagChatTurn {
-  if (turn.running && turn.runId) {
-    return { ...turn };
-  }
-  const next: RagChatTurn = { ...turn };
-  delete next.runToken;
-  return next;
-}
-
-function sanitizeTurnForLoad(turn: RagChatTurn): RagChatTurn {
-  if (turn.running) {
-    if (typeof turn.runId === "string" && turn.runId.trim().length > 0) {
-      return {
-        ...turn,
-        reconnecting: false,
-      };
-    }
-
-    // runId가 없는 레거시 실행 중 턴은 재개할 수 없으므로 안전하게 종료 처리한다.
-    const finalized: RagChatTurn = {
-      ...turn,
-      running: false,
-      reconnecting: false,
-    };
-    delete finalized.runToken;
-
-    if (!finalized.answer || finalized.answer.trim().length === 0) {
-      finalized.status = "error";
-      finalized.statusLabel = "연결 중단";
-      finalized.errorMessage =
-        finalized.errorMessage || "이전 대화 연결이 중단되었습니다. 다시 질문해 주세요.";
-    } else if (!finalized.statusLabel || finalized.statusLabel === "답변 생성 중") {
-      finalized.statusLabel = "응답 중단됨";
-    }
-    return finalized;
-  }
-
-  const next: RagChatTurn = {
-    ...turn,
-    reconnecting: false,
-  };
-  delete next.runToken;
-  return next;
-}
-
+/** @deprecated Threads are loaded from the server via `listRagThreads` / `fetchRagThread`. */
 export function loadStoredRagThreads(
-  storageKey: string,
-  storage?: StorageLike | null,
+  _storageKey: string,
+  _storage?: StorageLike | null,
 ): RagConversationThread[] {
-  const target = resolveStorage(storage);
-  if (!target) return [];
-  try {
-    const raw = target.getItem(storageKey);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-
-    return parsed
-      .filter(
-        (item): item is RagConversationThread =>
-          Boolean(item) &&
-          typeof item === "object" &&
-          typeof item.id === "string" &&
-          Array.isArray(item.turns),
-      )
-      .map((thread) => ({
-        ...thread,
-        turns: thread.turns.map((turn) => sanitizeTurnForLoad(turn)),
-      }));
-  } catch {
-    return [];
-  }
+  return [];
 }
 
+/** @deprecated Threads are no longer written to localStorage; clears any legacy key instead. */
 export function saveStoredRagThreads(
   storageKey: string,
-  threads: RagConversationThread[],
+  _threads: RagConversationThread[],
   storage?: StorageLike | null,
 ): void {
   const target = resolveStorage(storage);
   if (!target) return;
   try {
-    const sanitized = threads.map((thread) => ({
-      ...thread,
-      turns: thread.turns.map((turn) => sanitizeTurnForSave(turn)),
-    }));
-    target.setItem(storageKey, JSON.stringify(sanitized));
+    target.removeItem(storageKey);
   } catch {
-    // 스토리지 용량 제한 또는 프라이버시 모드 오류는 무시한다.
+    // ignore storage errors
   }
 }
 
+/** @deprecated Active thread selection is stored in the URL (`?thread=<id>`). */
 export function loadActiveRagThreadId(
-  storageKey: string,
-  storage?: StorageLike | null,
+  _storageKey: string,
+  _storage?: StorageLike | null,
 ): string | null {
-  const target = resolveStorage(storage);
-  if (!target) return null;
-  try {
-    const value = target.getItem(storageKey);
-    return value && value.trim().length > 0 ? value : null;
-  } catch {
-    return null;
-  }
+  return null;
 }
 
+/** @deprecated Active thread selection is no longer written to localStorage; clears any legacy key instead. */
 export function saveActiveRagThreadId(
   storageKey: string,
-  threadId: string | null,
+  _threadId: string | null,
   storage?: StorageLike | null,
 ): void {
   const target = resolveStorage(storage);
   if (!target) return;
   try {
-    if (threadId && threadId.trim().length > 0) {
-      target.setItem(storageKey, threadId);
-    } else {
-      target.removeItem(storageKey);
-    }
+    target.removeItem(storageKey);
   } catch {
-    // 스토리지 용량 제한 또는 프라이버시 모드 오류는 무시한다.
+    // ignore storage errors
   }
 }

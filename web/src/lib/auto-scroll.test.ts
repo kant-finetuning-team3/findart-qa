@@ -1,9 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  SCROLL_TO_LATEST_THRESHOLD_PX,
+  SCROLLABLE_OVERFLOW_EPSILON_PX,
   decideAutoScroll,
   resolveFollowModeAfterScroll,
   resolveFollowModeOnUpwardIntent,
+  shouldShowScrollToLatest,
 } from "@/components/rag/autoScroll";
 
 test("decideAutoScroll scrolls immediately on thread open/reload and resets pinned when idle", () => {
@@ -137,4 +140,59 @@ test("resolveFollowModeAfterScroll detaches on upward drag and reattaches near b
   });
   assert.equal(idleNear.shouldScroll, true);
   assert.equal(idleNear.behavior, "smooth");
+});
+
+test("shouldShowScrollToLatest hides when unscrollable or within threshold and tracks expand/collapse transitions", () => {
+  assert.equal(SCROLL_TO_LATEST_THRESHOLD_PX, 160);
+  assert.equal(SCROLLABLE_OVERFLOW_EPSILON_PX, 2);
+
+  // 스크롤 불가(scrollHeight <= clientHeight) 및 2px 이하 서브픽셀 오차는 항상 false
+  assert.equal(
+    shouldShowScrollToLatest({ scrollHeight: 620, clientHeight: 620, scrollTop: 0 }),
+    false,
+  );
+  assert.equal(
+    shouldShowScrollToLatest({ scrollHeight: 622, clientHeight: 620, scrollTop: 0 }),
+    false,
+  );
+  assert.equal(
+    shouldShowScrollToLatest({ scrollHeight: 400, clientHeight: 620, scrollTop: 0 }),
+    false,
+  );
+
+  // 비정상 수치 방어
+  assert.equal(
+    shouldShowScrollToLatest({ scrollHeight: 1200, clientHeight: 0, scrollTop: 0 }),
+    false,
+  );
+  assert.equal(
+    shouldShowScrollToLatest({ scrollHeight: Number.NaN, clientHeight: 620, scrollTop: 0 }),
+    false,
+  );
+
+  // 160px 임계 경계: 이하(false) vs 초과(true)
+  assert.equal(
+    shouldShowScrollToLatest({ scrollHeight: 780, clientHeight: 620, scrollTop: 0 }),
+    false,
+  );
+  assert.equal(
+    shouldShowScrollToLatest({ scrollHeight: 781, clientHeight: 620, scrollTop: 0 }),
+    true,
+  );
+
+  // 진단 정보 펼침(오버플로 발생) -> 스크롤 없이 다시 접힘(scrollTop=0 유지) 시 true -> false
+  assert.equal(
+    shouldShowScrollToLatest({ scrollHeight: 1400, clientHeight: 620, scrollTop: 0 }),
+    true,
+  );
+  assert.equal(
+    shouldShowScrollToLatest({ scrollHeight: 620, clientHeight: 620, scrollTop: 0 }),
+    false,
+  );
+
+  // 하단 근처까지 내려오면 숨김
+  assert.equal(
+    shouldShowScrollToLatest({ scrollHeight: 1400, clientHeight: 620, scrollTop: 620 }),
+    false,
+  );
 });

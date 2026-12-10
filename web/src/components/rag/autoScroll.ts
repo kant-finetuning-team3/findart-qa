@@ -1,6 +1,8 @@
 export const AUTO_SCROLL_NEAR_BOTTOM_PX = 180;
 export const AUTO_SCROLL_REATTACH_PX = 40;
 export const AUTO_SCROLL_UPWARD_DELTA_PX = 8;
+export const SCROLL_TO_LATEST_THRESHOLD_PX = 160;
+export const SCROLLABLE_OVERFLOW_EPSILON_PX = 2;
 
 export type AutoScrollFollowMode = "pinned" | "auto" | "detached";
 export type AutoScrollIntent = "instant" | "smooth" | null;
@@ -85,4 +87,33 @@ export function resolveFollowModeAfterScroll(params: {
     return "pinned";
   }
   return mode;
+}
+
+/** 뷰포트 오버플로와 하단 거리를 기준으로 "최신 답변" 점프 버튼 노출 여부를 계산한다. */
+export function shouldShowScrollToLatest(params: {
+  scrollHeight: number;
+  clientHeight: number;
+  scrollTop: number;
+  thresholdPx?: number;
+}): boolean {
+  const {
+    scrollHeight,
+    clientHeight,
+    scrollTop,
+    thresholdPx = SCROLL_TO_LATEST_THRESHOLD_PX,
+  } = params;
+  if (
+    !Number.isFinite(scrollHeight) ||
+    !Number.isFinite(clientHeight) ||
+    !Number.isFinite(scrollTop) ||
+    clientHeight <= 0
+  ) {
+    return false;
+  }
+  const maxScrollTop = Math.max(0, scrollHeight - clientHeight);
+  if (maxScrollTop <= SCROLLABLE_OVERFLOW_EPSILON_PX) {
+    return false;
+  }
+  const distanceFromBottom = Math.max(0, scrollHeight - scrollTop - clientHeight);
+  return distanceFromBottom > thresholdPx;
 }

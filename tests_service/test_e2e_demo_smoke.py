@@ -1154,6 +1154,155 @@ class E2EDemoSmokeTests(unittest.TestCase):
                 server.should_exit = True
                 server_thread.join(timeout=5.0)
 
+    def test_playwright_scroll_to_latest_button_sync_smoke(self) -> None:
+        """Playwright로 진단 정보 펼침·접힘과 긴→짧은 스레드 전환 시 '최신 답변' 버튼이 고착되지 않는지 검증한다."""
+        _ensure_playwright_or_skip(
+            self,
+            "Playwright 파이썬 패키지가 설치되지 않아 최신 답변 버튼 스크롤 동기화 브라우저 스모크를 건너뜁니다.",
+        )
+        from playwright.sync_api import sync_playwright  # type: ignore[import-not-found]
+
+        with TemporaryDirectory() as tmp_raw, _LocalMockTutorServer() as mock_tutor:
+            app = self._build_app(Path(tmp_raw), mock_tutor.base_url)
+            port = _pick_free_port()
+            config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
+            server = uvicorn.Server(config)
+            server_thread = threading.Thread(target=server.run, daemon=True)
+            server_thread.start()
+            try:
+                deadline = time.time() + 10.0
+                while not server.started and time.time() < deadline:
+                    time.sleep(0.05)
+                self.assertTrue(server.started, "uvicorn 테스트 서버 기동 시간 초과")
+
+                with sync_playwright() as p:
+                    browser = p.chromium.launch(headless=True)
+                    try:
+                        # 1턴 짧은 대화는 스크롤이 없지만, 진단 정보 펼침·다중 턴에서는 오버플로가 생기는 데스크톱 뷰포트
+                        page = browser.new_page(viewport={"width": 1440, "height": 760})
+                        console_errors: list[str] = []
+                        page_errors: list[str] = []
+                        page.on(
+                            "console",
+                            lambda msg: (
+                                console_errors.append(msg.text) if msg.type == "error" else None
+                            ),
+                        )
+                        page.on("pageerror", lambda err: page_errors.append(str(err)))
+                        page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
+
+                        scroll_btn = page.get_by_role("button", name="최신 답변")
+
+                        # 1. 짧은 1턴 스레드 생성 → 스크롤 불가 상태에서 '최신 답변' 버튼 미노출
+                        textarea = page.locator("textarea").first
+                        textarea.fill("HMM의 당기 컨테이너 매출액은 얼마인가요?")
+                        textarea.press("Enter")
+                        page.wait_for_function(
+                            "() => document.body.innerText.includes('10,147,727')",
+                            timeout=10000,
+                        )
+                        short_metrics = page.evaluate(
+                            """() => {
+                                const m = document.querySelector('main[aria-label="대화 내용"]');
+                                return {
+                                    scrollHeight: m.scrollHeight,
+                                    clientHeight: m.clientHeight,
+                                    scrollTop: m.scrollTop,
+                                };
+                            }"""
+                        )
+                        self.assertLessEqual(
+                            short_metrics["scrollHeight"] - short_metrics["clientHeight"],
+                            2,
+                            f"짧은 1턴 스레드에 예상치 못한 오버플로 발생: {short_metrics}",
+                        )
+                        self.assertEqual(scroll_btn.count(), 0)
+
+                        # 2. 점검 모드 활성화 → 진단 정보 펼침(오버플로 > 160px) 시 자동 노출, 접힘 시 즉시 숨김
+                        page.get_by_role("button", name="점검 모드").click()
+                        page.locator("#findart-debug-pin").fill("2026")
+                        page.get_by_role("button", name="활성화").click()
+                        diag_toggle = page.get_by_role("button", name=re.compile("진단 정보")).first
+                        diag_toggle.wait_for(state="visible", timeout=10000)
+                        self.assertEqual(scroll_btn.count(), 0)
+
+                        diag_toggle.click()
+                        page.wait_for_function(
+                            """() => {
+                                const text = document.body.innerText;
+                                const m = document.querySelector('main[aria-label="대화 내용"]');
+                                return (
+                                    text.includes('Top-k 검색 후보') &&
+                                    m &&
+                                    m.scrollHeight - m.scrollTop - m.clientHeight > 160
+                                );
+                            }""",
+                            timeout=10000,
+                        )
+                        scroll_btn.wait_for(state="visible", timeout=5000)
+
+                        # 스크롤 가능한 상태에서 '최신 답변' 클릭 시 하단 이동 후 버튼이 자연스럽게 숨겨진다.
+                        scroll_btn.click()
+                        scroll_btn.wait_for(state="hidden", timeout=5000)
+
+                        # 다시 상단(scrollTop === 0)으로 올려 버튼을 띄운 뒤, 진단 정보를 접으면 onScroll 없이도 즉시 사라져야 한다.
+                        page.evaluate(
+                            """() => {
+                                const m = document.querySelector('main[aria-label="대화 내용"]');
+                                m.scrollTop = 0;
+                            }"""
+                        )
+                        scroll_btn.wait_for(state="visible", timeout=5000)
+                        diag_toggle.click()
+                        scroll_btn.wait_for(state="hidden", timeout=5000)
+
+                        # 3. 두 번째 긴 스레드에서 상단 스크롤로 버튼 노출 → 첫 번째 짧은 스레드 전환 시 버튼 잔존 금지
+                        page.get_by_role("button", name="새 대화 시작").click()
+                        for idx in range(3):
+                            box = page.locator("textarea").first
+                            box.fill(
+                                f"긴 스레드 검증 질문 {idx + 1}: HMM의 당기 컨테이너 매출액은?"
+                            )
+                            box.press("Enter")
+                            page.wait_for_function(
+                                f"""() => {{
+                                    const items = document.querySelectorAll('ol[aria-label="메시지 목록"] > li');
+                                    const running = document.querySelector('p[role="status"]');
+                                    return items.length >= {idx + 1} && !running;
+                                }}""",
+                                timeout=10000,
+                            )
+
+                        page.evaluate(
+                            """() => {
+                                const m = document.querySelector('main[aria-label="대화 내용"]');
+                                m.scrollTop = 0;
+                            }"""
+                        )
+                        scroll_btn.wait_for(state="visible", timeout=5000)
+
+                        # 첫 번째 짧은 스레드로 전환
+                        page.locator(
+                            "aside button", has_text="HMM의 당기 컨테이너 매출액은 얼마인가요?"
+                        ).first.click()
+                        page.wait_for_function(
+                            """() => {
+                                const items = document.querySelectorAll('ol[aria-label="메시지 목록"] > li');
+                                return items.length === 1;
+                            }""",
+                            timeout=10000,
+                        )
+                        scroll_btn.wait_for(state="hidden", timeout=5000)
+
+                        self.assertEqual(console_errors, [], f"콘솔 오류 발생: {console_errors}")
+                        self.assertEqual(page_errors, [], f"페이지 예외 발생: {page_errors}")
+                        page.close()
+                    finally:
+                        browser.close()
+            finally:
+                server.should_exit = True
+                server_thread.join(timeout=5.0)
+
     def test_findart_require_e2e_fails_explicitly_when_playwright_absent(self) -> None:
         """FINDART_REQUIRE_E2E=1이고 Playwright가 미설치이면 설치 안내와 함께 명시적으로 실패해야 한다."""
         with (

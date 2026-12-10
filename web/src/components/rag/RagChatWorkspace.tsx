@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -40,6 +41,7 @@ import {
   decideAutoScroll,
   resolveFollowModeAfterScroll,
   resolveFollowModeOnUpwardIntent,
+  shouldShowScrollToLatest,
   type AutoScrollFollowMode,
   type AutoScrollIntent,
 } from "./autoScroll";
@@ -262,6 +264,7 @@ export function RagChatWorkspace({
   const [showScrollBottom, setShowScrollBottom] = useState(false);
 
   const viewportRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const guideTriggerRef = useRef<HTMLButtonElement>(null);
   const citationTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -297,11 +300,48 @@ export function RagChatWorkspace({
   const lastScrollTopRef = useRef(0);
   const touchStartYRef = useRef<number | null>(null);
 
+  const syncScrollBottom = useCallback(() => {
+    const vp = viewportRef.current;
+    if (!vp) {
+      setShowScrollBottom(false);
+      return;
+    }
+    const next = shouldShowScrollToLatest({
+      scrollHeight: vp.scrollHeight,
+      clientHeight: vp.clientHeight,
+      scrollTop: vp.scrollTop,
+    });
+    setShowScrollBottom((prev) => (prev === next ? prev : next));
+  }, []);
+
   useEffect(() => {
     followModeRef.current = "pinned";
     scrollIntentRef.current = "instant";
     lastScrollTopRef.current = 0;
+    setShowScrollBottom(false);
   }, [activeThreadId]);
+
+  useEffect(() => {
+    if (mode !== "chat" || isEmpty) {
+      setShowScrollBottom(false);
+      return;
+    }
+    syncScrollBottom();
+    if (typeof ResizeObserver === "undefined") return;
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const observer = new ResizeObserver(() => {
+      syncScrollBottom();
+    });
+    observer.observe(vp);
+    const contentEl = contentRef.current;
+    if (contentEl) {
+      observer.observe(contentEl);
+    }
+    return () => {
+      observer.disconnect();
+    };
+  }, [mode, isEmpty, syncScrollBottom]);
 
   useEffect(() => {
     const vp = viewportRef.current;
@@ -318,7 +358,10 @@ export function RagChatWorkspace({
     if (decision.shouldScroll) {
       vp.scrollTo({ top: vp.scrollHeight, behavior: decision.behavior });
     }
-  }, [turns, isEmpty, isRunning]);
+    if (!decision.shouldScroll || decision.behavior === "auto") {
+      syncScrollBottom();
+    }
+  }, [turns, isEmpty, isRunning, syncScrollBottom]);
 
   function handleViewportWheel(e: ReactWheelEvent<HTMLElement>) {
     if (e.deltaY < 0) {
@@ -356,16 +399,34 @@ export function RagChatWorkspace({
       distanceFromBottom,
     });
     lastScrollTopRef.current = vp.scrollTop;
-    setShowScrollBottom(distanceFromBottom > 160);
+    const next = shouldShowScrollToLatest({
+      scrollHeight: vp.scrollHeight,
+      clientHeight: vp.clientHeight,
+      scrollTop: vp.scrollTop,
+    });
+    setShowScrollBottom((prev) => (prev === next ? prev : next));
   }
 
   function scrollToLatest() {
     const vp = viewportRef.current;
-    if (!vp) return;
+    if (!vp) {
+      setShowScrollBottom(false);
+      return;
+    }
     if (isRunning) {
       followModeRef.current = "pinned";
     }
     scrollIntentRef.current = null;
+    if (
+      !shouldShowScrollToLatest({
+        scrollHeight: vp.scrollHeight,
+        clientHeight: vp.clientHeight,
+        scrollTop: vp.scrollTop,
+      })
+    ) {
+      setShowScrollBottom(false);
+      return;
+    }
     vp.scrollTo({ top: vp.scrollHeight, behavior: "smooth" });
   }
 
@@ -1158,7 +1219,7 @@ export function RagChatWorkspace({
                   </div>
                 </section>
               ) : (
-                <div className="mx-auto w-full max-w-[720px]">
+                <div ref={contentRef} className="mx-auto w-full max-w-[720px]">
                   <h1 className="sr-only">{brandName} 대화</h1>
                   <ol className="grid gap-8" aria-label="메시지 목록">
                     {turns.map((turn) => (

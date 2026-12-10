@@ -1715,7 +1715,7 @@ code {
           </tr>
           <tr>
             <td><strong>한국어 BM25 + 표 보존</strong></td>
-            <td>조사 제거 바이그램 + 회사 필터 + 표 보존 발췌 (Dev 80: <code>22→50</code>)</td>
+            <td>조사 제거 바이그램 + 회사 필터 + 표 보존 (Dev 80문항: <code>22→50</code>)</td>
             <td><span class="tag tag-green">공용 승격</span></td>
           </tr>
           <tr>
@@ -1852,7 +1852,7 @@ code {
     <rect x="942" y="24" width="178" height="66" rx="7" fill="#ffffff" stroke="#e2e8f0"/>
     <text x="1031" y="45" text-anchor="middle" fill="#1d4354" font-size="11" font-weight="800">최종 v14 학습 설정</text>
     <text x="1031" y="63" text-anchor="middle" fill="#0f172a" font-size="10.8" class="mono-svg">r=16, α=32, lr=7e-5</text>
-    <text x="1031" y="79" text-anchor="middle" fill="#475569" font-size="10.5" class="mono-svg">529건 · 1.4ep · 134step</text>
+    <text x="1031" y="79" text-anchor="middle" fill="#475569" font-size="10.2" class="mono-svg">529건 · Loss 0.93→0.31</text>
 
     <!-- 하단: 추론 (Inference Dual Mode) -->
     <rect x="6" y="124" width="1128" height="116" rx="10" fill="#ffffff" stroke="#1d4354" stroke-width="1.5"/>
@@ -1907,6 +1907,7 @@ code {
     <div class="kv-list">
       <div><span class="kv-k">비압축 메타정제 419건</span><span class="kv-v">과압축 시 누락이 늘던 부작용을 없애고, 세부 불릿·단위는 유지한 채 비근거 서두만 제거</span></div>
       <div><span class="kv-k">다중 후보 RAG 110건</span><span class="kv-v">Top-3 후보 중 2·3위 정답 문서 복구 45건 · 기간 판별 18건 · 근거 부재 거절 12건 학습</span></div>
+      <div><span class="kv-k">학습 수렴 로그</span><span class="kv-v">RunPod A100 134step · CE Loss <strong>0.9293 → 0.3084</strong> 안정 수렴 (상세 부록 A4)</span></div>
     </div>
   </div>
 </div>
@@ -1933,6 +1934,7 @@ code {
     <div class="card-title"><code>sft-test-200</code> (N=200 · 기준선 오류 130 + 정상 70) 병렬 SFT 후보 비교</div>
     <svg viewBox="0 0 660 352" width="100%" height="auto" style="display:block;max-height:352px;" xmlns="http://www.w3.org/2000/svg"><line x1="385.2" y1="14" x2="385.2" y2="348" stroke="#b91c1c" stroke-width="1.5" stroke-dasharray="4 3"/><text x="385.2" y="11" text-anchor="middle" fill="#b91c1c" font-size="10.5" font-weight="700">P0 기준 = 73</text><rect x="192" y="27.0" width="344.0" height="22" rx="5" fill="#edf2f7"/><rect x="192" y="27.0" width="193.2" height="22" rx="5" fill="#94a3b8"/><text x="182" y="42.0" text-anchor="end" fill="#475569" font-size="12.5" font-weight="500">P0 기준선 (무학습 직답)</text><text x="546.0" y="42.0" text-anchor="start" fill="#0f172a" font-size="12.5" font-weight="700" class="mono-svg">73 (36.5%)</text><text x="379.2" y="42.0" text-anchor="end" fill="#ffffff" font-size="10.5" font-weight="600">오답교정 4 · 기정답 69</text><rect x="192" y="67.0" width="344.0" height="22" rx="5" fill="#edf2f7"/><rect x="192" y="67.0" width="251.4" height="22" rx="5" fill="#64748b"/><text x="182" y="82.0" text-anchor="end" fill="#475569" font-size="12.5" font-weight="500">과압축 정제 SFT (v13)</text><text x="546.0" y="82.0" text-anchor="start" fill="#0f172a" font-size="12.5" font-weight="700" class="mono-svg">95 (47.5%)</text><text x="437.4" y="82.0" text-anchor="end" fill="#ffffff" font-size="10.5" font-weight="600">환각 최저 10건</text><rect x="192" y="107.0" width="344.0" height="22" rx="5" fill="#edf2f7"/><rect x="192" y="107.0" width="256.7" height="22" rx="5" fill="#64748b"/><text x="182" y="122.0" text-anchor="end" fill="#475569" font-size="12.5" font-weight="500">강화 LoRA SFT (v12)</text><text x="546.0" y="122.0" text-anchor="start" fill="#0f172a" font-size="12.5" font-weight="700" class="mono-svg">97 (48.5%)</text><text x="442.7" y="122.0" text-anchor="end" fill="#ffffff" font-size="10.5" font-weight="600">+3 블라인드 구제</text><rect x="192" y="147.0" width="344.0" height="22" rx="5" fill="#edf2f7"/><rect x="192" y="147.0" width="264.6" height="22" rx="5" fill="#475569"/><text x="182" y="162.0" text-anchor="end" fill="#475569" font-size="12.5" font-weight="500">Minimal-Edit 1ep (Model E)*</text><text x="546.0" y="162.0" text-anchor="start" fill="#0f172a" font-size="12.5" font-weight="700" class="mono-svg">100 (50.0%)*</text><text x="450.6" y="162.0" text-anchor="end" fill="#ffffff" font-size="10.5" font-weight="600">별도 단일 채점 (+15%p)*</text><rect x="192" y="187.0" width="344.0" height="22" rx="5" fill="#edf2f7"/><rect x="192" y="187.0" width="269.9" height="22" rx="5" fill="#2c5f76"/><text x="182" y="202.0" text-anchor="end" fill="#475569" font-size="12.5" font-weight="500">P0 오답 채굴 SFT (Exp 2)</text><text x="546.0" y="202.0" text-anchor="start" fill="#0f172a" font-size="12.5" font-weight="700" class="mono-svg">102 (51.0%)</text><text x="455.9" y="202.0" text-anchor="end" fill="#ffffff" font-size="10.5" font-weight="600">직답 1차 최고 (+29)</text><rect x="192" y="227.0" width="344.0" height="22" rx="5" fill="#edf2f7"/><rect x="192" y="227.0" width="277.8" height="22" rx="5" fill="#1d4354"/><text x="182" y="242.0" text-anchor="end" fill="#0f172a" font-size="12.5" font-weight="700">최종 v14 · 직답 (p0lock)</text><text x="546.0" y="242.0" text-anchor="start" fill="#1d4354" font-size="12.5" font-weight="700" class="mono-svg">105 (52.5%)</text><text x="463.8" y="242.0" text-anchor="end" fill="#ffffff" font-size="10.5" font-weight="600">기준선 Lock 최고 (+32)</text><rect x="192" y="267.0" width="344.0" height="22" rx="5" fill="#edf2f7"/><rect x="192" y="267.0" width="301.7" height="22" rx="5" fill="#0d9488"/><text x="182" y="282.0" text-anchor="end" fill="#475569" font-size="12.5" font-weight="500">최소수정 2-Stage (minedit)</text><text x="546.0" y="282.0" text-anchor="start" fill="#0f172a" font-size="12.5" font-weight="700" class="mono-svg">114 (57.0%)</text><text x="487.7" y="282.0" text-anchor="end" fill="#ffffff" font-size="10.5" font-weight="600">2-Stage 대조군 (+41)</text><rect x="192" y="307.0" width="344.0" height="22" rx="5" fill="#edf2f7"/><rect x="192" y="307.0" width="312.2" height="22" rx="5" fill="#15803d"/><text x="182" y="322.0" text-anchor="end" fill="#0f172a" font-size="12.5" font-weight="700">최종 v14 · 2-Stage (b512g)</text><text x="546.0" y="322.0" text-anchor="start" fill="#15803d" font-size="12.5" font-weight="700" class="mono-svg">118 (59.0%)</text><text x="498.2" y="322.0" text-anchor="end" fill="#ffffff" font-size="10.5" font-weight="600">Clean 60.2% · +45 (p&lt;1e-4)</text></svg>
     <p class="small-note" style="margin-top:4px;">
+      ※ 오답 130+정상 70으로 어렵게 설계한 SFT 전용셋(기준 73/200). <strong>Train 선호쌍 11쌍+ · DPO 미실행 사유 → 부록 A2</strong>.<br/>
       * <code>Model E</code>는 <code>gpt-6.2-sol</code> 단독 채점(동일 배치 P0=70 대비 +30). <code>v14</code> 두 트랙은 공식 통합 블라인드 채점(보류 0건).
     </p>
   </div>
@@ -1944,12 +1946,12 @@ code {
         <div class="sb-item">
           <div class="sb-lbl">오답 130 교정률</div>
           <div class="sb-val mono" style="color:#1d4354;">39.2%</div>
-          <div class="sb-sub">51 / 130 문항 교정</div>
+          <div class="sb-sub">개선 51 / 130 문항</div>
         </div>
         <div class="sb-item">
           <div class="sb-lbl">정상 70 유지율</div>
           <div class="sb-val mono" style="color:#15803d;">95.7%</div>
-          <div class="sb-sub">67 / 70 기정답 보존</div>
+          <div class="sb-sub">유지 67 · 악화 3 / 70</div>
         </div>
       </div>
       <div class="callout callout-green" style="margin-top:10px;">
@@ -2223,7 +2225,7 @@ code {
 </div>
 
 <div class="card" style="margin-top:12px; padding:12px 16px;">
-  <div class="card-title" style="margin-bottom:4px;">공식 <code>test-200</code> 종단간 단계별 성능 도약 (쌍대 비교 · <code>gemini-4-neon high</code> 통합 블라인드)</div>
+  <div class="card-title" style="margin-bottom:4px;">공식 <code>test-200</code> 종단간 단계별 성능 도약 (H0→H5 쌍대: <strong>개선 57 · 유지 68 · 악화 13</strong> · 보류 13)</div>
   <svg viewBox="0 0 1160 152" width="1160" height="152" style="display:block;width:100%;height:auto;max-height:152px;" xmlns="http://www.w3.org/2000/svg"><rect x="20" y="12" width="290" height="128" rx="10" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1.5"/><rect x="20" y="12" width="6" height="128" rx="3" fill="#64748b"/><text x="38" y="35" fill="#64748b" font-size="12" font-weight="700">기존 BM25 Top-3 + 직답 (H0)</text><text x="38" y="76" fill="#0f172a" font-size="30" font-weight="800" class="mono-svg">84 / 200</text><text x="38" y="100" fill="#64748b" font-size="12.5" font-weight="700">42.0% (보류 제외 43.3%)</text><text x="38" y="122" fill="#475569" font-size="11.2">입력 6,344 tok · 8,192 초과 66건(실패 6)</text><rect x="425" y="12" width="305" height="128" rx="10" fill="#e9f2f6" stroke="#b8d4e0" stroke-width="1.5"/><rect x="425" y="12" width="6" height="128" rx="3" fill="#1d4354"/><text x="443" y="35" fill="#1d4354" font-size="12" font-weight="700">정밀 발췌 RAG + 직답 (빠른 답변)</text><text x="443" y="76" fill="#0f172a" font-size="30" font-weight="800" class="mono-svg">114 / 200</text><text x="443" y="100" fill="#1d4354" font-size="12.5" font-weight="700">57.0% (보류 제외 60.6%)</text><text x="443" y="122" fill="#475569" font-size="11.2">입력 1,737 tok · 실패 0건 · 1인 체감 6–8초</text><rect x="845" y="12" width="295" height="128" rx="10" fill="#f0fdf4" stroke="#bbf7d0" stroke-width="1.5"/><rect x="845" y="12" width="6" height="128" rx="3" fill="#15803d"/><text x="863" y="35" fill="#15803d" font-size="12" font-weight="700">정밀 발췌 RAG + 2-Stage (메인 채택)</text><text x="863" y="76" fill="#0f172a" font-size="30" font-weight="800" class="mono-svg">125 / 200</text><text x="863" y="100" fill="#15803d" font-size="12.5" font-weight="700">62.5% (보류 제외 66.5%)</text><text x="863" y="122" fill="#475569" font-size="11.2">독해 73.8% · 무환각 거절 80.0% · 핵심환각 -43.5%</text><line x1="320" y1="74" x2="409" y2="74" stroke="#1d4354" stroke-width="2.5"/><polygon points="417,74 407,68 407,80" fill="#1d4354"/><text x="367.5" y="52" text-anchor="middle" fill="#1d4354" font-size="14" font-weight="800" class="mono-svg">+30문항</text><text x="367.5" y="66" text-anchor="middle" fill="#1d4354" font-size="10" font-weight="600">+15.0%p · p=5.2e-5</text><text x="367.5" y="94" text-anchor="middle" fill="#475569" font-size="10.2" font-weight="600">정밀 발췌 RAG 효과</text><line x1="740" y1="74" x2="829" y2="74" stroke="#15803d" stroke-width="2.5"/><polygon points="837,74 827,68 827,80" fill="#15803d"/><text x="787.5" y="52" text-anchor="middle" fill="#15803d" font-size="14" font-weight="800" class="mono-svg">+11문항</text><text x="787.5" y="66" text-anchor="middle" fill="#15803d" font-size="10" font-weight="600">+5.5%p · 보류제외 +12</text><text x="787.5" y="94" text-anchor="middle" fill="#475569" font-size="10.2" font-weight="600">2-Stage &lt;think&gt; 효과</text></svg>
 </div>
 
@@ -2434,7 +2436,7 @@ code {
     <div class="card">
       <div class="card-title">Base 우위 사례 ② 포괄 서술형 누락(<code>Q12296</code>) &amp; 검색 병목 하 SFT 상쇄</div>
       <div class="qa-mini">
-        <div><strong><code>Q12296</code> (CIS 시장 전망 · 동일 RAG 158문항):</strong> Base는 핵심 수치(203→291억$, 9.5%)에 <strong>Automotive 수요·당사 비중(98.3→98.9%)</strong>까지 포함(완전 충족)했으나, <code>v14</code>는 간결 답변 습관으로 부차 항목 생략(부분 충족).</div>
+        <div><strong><code>Q12296</code> (CIS 시장 전망 · 동일 RAG 158문항):</strong> Base는 핵심 수치(203→291억 달러, 9.5%)에 <strong>Automotive 수요·당사 비중(98.3→98.9%)</strong>까지 포함(완전 충족)했으나, <code>v14</code>는 간결 답변 습관으로 부차 항목 생략(부분 충족).</div>
         <div style="margin-top:6px;"><strong>저회수 BM25 병목:</strong> 지정 원문에서 +29 앞선 SFT 후보(<code>Exp 2</code>)도 경량 BM25 RAG에서는 <strong>Base 86 vs SFT 86 동률</strong> → <strong>RAG 근거 확보 없는 SFT 단독 개선의 한계</strong>를 정량 확인.</div>
       </div>
     </div>

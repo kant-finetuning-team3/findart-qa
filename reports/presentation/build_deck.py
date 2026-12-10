@@ -978,7 +978,7 @@ def build_slides() -> list[str]:
           </tr>
           <tr>
             <td><strong>한국어 BM25 + 표 보존</strong></td>
-            <td>조사 제거 바이그램 + 회사 필터 + 표 보존 발췌 (Dev 80: <code>22→50</code>)</td>
+            <td>조사 제거 바이그램 + 회사 필터 + 표 보존 (Dev 80문항: <code>22→50</code>)</td>
             <td><span class="tag tag-green">공용 승격</span></td>
           </tr>
           <tr>
@@ -1115,7 +1115,7 @@ def build_slides() -> list[str]:
     <rect x="942" y="24" width="178" height="66" rx="7" fill="#ffffff" stroke="{BORDER}"/>
     <text x="1031" y="45" text-anchor="middle" fill="{NAVY}" font-size="11" font-weight="800">최종 v14 학습 설정</text>
     <text x="1031" y="63" text-anchor="middle" fill="{TEXT}" font-size="10.8" class="mono-svg">r=16, α=32, lr=7e-5</text>
-    <text x="1031" y="79" text-anchor="middle" fill="{MUTED}" font-size="10.5" class="mono-svg">529건 · 1.4ep · 134step</text>
+    <text x="1031" y="79" text-anchor="middle" fill="{MUTED}" font-size="10.2" class="mono-svg">529건 · Loss 0.93→0.31</text>
 
     <!-- 하단: 추론 (Inference Dual Mode) -->
     <rect x="6" y="124" width="1128" height="116" rx="10" fill="#ffffff" stroke="{NAVY}" stroke-width="1.5"/>
@@ -1170,6 +1170,7 @@ def build_slides() -> list[str]:
     <div class="kv-list">
       <div><span class="kv-k">비압축 메타정제 419건</span><span class="kv-v">과압축 시 누락이 늘던 부작용을 없애고, 세부 불릿·단위는 유지한 채 비근거 서두만 제거</span></div>
       <div><span class="kv-k">다중 후보 RAG 110건</span><span class="kv-v">Top-3 후보 중 2·3위 정답 문서 복구 45건 · 기간 판별 18건 · 근거 부재 거절 12건 학습</span></div>
+      <div><span class="kv-k">학습 수렴 로그</span><span class="kv-v">RunPod A100 134step · CE Loss <strong>0.9293 → 0.3084</strong> 안정 수렴 (상세 부록 A4)</span></div>
     </div>
   </div>
 </div>
@@ -1225,6 +1226,7 @@ def build_slides() -> list[str]:
     <div class="card-title"><code>sft-test-200</code> (N=200 · 기준선 오류 130 + 정상 70) 병렬 SFT 후보 비교</div>
     {s8_bars}
     <p class="small-note" style="margin-top:4px;">
+      ※ 오답 130+정상 70으로 어렵게 설계한 SFT 전용셋(기준 73/200). <strong>Train 선호쌍 11쌍+ · DPO 미실행 사유 → 부록 A2</strong>.<br/>
       * <code>Model E</code>는 <code>gpt-6.2-sol</code> 단독 채점(동일 배치 P0=70 대비 +30). <code>v14</code> 두 트랙은 공식 통합 블라인드 채점(보류 0건).
     </p>
   </div>
@@ -1236,12 +1238,12 @@ def build_slides() -> list[str]:
         <div class="sb-item">
           <div class="sb-lbl">오답 130 교정률</div>
           <div class="sb-val mono" style="color:{NAVY};">39.2%</div>
-          <div class="sb-sub">51 / 130 문항 교정</div>
+          <div class="sb-sub">개선 51 / 130 문항</div>
         </div>
         <div class="sb-item">
           <div class="sb-lbl">정상 70 유지율</div>
           <div class="sb-val mono" style="color:{GREEN};">95.7%</div>
-          <div class="sb-sub">67 / 70 기정답 보존</div>
+          <div class="sb-sub">유지 67 · 악화 3 / 70</div>
         </div>
       </div>
       <div class="callout callout-green" style="margin-top:10px;">
@@ -1512,7 +1514,7 @@ def build_slides() -> list[str]:
 </div>
 
 <div class="card" style="margin-top:12px; padding:12px 16px;">
-  <div class="card-title" style="margin-bottom:4px;">공식 <code>test-200</code> 종단간 단계별 성능 도약 (쌍대 비교 · <code>gemini-4-neon high</code> 통합 블라인드)</div>
+  <div class="card-title" style="margin-bottom:4px;">공식 <code>test-200</code> 종단간 단계별 성능 도약 (H0→H5 쌍대: <strong>개선 57 · 유지 68 · 악화 13</strong> · 보류 13)</div>
   {svg_test200_waterfall()}
 </div>
 """,
@@ -1729,7 +1731,7 @@ def build_slides() -> list[str]:
     <div class="card">
       <div class="card-title">Base 우위 사례 ② 포괄 서술형 누락(<code>Q12296</code>) &amp; 검색 병목 하 SFT 상쇄</div>
       <div class="qa-mini">
-        <div><strong><code>Q12296</code> (CIS 시장 전망 · 동일 RAG 158문항):</strong> Base는 핵심 수치(203→291억$, 9.5%)에 <strong>Automotive 수요·당사 비중(98.3→98.9%)</strong>까지 포함(완전 충족)했으나, <code>v14</code>는 간결 답변 습관으로 부차 항목 생략(부분 충족).</div>
+        <div><strong><code>Q12296</code> (CIS 시장 전망 · 동일 RAG 158문항):</strong> Base는 핵심 수치(203→291억 달러, 9.5%)에 <strong>Automotive 수요·당사 비중(98.3→98.9%)</strong>까지 포함(완전 충족)했으나, <code>v14</code>는 간결 답변 습관으로 부차 항목 생략(부분 충족).</div>
         <div style="margin-top:6px;"><strong>저회수 BM25 병목:</strong> 지정 원문에서 +29 앞선 SFT 후보(<code>Exp 2</code>)도 경량 BM25 RAG에서는 <strong>Base 86 vs SFT 86 동률</strong> → <strong>RAG 근거 확보 없는 SFT 단독 개선의 한계</strong>를 정량 확인.</div>
       </div>
     </div>

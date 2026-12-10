@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, SlidersHorizontal } from "lucide-react";
 import { DebugPinDialog } from "@/components/DebugPinDialog";
 import {
@@ -12,20 +12,31 @@ import {
   RAG_THEME_PRESETS,
   RagChatWorkspace,
   clearLegacyRagThreadStorage,
+  readPortalViewFromUrl,
   readThreadIdFromUrl,
+  writePortalViewToUrl,
   writeThreadIdToUrl,
   type RagChatTurn,
   type RagConversationThread,
+  type RagDocMetadataField,
+  type RagDocSavePayload,
+  type RagDocumentQueryState,
+  type RagDocumentStudioCopy,
   type RagExamplePrompt,
   type RagIndexMeta,
+  type RagPortalDoc,
 } from "@/components/rag";
 import {
   DEFAULT_PUBLIC_THINKING_PRESET,
   RagApiError,
+  RagDocClientError,
   RagRunStreamError,
   cancelChatRun,
+  createFindartDoc,
+  deleteOrRestoreFindartDoc,
   deleteThread,
   deriveServiceReadiness,
+  fetchFindartDocDetail,
   fetchHealth,
   fetchThread,
   fetchThreadDiagnostics,
@@ -34,16 +45,21 @@ import {
   formatUserFacingStreamError,
   getHealthRefetchInterval,
   isPublicThinkingPreset,
+  listFindartDocs,
   mapChatStatusToRagStatus,
   mapSourcesToCitations,
   mapThreadTurnToRagChatTurn,
   mergeThreadDiagnosticsIntoTurns,
+  parseFindartDocFile,
+  resetFindartDocs,
   resolveRequestThinkingMode,
   resolveThinkingModeOnDebugExit,
   sendFeedback,
   shouldFinalizeUnterminatedStream,
   startChatRun,
   subscribeChatRun,
+  toggleFindartDocStatus,
+  updateFindartDoc,
   type ChatDiagnostics,
   type PublicThinkingPreset,
   type RagProfile,
@@ -108,6 +124,53 @@ const EMPTY_INDEX_META: RagIndexMeta = {
   revisionCount: 0,
   lastReindexMs: 0,
   lastEditedNote: null,
+};
+
+const DOC_PAGE_LIMIT = 20;
+
+const FINDART_DOC_METADATA_FIELDS: RagDocMetadataField[] = [
+  {
+    key: "company",
+    label: "발행사",
+    placeholder: "예: 삼성전자",
+    required: true,
+    showInList: true,
+    showInDetail: true,
+  },
+];
+
+const FINDART_DOC_STUDIO_COPY: RagDocumentStudioCopy = {
+  eyebrow: "DART 공시 라이브러리",
+  listTitle: "수록 공시 문서",
+  listDescription: "수록된 기업 공시를 발행사·유형·키워드로 찾아 원문을 열람하고 바로 질문할 수 있습니다.",
+  createTitle: "새 공시 문서 등록",
+  editTitle: "공시 문서 편집",
+  detailFallbackTitle: "공시 원문",
+  searchPlaceholder: "기업명, 공시 제목, 내용 검색",
+  categoryAllLabel: "전체 공시 유형",
+  categoryFilterLabel: "공시 유형 필터",
+  statusAllLabel: "전체 상태",
+  publishedLabel: "게시 중",
+  withdrawnLabel: "사용 중단",
+  emptyListMessage: "조건에 맞는 공시 문서가 없습니다.",
+  createButtonLabel: "새 공시 등록",
+  resetButtonLabel: "기본 공시 복원",
+  backToListLabel: "목록으로",
+  backToChatLabel: "질문 화면으로",
+  askAboutDocLabel: "이 공시로 질문하기",
+  unlockWriteLabel: "편집 잠금 해제",
+  editButtonLabel: "편집",
+  deleteButtonLabel: "공시 삭제",
+  restoreButtonLabel: "원본 복원",
+  titleFieldLabel: "공시 제목",
+  titlePlaceholder: "예: 삼성전자 2025년 사업보고서",
+  categoryFieldLabel: "공시 유형",
+  metadataSummaryLabel: "발행사 정보",
+  bodyFieldLabel: "공시 원문",
+  bodyHelperText:
+    "제목(#)과 표(|)를 포함해 작성할 수 있으며, .md·.txt·.pdf 파일을 불러와 본문에 바로 채울 수 있습니다.",
+  uploadButtonLabel: "파일 불러오기 (.md/.txt/.pdf)",
+  saveButtonLabel: "저장 및 반영",
 };
 
 function createId(prefix: string): string {
@@ -178,6 +241,20 @@ function mapThreadDetailToConversation(
 }
 
 export function FindartChatPortal() {
+  const queryClient = useQueryClient();
+  const initialPortalView = useMemo(() => readPortalViewFromUrl(), []);
+  const [activeView, setActiveView] = useState<"chat" | "documents">(initialPortalView.view);
+  const [selectedDocId, setSelectedDocId] = useState<string | null>(initialPortalView.docId);
+  const [companyFilter, setCompanyFilter] = useState<string>("전체");
+  const [docQuery, setDocQuery] = useState<RagDocumentQueryState>({
+    q: "",
+    category: "전체",
+    status: "all",
+    offset: 0,
+    limit: DOC_PAGE_LIMIT,
+  });
+  const [isSavingDoc, setIsSavingDoc] = useState(false);
+
   const [threads, setThreads] = useState<RagConversationThread[]>([]);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(() => readThreadIdFromUrl());
   const [debugMode, setDebugMode] = useState(false);
@@ -236,14 +313,43 @@ export function FindartChatPortal() {
     return ["adaptive_crag", "hybrid_no_luna", "bm25_top3"];
   }, [healthQuery.data?.available_profiles]);
 
+  const docsQuery = useQuery({
+    queryKey: [
+      "findart-docs",
+      companyFilter,
+      docQuery.category,
+      docQuery.q,
+      docQuery.status,
+      docQuery.offset,
+      docQuery.limit,
+    ],
+    queryFn: ({ signal }) =>
+      listFindartDocs(
+        {
+          company: companyFilter !== "전체" ? companyFilter : undefined,
+          docType: docQuery.category !== "전체" ? docQuery.category : undefined,
+          q: docQuery.q || undefined,
+          status: docQuery.status,
+          offset: docQuery.offset,
+          limit: docQuery.limit,
+        },
+        { signal },
+      ),
+    enabled: activeView === "documents" && Boolean(healthQuery.data?.ready),
+    staleTime: 15_000,
+  });
+
   const indexMeta = useMemo<RagIndexMeta>(() => {
+    if (docsQuery.data?.indexMeta) {
+      return docsQuery.data.indexMeta;
+    }
     const docCount = healthQuery.data?.document_count ?? 0;
     return {
       ...EMPTY_INDEX_META,
       docCount,
       publishedDocs: docCount,
     };
-  }, [healthQuery.data?.document_count]);
+  }, [docsQuery.data?.indexMeta, healthQuery.data?.document_count]);
 
   const subscriptionsRef = useRef<Map<string, AbortController>>(new Map());
   const threadsRef = useRef<RagConversationThread[]>(threads);
@@ -1321,6 +1427,169 @@ export function FindartChatPortal() {
     setDebugMode(true);
   }, [debugMode, debugPin, healthQuery.data?.pin_required, lastPublicPreset]);
 
+  const handleExitDebugMode = useCallback(() => {
+    setDebugMode(false);
+    setSelectedThinkingMode((prev) => resolveThinkingModeOnDebugExit(prev, lastPublicPreset));
+  }, [lastPublicPreset]);
+
+  const handleActiveViewChange = useCallback(
+    (nextView: "chat" | "documents", nextDocId?: string | null) => {
+      const resolvedDocId = nextView === "documents" ? (nextDocId ?? null) : null;
+      setActiveView(nextView);
+      setSelectedDocId(resolvedDocId);
+      writePortalViewToUrl(nextView, { docId: resolvedDocId });
+    },
+    [],
+  );
+
+  const handleSelectStudioDocId = useCallback(
+    (docId: string | null) => {
+      setSelectedDocId(docId);
+      if (activeView === "documents") {
+        writePortalViewToUrl("documents", { docId });
+      }
+    },
+    [activeView],
+  );
+
+  const handleDocQueryChange = useCallback((nextQuery: RagDocumentQueryState) => {
+    setDocQuery(nextQuery);
+  }, []);
+
+  const handleDocAuthFailure = useCallback((err: unknown) => {
+    if (err instanceof RagDocClientError && (err.status === 403 || err.code === "forbidden")) {
+      setDebugPin("");
+      setDebugMode(false);
+      setShowPinDialog(true);
+    }
+  }, []);
+
+  const invalidateDocQueries = useCallback(async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["findart-docs"] }),
+      queryClient.invalidateQueries({ queryKey: ["findart-doc"] }),
+      queryClient.invalidateQueries({ queryKey: ["findart-health"] }),
+    ]);
+  }, [queryClient]);
+
+  const handleSaveDocument = useCallback(
+    async (
+      payload: RagDocSavePayload,
+    ): Promise<{
+      docId?: string | null;
+      document?: RagPortalDoc | null;
+      suggestedQuestion?: string;
+    }> => {
+      setIsSavingDoc(true);
+      try {
+        const companyFromMeta =
+          typeof payload.metadata?.company === "string" ? payload.metadata.company.trim() : "";
+        const resolvedCompany = companyFromMeta || payload.department?.trim() || "";
+        const resolvedDocType = payload.category?.trim() || "사업보고서";
+
+        let res;
+        if (payload.action === "add_doc") {
+          res = await createFindartDoc(
+            {
+              company: resolvedCompany,
+              docType: resolvedDocType,
+              title: payload.title?.trim() ?? "",
+              text: payload.markdown ?? "",
+              status: payload.status ?? "published",
+            },
+            { debugPin },
+          );
+        } else if (payload.action === "update_doc") {
+          res = await updateFindartDoc(
+            payload.docId ?? "",
+            {
+              company: resolvedCompany || undefined,
+              docType: resolvedDocType,
+              title: payload.title?.trim() || undefined,
+              text: payload.markdown,
+            },
+            { debugPin },
+          );
+        } else if (payload.action === "toggle_status") {
+          res = await toggleFindartDocStatus(
+            payload.docId ?? "",
+            payload.status ?? "published",
+            { debugPin },
+          );
+        } else if (payload.action === "delete_doc") {
+          res = await deleteOrRestoreFindartDoc(payload.docId ?? "", { debugPin });
+        } else {
+          res = await resetFindartDocs({ debugPin });
+        }
+
+        await invalidateDocQueries();
+        return {
+          docId: res.docId,
+          document: res.document,
+          suggestedQuestion: res.suggestedQuestion,
+        };
+      } catch (err) {
+        handleDocAuthFailure(err);
+        throw err;
+      } finally {
+        setIsSavingDoc(false);
+      }
+    },
+    [debugPin, handleDocAuthFailure, invalidateDocQueries],
+  );
+
+  const handleParseUploadedFile = useCallback(
+    async (file: File): Promise<{ title?: string; markdown: string }> => {
+      try {
+        const parsed = await parseFindartDocFile(file, { debugPin });
+        return {
+          title: parsed.title,
+          markdown: parsed.markdown,
+        };
+      } catch (err) {
+        handleDocAuthFailure(err);
+        throw err;
+      }
+    },
+    [debugPin, handleDocAuthFailure],
+  );
+
+  const canResetDocs = useMemo(() => {
+    const raw = docsQuery.data?.rawIndexMeta;
+    if (!raw) return false;
+    return raw.custom_docs > 0 || raw.modified_base_docs > 0 || raw.withdrawn_docs > 0;
+  }, [docsQuery.data?.rawIndexMeta]);
+
+  const documentMode = debugMode && (docsQuery.data?.writeEnabled ?? true) ? "manage" : "readonly";
+
+  const companyFilterSelect = useMemo(() => {
+    const companies = docsQuery.data?.companies ?? [];
+    if (companies.length === 0) return null;
+    return (
+      <select
+        aria-label="발행사 필터"
+        value={companyFilter}
+        onChange={(e) => {
+          setCompanyFilter(e.target.value);
+          setDocQuery((prev) => ({ ...prev, offset: 0 }));
+        }}
+        className="min-h-10 cursor-pointer rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-800 hover:border-slate-400 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4354]"
+      >
+        <option value="전체">전체 발행사</option>
+        {companies.map((company) => (
+          <option key={company} value={company}>
+            {company}
+          </option>
+        ))}
+      </select>
+    );
+  }, [companyFilter, docsQuery.data?.companies]);
+
+  const buildDocQuestion = useCallback((doc: RagPortalDoc) => {
+    const prefix = doc.department ? `${doc.department}의 ` : "";
+    return `${prefix}'${doc.title}' 공시의 핵심 내용을 요약해 주세요.`;
+  }, []);
+
   const headerExtra = (
     <button
       type="button"
@@ -1425,7 +1694,34 @@ export function FindartChatPortal() {
         isRunning={isRunning}
         submitDisabled={!serviceReadiness.canSubmit}
         submitDisabledMessage={serviceReadiness.blockedSubmitMessage ?? undefined}
-        enableDocumentManager={false}
+        isSavingDoc={isSavingDoc}
+        enableDocumentManager={true}
+        documentMode={documentMode}
+        documentNavLabel="공시 문서"
+        activeView={activeView}
+        initialDocumentId={selectedDocId}
+        onActiveViewChange={handleActiveViewChange}
+        onSaveDocument={handleSaveDocument}
+        onParseUploadedFile={handleParseUploadedFile}
+        documentStudioProps={{
+          items: docsQuery.data?.items ?? [],
+          categories: docsQuery.data?.docTypes ?? [],
+          totalCount: docsQuery.data?.total ?? 0,
+          pageOffset: docQuery.offset,
+          pageLimit: docQuery.limit,
+          loadingList: docsQuery.isLoading || docsQuery.isFetching,
+          canResetDocs,
+          enableFeedbackQueue: false,
+          copy: FINDART_DOC_STUDIO_COPY,
+          metadataFields: FINDART_DOC_METADATA_FIELDS,
+          extraToolbarFilters: companyFilterSelect,
+          onQueryChange: handleDocQueryChange,
+          onFetchDocDetail: fetchFindartDocDetail,
+          onSelectDocId: handleSelectStudioDocId,
+          onRequestUnlockWrite: handleToggleDebugMode,
+          onLockWrite: handleExitDebugMode,
+          buildDocQuestion,
+        }}
         citationGroupBy="docTitle"
         citationNumbering="hierarchical"
         headerExtra={headerExtra}

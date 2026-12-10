@@ -8,11 +8,21 @@ import {
   isLineRangeOverlapping,
   normalizeLineSpan,
 } from "@/components/rag/markdownParser";
-import type { RagAnswerStatus, RagChatTurn, RagCitation } from "@/components/rag/types";
+import { RagDocClientError, type RagDocClientErrorCode } from "@/components/rag/docClient";
+import type {
+  RagAnswerStatus,
+  RagChatTurn,
+  RagCitation,
+  RagDocMutationResult,
+  RagDocStatus,
+  RagDocumentListItem,
+  RagIndexMeta,
+  RagPortalDoc,
+} from "@/components/rag/types";
 
 export { isLineRangeOverlapping, normalizeLineSpan };
 
-export { RagRunStreamError };
+export { RagDocClientError, RagRunStreamError };
 
 export const ChatStatusSchema = z.enum([
   "sufficient",
@@ -199,6 +209,9 @@ export const DocumentOutlineItemSchema = z.object({
 });
 export type DocumentOutlineItem = z.infer<typeof DocumentOutlineItemSchema>;
 
+export const DocumentStatusSchema = z.enum(["published", "withdrawn"]);
+export type DocumentStatus = z.infer<typeof DocumentStatusSchema>;
+
 export const DocumentResponseSchema = z.object({
   document_id: z.string(),
   company: z.string(),
@@ -208,8 +221,97 @@ export const DocumentResponseSchema = z.object({
   line_count: z.number().int(),
   outline: z.array(DocumentOutlineItemSchema).default([]),
   source_references: z.array(z.record(z.string(), z.unknown())).default([]),
+  status: DocumentStatusSchema.default("published"),
+  version: z.number().int().default(1),
+  updated_at: z.string().nullable().optional(),
+  is_custom: z.boolean().default(false),
+  is_modified: z.boolean().default(false),
+  summary: z.string().nullable().optional(),
 });
 export type DocumentResponse = z.infer<typeof DocumentResponseSchema>;
+
+export const DocumentCatalogItemSchema = z.object({
+  document_id: z.string(),
+  company: z.string(),
+  doc_type: z.string(),
+  title: z.string(),
+  status: DocumentStatusSchema.default("published"),
+  version: z.number().int().default(1),
+  updated_at: z.string().nullable().optional(),
+  is_custom: z.boolean().default(false),
+  is_modified: z.boolean().default(false),
+  summary: z.string().default(""),
+  line_count: z.number().int().default(0),
+  section_count: z.number().int().default(0),
+  sections: z.array(z.string()).default([]),
+});
+export type DocumentCatalogItem = z.infer<typeof DocumentCatalogItemSchema>;
+
+export const DocumentIndexMetaSchema = z.object({
+  corpus_rev: z.number().int().default(0),
+  total_docs: z.number().int().default(0),
+  published_docs: z.number().int().default(0),
+  withdrawn_docs: z.number().int().default(0),
+  base_docs: z.number().int().default(0),
+  custom_docs: z.number().int().default(0),
+  modified_base_docs: z.number().int().default(0),
+  max_custom_docs: z.number().int().default(30),
+  last_updated_at: z.string().nullable().optional(),
+});
+export type DocumentIndexMeta = z.infer<typeof DocumentIndexMetaSchema>;
+
+export const DocumentCatalogResponseSchema = z.object({
+  items: z.array(DocumentCatalogItemSchema).default([]),
+  total: z.number().int().default(0),
+  offset: z.number().int().default(0),
+  limit: z.number().int().default(20),
+  companies: z.array(z.string()).default([]),
+  doc_types: z.array(z.string()).default([]),
+  index_meta: DocumentIndexMetaSchema.default({
+    corpus_rev: 0,
+    total_docs: 0,
+    published_docs: 0,
+    withdrawn_docs: 0,
+    base_docs: 0,
+    custom_docs: 0,
+    modified_base_docs: 0,
+    max_custom_docs: 30,
+  }),
+  write_enabled: z.boolean().default(true),
+  auth_required: z.boolean().default(false),
+});
+export type DocumentCatalogResponse = z.infer<typeof DocumentCatalogResponseSchema>;
+
+export const DocumentMutationActionSchema = z.enum([
+  "created",
+  "updated",
+  "status_changed",
+  "deleted",
+  "restored",
+  "reset",
+]);
+export type DocumentMutationAction = z.infer<typeof DocumentMutationActionSchema>;
+
+export const DocumentMutationResponseSchema = z.object({
+  action: DocumentMutationActionSchema,
+  document_id: z.string().nullable().optional(),
+  document: DocumentResponseSchema.nullable().optional(),
+  index_meta: DocumentIndexMetaSchema,
+  message: z.string().nullable().optional(),
+});
+export type DocumentMutationResponse = z.infer<typeof DocumentMutationResponseSchema>;
+
+export const DocumentParseResponseSchema = z.object({
+  filename: z.string(),
+  format: z.enum(["md", "txt", "pdf"]),
+  suggested_title: z.string(),
+  text: z.string(),
+  char_count: z.number().int().default(0),
+  line_count: z.number().int().default(0),
+  page_count: z.number().int().nullable().optional(),
+  byte_size: z.number().int().default(0),
+});
+export type DocumentParseResponse = z.infer<typeof DocumentParseResponseSchema>;
 
 export const FeedbackResponseSchema = z.object({
   ok: z.boolean().default(true),
@@ -1322,4 +1424,523 @@ export async function fetchHealth(signal?: AbortSignal): Promise<HealthResponse>
     throw buildFriendlyHttpError(res.status);
   }
   return HealthResponseSchema.parse(data);
+}
+
+export const DEFAULT_FINDART_DOCS_ENDPOINT = "/api/v1/docs";
+export const FINDART_DEBUG_PIN_HEADER = "X-Debug-Pin";
+
+export interface FindartDocApiOptions {
+  endpoint?: string;
+  debugPin?: string | null;
+  authHeaderName?: string;
+  signal?: AbortSignal;
+  fetchImpl?: typeof fetch;
+}
+
+export interface ListFindartDocsQuery {
+  company?: string | null;
+  docType?: string | null;
+  q?: string | null;
+  status?: RagDocStatus | "all" | null;
+  offset?: number;
+  limit?: number;
+}
+
+export interface FindartDocPageResult {
+  items: RagDocumentListItem[];
+  total: number;
+  offset: number;
+  limit: number;
+  companies: string[];
+  docTypes: string[];
+  indexMeta: RagIndexMeta;
+  rawIndexMeta: DocumentIndexMeta;
+  writeEnabled: boolean;
+  authRequired: boolean;
+}
+
+export interface CreateFindartDocInput {
+  documentId?: string | null;
+  company: string;
+  docType: string;
+  title: string;
+  text: string;
+  status?: RagDocStatus;
+}
+
+export interface UpdateFindartDocInput {
+  company?: string | null;
+  docType?: string | null;
+  title?: string | null;
+  text?: string | null;
+  status?: RagDocStatus | null;
+}
+
+export interface FindartDocMutationResult extends RagDocMutationResult {
+  rawIndexMeta: DocumentIndexMeta;
+}
+
+export interface FindartDocParseResult {
+  filename: string;
+  format: "md" | "txt" | "pdf";
+  title: string;
+  markdown: string;
+  charCount: number;
+  lineCount: number;
+  pageCount: number | null;
+  byteSize: number;
+}
+
+function normalizeFindartDocsEndpoint(endpoint?: string): string {
+  const trimmed = endpoint?.trim();
+  if (!trimmed) return DEFAULT_FINDART_DOCS_ENDPOINT;
+  return trimmed.replace(/\/+$/, "") || DEFAULT_FINDART_DOCS_ENDPOINT;
+}
+
+function buildFindartDocHeaders(
+  options: FindartDocApiOptions,
+  extra?: Record<string, string>,
+): Record<string, string> {
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    ...extra,
+  };
+  const pin = options.debugPin?.trim();
+  if (pin) {
+    const headerName = options.authHeaderName?.trim() || FINDART_DEBUG_PIN_HEADER;
+    headers[headerName] = pin;
+  }
+  return headers;
+}
+
+function mapDocHttpErrorCode(status: number): RagDocClientErrorCode {
+  if (status === 401) return "unauthorized";
+  if (status === 403) return "forbidden";
+  if (status === 404) return "not_found";
+  if (status === 409) return "conflict";
+  if (status === 413) return "payload_too_large";
+  if (status === 415) return "unsupported_media_type";
+  if (status === 400 || status === 422) return "validation";
+  return "http";
+}
+
+async function toFindartDocError(res: Response): Promise<RagDocClientError> {
+  const detail = await extractErrorDetail(res);
+  const code = mapDocHttpErrorCode(res.status);
+  if (code === "forbidden" || code === "unauthorized") {
+    return new RagDocClientError(
+      "점검 모드 비밀번호 확인이 필요합니다. 비밀번호를 다시 입력해 주세요.",
+      code,
+      res.status,
+    );
+  }
+  if (code === "payload_too_large") {
+    return new RagDocClientError(
+      detail || "업로드 파일 용량이 허용 한도를 초과했습니다.",
+      code,
+      res.status,
+    );
+  }
+  if (code === "unsupported_media_type") {
+    return new RagDocClientError(
+      detail || "지원하지 않는 파일 형식입니다. (.md, .txt, .pdf만 지원)",
+      code,
+      res.status,
+    );
+  }
+  if (code === "not_found") {
+    return new RagDocClientError(detail || "요청한 공시 문서를 찾을 수 없습니다.", code, res.status);
+  }
+  if (code === "conflict") {
+    return new RagDocClientError(detail || "같은 식별자의 공시 문서가 이미 존재합니다.", code, res.status);
+  }
+  if (code === "validation") {
+    return new RagDocClientError(detail || "입력 내용을 다시 확인해 주세요.", code, res.status);
+  }
+  return new RagDocClientError(
+    detail && !TECHNICAL_LEAK_RE.test(detail)
+      ? detail
+      : `공시 문서 요청을 처리하지 못했습니다 (${res.status}).`,
+    code,
+    res.status,
+  );
+}
+
+function formatDocDateLabel(raw: string | null | undefined): string {
+  if (!raw) return "기본 수록";
+  return raw.length >= 10 ? raw.slice(0, 10) : raw;
+}
+
+/** 백엔드 DocumentIndexMeta를 RagDocumentStudio용 RagIndexMeta로 변환한다. */
+export function mapDocumentIndexMeta(meta: DocumentIndexMeta): RagIndexMeta {
+  return {
+    docCount: meta.total_docs,
+    publishedDocs: meta.published_docs,
+    publishedSections: 0,
+    revisionCount: meta.custom_docs + meta.modified_base_docs,
+    lastReindexMs: 0,
+    lastEditedNote: meta.last_updated_at ?? null,
+  };
+}
+
+/** 백엔드 DocumentCatalogItem을 RagDocumentListItem으로 변환한다. */
+export function mapCatalogItemToRagDocItem(item: DocumentCatalogItem): RagDocumentListItem {
+  return {
+    id: item.document_id,
+    title: item.title,
+    category: item.doc_type,
+    status: item.status,
+    version: `v${item.version}`,
+    updated: formatDocDateLabel(item.updated_at),
+    summary: item.summary,
+    sectionCount: item.section_count,
+    sections: item.sections,
+    isCustom: item.is_custom,
+    isModified: item.is_modified,
+    department: item.company,
+    metadata: {
+      company: item.company,
+      doc_type: item.doc_type,
+      line_count: item.line_count,
+    },
+  };
+}
+
+/** 백엔드 DocumentResponse를 RagDocumentStudio용 RagPortalDoc으로 변환한다. */
+export function mapDocumentResponseToRagPortalDoc(doc: DocumentResponse): RagPortalDoc {
+  return {
+    id: doc.document_id,
+    title: doc.title,
+    department: doc.company,
+    category: doc.doc_type,
+    contact: "",
+    menuPath: "",
+    version: `v${doc.version}`,
+    updated: formatDocDateLabel(doc.updated_at),
+    status: doc.status,
+    markdown: doc.text,
+    sections: doc.outline.map((item, idx) => ({
+      id: `${doc.document_id}-s${idx + 1}`,
+      heading: item.title,
+      body: `${item.start_line}~${item.end_line}행`,
+    })),
+    summary: doc.summary ?? "",
+    sectionCount: doc.outline.length,
+    isCustom: doc.is_custom,
+    isModified: doc.is_modified,
+    metadata: {
+      company: doc.company,
+      doc_type: doc.doc_type,
+      line_count: doc.line_count,
+    },
+  };
+}
+
+function mapFindartMutationResult(parsed: DocumentMutationResponse): FindartDocMutationResult {
+  const mappedDoc = parsed.document ? mapDocumentResponseToRagPortalDoc(parsed.document) : null;
+  const suggestedQuestion = mappedDoc
+    ? `${mappedDoc.department}의 '${mappedDoc.title}' 핵심 내용을 요약해 주세요.`
+    : undefined;
+  return {
+    action: parsed.action,
+    docId: parsed.document_id ?? mappedDoc?.id ?? null,
+    document: mappedDoc,
+    indexMeta: mapDocumentIndexMeta(parsed.index_meta),
+    rawIndexMeta: parsed.index_meta,
+    message: parsed.message ?? null,
+    suggestedQuestion,
+  };
+}
+
+/** GET /api/v1/docs 공개 공시 목록을 발행사·공시유형·키워드·상태·페이징으로 조회한다. */
+export async function listFindartDocs(
+  query: ListFindartDocsQuery = {},
+  options: FindartDocApiOptions = {},
+): Promise<FindartDocPageResult> {
+  const fetchFn = options.fetchImpl ?? fetch;
+  const base = normalizeFindartDocsEndpoint(options.endpoint);
+  const params = new URLSearchParams();
+  if (query.company?.trim() && query.company !== "전체") {
+    params.set("company", query.company.trim());
+  }
+  if (query.docType?.trim() && query.docType !== "전체") {
+    params.set("doc_type", query.docType.trim());
+  }
+  if (query.q?.trim()) {
+    params.set("q", query.q.trim());
+  }
+  if (query.status) {
+    params.set("status", query.status);
+  }
+  if (typeof query.offset === "number" && query.offset >= 0) {
+    params.set("offset", String(Math.floor(query.offset)));
+  }
+  if (typeof query.limit === "number" && query.limit > 0) {
+    params.set("limit", String(Math.floor(query.limit)));
+  }
+  const qs = params.toString();
+  const url = `${base}${qs ? `?${qs}` : ""}`;
+
+  const res = await fetchFn(url, {
+    method: "GET",
+    credentials: "same-origin",
+    headers: buildFindartDocHeaders(options),
+    signal: options.signal,
+  });
+  if (!res.ok) {
+    throw await toFindartDocError(res);
+  }
+
+  let data: unknown;
+  try {
+    data = await res.json();
+  } catch {
+    throw new RagDocClientError("공시 목록 응답 형식이 올바르지 않습니다.", "invalid_response", res.status);
+  }
+
+  const parsed = DocumentCatalogResponseSchema.parse(data);
+  return {
+    items: parsed.items.map(mapCatalogItemToRagDocItem),
+    total: parsed.total,
+    offset: parsed.offset,
+    limit: parsed.limit,
+    companies: parsed.companies,
+    docTypes: parsed.doc_types,
+    indexMeta: mapDocumentIndexMeta(parsed.index_meta),
+    rawIndexMeta: parsed.index_meta,
+    writeEnabled: parsed.write_enabled,
+    authRequired: parsed.auth_required,
+  };
+}
+
+/** GET /api/v1/docs/{document_id} 공시 원문을 조회해 RagPortalDoc으로 반환한다(404 시 null). */
+export async function fetchFindartDocDetail(
+  documentId: string,
+  options: FindartDocApiOptions = {},
+): Promise<RagPortalDoc | null> {
+  const trimmedId = documentId.trim();
+  if (!trimmedId) return null;
+
+  const fetchFn = options.fetchImpl ?? fetch;
+  const url = `${normalizeFindartDocsEndpoint(options.endpoint)}/${encodeURIComponent(trimmedId)}`;
+  const res = await fetchFn(url, {
+    method: "GET",
+    credentials: "same-origin",
+    headers: buildFindartDocHeaders(options),
+    signal: options.signal,
+  });
+  if (res.status === 404) {
+    return null;
+  }
+  if (!res.ok) {
+    throw await toFindartDocError(res);
+  }
+
+  let data: unknown;
+  try {
+    data = await res.json();
+  } catch {
+    throw new RagDocClientError("공시 원문 응답 형식이 올바르지 않습니다.", "invalid_response", res.status);
+  }
+
+  const parsed = DocumentResponseSchema.parse(data);
+  return mapDocumentResponseToRagPortalDoc(parsed);
+}
+
+/** POST /api/v1/docs 신규 공시 문서를 등록한다(X-Debug-Pin 필요). */
+export async function createFindartDoc(
+  input: CreateFindartDocInput,
+  options: FindartDocApiOptions = {},
+): Promise<FindartDocMutationResult> {
+  const fetchFn = options.fetchImpl ?? fetch;
+  const url = normalizeFindartDocsEndpoint(options.endpoint);
+  const res = await fetchFn(url, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: buildFindartDocHeaders(options, { "Content-Type": "application/json" }),
+    body: JSON.stringify({
+      document_id: input.documentId ?? undefined,
+      company: input.company,
+      doc_type: input.docType,
+      title: input.title,
+      text: input.text,
+      status: input.status ?? "published",
+    }),
+    signal: options.signal,
+  });
+  if (!res.ok) {
+    throw await toFindartDocError(res);
+  }
+
+  let data: unknown;
+  try {
+    data = await res.json();
+  } catch {
+    throw new RagDocClientError("공시 등록 응답 형식이 올바르지 않습니다.", "invalid_response", res.status);
+  }
+
+  return mapFindartMutationResult(DocumentMutationResponseSchema.parse(data));
+}
+
+/** PUT /api/v1/docs/{document_id} 기존 또는 신규 공시 문서를 수정한다(X-Debug-Pin 필요). */
+export async function updateFindartDoc(
+  documentId: string,
+  input: UpdateFindartDocInput,
+  options: FindartDocApiOptions = {},
+): Promise<FindartDocMutationResult> {
+  const trimmedId = documentId.trim();
+  const fetchFn = options.fetchImpl ?? fetch;
+  const url = `${normalizeFindartDocsEndpoint(options.endpoint)}/${encodeURIComponent(trimmedId)}`;
+  const res = await fetchFn(url, {
+    method: "PUT",
+    credentials: "same-origin",
+    headers: buildFindartDocHeaders(options, { "Content-Type": "application/json" }),
+    body: JSON.stringify({
+      company: input.company ?? undefined,
+      doc_type: input.docType ?? undefined,
+      title: input.title ?? undefined,
+      text: input.text ?? undefined,
+      status: input.status ?? undefined,
+    }),
+    signal: options.signal,
+  });
+  if (!res.ok) {
+    throw await toFindartDocError(res);
+  }
+
+  let data: unknown;
+  try {
+    data = await res.json();
+  } catch {
+    throw new RagDocClientError("공시 수정 응답 형식이 올바르지 않습니다.", "invalid_response", res.status);
+  }
+
+  return mapFindartMutationResult(DocumentMutationResponseSchema.parse(data));
+}
+
+/** PATCH /api/v1/docs/{document_id}/status 공시 문서 게시/사용 중단 상태를 전환한다. */
+export async function toggleFindartDocStatus(
+  documentId: string,
+  status: RagDocStatus,
+  options: FindartDocApiOptions = {},
+): Promise<FindartDocMutationResult> {
+  const trimmedId = documentId.trim();
+  const fetchFn = options.fetchImpl ?? fetch;
+  const url = `${normalizeFindartDocsEndpoint(options.endpoint)}/${encodeURIComponent(trimmedId)}/status`;
+  const res = await fetchFn(url, {
+    method: "PATCH",
+    credentials: "same-origin",
+    headers: buildFindartDocHeaders(options, { "Content-Type": "application/json" }),
+    body: JSON.stringify({ status }),
+    signal: options.signal,
+  });
+  if (!res.ok) {
+    throw await toFindartDocError(res);
+  }
+
+  let data: unknown;
+  try {
+    data = await res.json();
+  } catch {
+    throw new RagDocClientError("공시 상태 변경 응답 형식이 올바르지 않습니다.", "invalid_response", res.status);
+  }
+
+  return mapFindartMutationResult(DocumentMutationResponseSchema.parse(data));
+}
+
+/** DELETE /api/v1/docs/{document_id} 신규 공시는 삭제하고 기본 공시는 원본으로 복원한다. */
+export async function deleteOrRestoreFindartDoc(
+  documentId: string,
+  options: FindartDocApiOptions = {},
+): Promise<FindartDocMutationResult> {
+  const trimmedId = documentId.trim();
+  const fetchFn = options.fetchImpl ?? fetch;
+  const url = `${normalizeFindartDocsEndpoint(options.endpoint)}/${encodeURIComponent(trimmedId)}`;
+  const res = await fetchFn(url, {
+    method: "DELETE",
+    credentials: "same-origin",
+    headers: buildFindartDocHeaders(options),
+    signal: options.signal,
+  });
+  if (!res.ok) {
+    throw await toFindartDocError(res);
+  }
+
+  let data: unknown;
+  try {
+    data = await res.json();
+  } catch {
+    throw new RagDocClientError("공시 삭제·복원 응답 형식이 올바르지 않습니다.", "invalid_response", res.status);
+  }
+
+  return mapFindartMutationResult(DocumentMutationResponseSchema.parse(data));
+}
+
+/** POST /api/v1/docs/reset 모든 변경 내역을 초기화하고 기본 공시 905건으로 복원한다. */
+export async function resetFindartDocs(
+  options: FindartDocApiOptions = {},
+): Promise<FindartDocMutationResult> {
+  const fetchFn = options.fetchImpl ?? fetch;
+  const url = `${normalizeFindartDocsEndpoint(options.endpoint)}/reset`;
+  const res = await fetchFn(url, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: buildFindartDocHeaders(options),
+    signal: options.signal,
+  });
+  if (!res.ok) {
+    throw await toFindartDocError(res);
+  }
+
+  let data: unknown;
+  try {
+    data = await res.json();
+  } catch {
+    throw new RagDocClientError("기본 공시 복원 응답 형식이 올바르지 않습니다.", "invalid_response", res.status);
+  }
+
+  return mapFindartMutationResult(DocumentMutationResponseSchema.parse(data));
+}
+
+/** POST /api/v1/docs/parse 업로드 파일(.md/.txt/.pdf)을 FormData로 전송해 텍스트를 추출한다. */
+export async function parseFindartDocFile(
+  file: File | Blob,
+  options: FindartDocApiOptions & { filename?: string } = {},
+): Promise<FindartDocParseResult> {
+  const fetchFn = options.fetchImpl ?? fetch;
+  const url = `${normalizeFindartDocsEndpoint(options.endpoint)}/parse`;
+  const formData = new FormData();
+  const resolvedName =
+    options.filename || (typeof File !== "undefined" && file instanceof File ? file.name : "document.txt");
+  formData.append("file", file, resolvedName);
+
+  const res = await fetchFn(url, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: buildFindartDocHeaders(options),
+    body: formData,
+    signal: options.signal,
+  });
+  if (!res.ok) {
+    throw await toFindartDocError(res);
+  }
+
+  let data: unknown;
+  try {
+    data = await res.json();
+  } catch {
+    throw new RagDocClientError("파일 해석 응답 형식이 올바르지 않습니다.", "invalid_response", res.status);
+  }
+
+  const parsed = DocumentParseResponseSchema.parse(data);
+  return {
+    filename: parsed.filename,
+    format: parsed.format,
+    title: parsed.suggested_title,
+    markdown: parsed.text,
+    charCount: parsed.char_count,
+    lineCount: parsed.line_count,
+    pageCount: parsed.page_count ?? null,
+    byteSize: parsed.byte_size,
+  };
 }

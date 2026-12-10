@@ -29,6 +29,10 @@ import {
   X,
 } from "lucide-react";
 import { RagCitationTree } from "./RagCitationTree";
+import {
+  RagDocumentStudio,
+  type RagDocumentStudioProps,
+} from "./RagDocumentStudio";
 import { RagMarkdown } from "./RagMarkdown";
 import { RagSourcePanel } from "./RagSourcePanel";
 import { RagUsageGuideDialog } from "./RagUsageGuideDialog";
@@ -54,6 +58,7 @@ import {
   type RagCitationNumbering,
   type RagConversationThread,
   type RagDocSavePayload,
+  type RagDocumentMode,
   type RagExamplePrompt,
   type RagFeedbackItem,
   type RagIndexMeta,
@@ -95,6 +100,16 @@ export interface RagChatWorkspaceProps {
   submitDisabledMessage?: string;
   isSavingDoc?: boolean;
   enableDocumentManager?: boolean;
+  documentMode?: RagDocumentMode;
+  documentNavLabel?: string;
+  activeView?: "chat" | "documents";
+  initialDocumentId?: string | null;
+  onActiveViewChange?: (view: "chat" | "documents", docId?: string | null) => void;
+  documentStudioProps?: Partial<Omit<RagDocumentStudioProps, "theme" | "onBackToChat">>;
+  renderDocumentStudio?: (params: {
+    initialDocId: string | null;
+    onBackToChat: (suggestedQuestion?: string) => void;
+  }) => ReactNode;
   viewportHeightClassName?: string;
   onSendQuestion: (question: string) => void;
   onCancelRun?: () => void;
@@ -103,7 +118,8 @@ export interface RagChatWorkspaceProps {
   onSelectThread?: (threadId: string) => void;
   onDeleteThread?: (threadId: string) => void;
   onSaveDocument?: (payload: RagDocSavePayload) => Promise<{
-    docId?: string;
+    docId?: string | null;
+    document?: RagPortalDoc | null;
     suggestedQuestion?: string;
   }>;
   onSendFeedback?: (payload: {
@@ -162,7 +178,7 @@ export function RagChatWorkspace({
   examples,
   docs,
   indexMeta,
-  categories: _categories = ["사업보고서", "기업지배구조보고서", "투자설명서", "주주총회"],
+  categories = ["사업보고서", "기업지배구조보고서", "투자설명서", "주주총회"],
   theme = RAG_THEME_PRESETS.navy,
   turns,
   threads = [],
@@ -171,8 +187,15 @@ export function RagChatWorkspace({
   isRunning,
   submitDisabled = false,
   submitDisabledMessage,
-  isSavingDoc: _isSavingDoc = false,
+  isSavingDoc = false,
   enableDocumentManager = false,
+  documentMode,
+  documentNavLabel,
+  activeView,
+  initialDocumentId = null,
+  onActiveViewChange,
+  documentStudioProps,
+  renderDocumentStudio,
   viewportHeightClassName = "h-[100dvh]",
   onSendQuestion,
   onCancelRun,
@@ -182,8 +205,8 @@ export function RagChatWorkspace({
   onDeleteThread,
   onSaveDocument,
   onSendFeedback,
-  onResolveFeedback: _onResolveFeedback,
-  onParseUploadedFile: _onParseUploadedFile,
+  onResolveFeedback,
+  onParseUploadedFile,
   headerExtra,
   headerSubBar,
   statusBanner,
@@ -193,8 +216,34 @@ export function RagChatWorkspace({
   renderTurnFooter,
   renderSourcePanel,
 }: RagChatWorkspaceProps) {
-  const [mode, setMode] = useState<"chat" | "documents">("chat");
-  const [, setStudioInitialDocId] = useState<string | null>(null);
+  const [internalMode, setInternalMode] = useState<"chat" | "documents">(
+    activeView ?? "chat",
+  );
+  const [studioInitialDocId, setStudioInitialDocId] = useState<string | null>(
+    initialDocumentId,
+  );
+  const mode = activeView ?? internalMode;
+  const resolvedDocumentMode: RagDocumentMode =
+    documentMode ?? (onSaveDocument ? "manage" : "readonly");
+  const resolvedDocNavLabel =
+    documentNavLabel ?? (resolvedDocumentMode === "manage" ? "문서 관리" : "문서");
+
+  useEffect(() => {
+    if (initialDocumentId !== undefined && initialDocumentId !== null) {
+      setStudioInitialDocId(initialDocumentId);
+    }
+  }, [initialDocumentId]);
+
+  function setMode(
+    next: "chat" | "documents" | ((prev: "chat" | "documents") => "chat" | "documents"),
+    nextDocId?: string | null,
+  ) {
+    const resolved = typeof next === "function" ? next(mode) : next;
+    if (activeView === undefined) {
+      setInternalMode(resolved);
+    }
+    onActiveViewChange?.(resolved, nextDocId);
+  }
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
   const [isResizingSidebar, setIsResizingSidebar] = useState(false);
@@ -761,12 +810,12 @@ export function RagChatWorkspace({
         </div>
 
         <nav className="flex shrink-0 items-center gap-1" aria-label="포털 메뉴">
-          {enableDocumentManager && onSaveDocument ? (
+          {enableDocumentManager ? (
             <button
               type="button"
               onClick={() => {
                 setStudioInitialDocId(null);
-                setMode((prev) => (prev === "documents" ? "chat" : "documents"));
+                setMode((prev) => (prev === "documents" ? "chat" : "documents"), null);
               }}
               style={
                 mode === "documents"
@@ -780,8 +829,8 @@ export function RagChatWorkspace({
               }`}
             >
               <FileText className="size-3.5" aria-hidden="true" />
-              <span>문서 관리</span>
-              {openFeedbackCount > 0 ? (
+              <span>{resolvedDocNavLabel}</span>
+              {openFeedbackCount > 0 && documentStudioProps?.enableFeedbackQueue ? (
                 <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-amber-600 px-1 text-[10px] font-bold leading-4 text-white">
                   {openFeedbackCount}
                 </span>
@@ -831,7 +880,51 @@ export function RagChatWorkspace({
       ) : null}
 
       {/* Body */}
-      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+      {mode === "documents" && enableDocumentManager ? (
+        renderDocumentStudio ? (
+          renderDocumentStudio({
+            initialDocId: studioInitialDocId,
+            onBackToChat: (suggestedQuestion) => {
+              setMode("chat", null);
+              setActiveCitation(null);
+              setActiveCitationTurnId(null);
+              if (suggestedQuestion) {
+                setDraft("");
+                setInputError("");
+                onResetChat();
+                onSendQuestion(suggestedQuestion);
+              }
+            },
+          })
+        ) : (
+          <RagDocumentStudio
+            mode={resolvedDocumentMode}
+            docs={docs}
+            indexMeta={indexMeta}
+            categories={categories}
+            theme={theme}
+            initialDocId={studioInitialDocId}
+            feedbackItems={feedbackItems}
+            busy={isSavingDoc}
+            onSaveAction={onSaveDocument}
+            onResolveFeedback={onResolveFeedback}
+            onParseUploadedFile={onParseUploadedFile}
+            {...documentStudioProps}
+            onBackToChat={(suggestedQuestion) => {
+              setMode("chat", null);
+              setActiveCitation(null);
+              setActiveCitationTurnId(null);
+              if (suggestedQuestion) {
+                setDraft("");
+                setInputError("");
+                onResetChat();
+                onSendQuestion(suggestedQuestion);
+              }
+            }}
+          />
+        )
+      ) : (
+        <div className="relative flex min-h-0 flex-1 overflow-hidden">
           {/* Desktop Resizable Left Conversation History Sidebar */}
           {sidebarOpen ? (
             <aside
@@ -1602,10 +1695,16 @@ export function RagChatWorkspace({
                       citation={activeCitation}
                       doc={activeSourceDoc}
                       theme={theme}
-                      canEditDocuments={false}
+                      canEditDocuments={enableDocumentManager}
                       siblingCitations={activeSiblingCitations}
                       onSelectCitation={handleSelectSiblingCitation}
                       onClose={handleCloseCitation}
+                      onEditDocument={(docId) => {
+                        setActiveCitation(null);
+                        setActiveCitationTurnId(null);
+                        setStudioInitialDocId(docId);
+                        setMode("documents", docId);
+                      }}
                     />
                   )}
                 </div>
@@ -1613,6 +1712,7 @@ export function RagChatWorkspace({
             </div>
           ) : null}
         </div>
+      )}
 
       {showGuide ? (
         <RagUsageGuideDialog

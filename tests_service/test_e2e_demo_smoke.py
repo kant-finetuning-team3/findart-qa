@@ -266,6 +266,23 @@ def _ensure_playwright_or_skip(test_case: unittest.TestCase, reason: str) -> Non
     test_case.skipTest(reason)
 
 
+def _launch_chromium_or_skip(test_case: unittest.TestCase, playwright_ctx: Any) -> Any:
+    """Chromium을 실행하며 브라우저 바이너리 미설치 시 FINDART_REQUIRE_E2E에 따라 실패 또는 건너뛴다."""
+    try:
+        return playwright_ctx.chromium.launch(headless=True)
+    except Exception as exc:
+        if "Executable doesn't exist" not in str(exc):
+            raise
+        if _is_e2e_required():
+            test_case.fail(
+                "FINDART_REQUIRE_E2E=1 모드에서 Playwright Chromium 브라우저 바이너리가 필요합니다. "
+                "설치 방법: `uv run playwright install chromium`"
+            )
+        test_case.skipTest(
+            "Playwright Chromium 브라우저 바이너리가 설치되지 않아 브라우저 스모크를 건너뜁니다."
+        )
+
+
 def _pick_free_port() -> int:
     """로컬 루프백에서 사용 가능한 임시 TCP 포트를 할당한다."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
@@ -727,7 +744,7 @@ class E2EDemoSmokeTests(unittest.TestCase):
                 self.assertTrue(server.started, "uvicorn 테스트 서버 기동 시간 초과")
 
                 with sync_playwright() as p:
-                    browser = p.chromium.launch(headless=True)
+                    browser = _launch_chromium_or_skip(self, p)
                     try:
                         page = browser.new_page(viewport={"width": 1440, "height": 900})
                         console_errors: list[str] = []
@@ -865,7 +882,7 @@ class E2EDemoSmokeTests(unittest.TestCase):
                 self.assertTrue(server.started, "uvicorn 테스트 서버 기동 시간 초과")
 
                 with sync_playwright() as p:
-                    browser = p.chromium.launch(headless=True)
+                    browser = _launch_chromium_or_skip(self, p)
                     try:
                         for width, height in [(1440, 900), (390, 844)]:
                             page = browser.new_page(viewport={"width": width, "height": height})
@@ -923,7 +940,7 @@ class E2EDemoSmokeTests(unittest.TestCase):
                 self.assertTrue(server.started, "uvicorn 테스트 서버 기동 시간 초과")
 
                 with sync_playwright() as p:
-                    browser = p.chromium.launch(headless=True)
+                    browser = _launch_chromium_or_skip(self, p)
                     try:
                         page = browser.new_page(viewport={"width": 1440, "height": 900})
                         console_errors: list[str] = []
@@ -997,7 +1014,7 @@ class E2EDemoSmokeTests(unittest.TestCase):
                 self.assertTrue(server.started, "uvicorn 테스트 서버 기동 시간 초과")
 
                 with sync_playwright() as p:
-                    browser = p.chromium.launch(headless=True)
+                    browser = _launch_chromium_or_skip(self, p)
                     try:
                         page = browser.new_page(viewport={"width": 1440, "height": 900})
                         console_errors: list[str] = []
@@ -1289,7 +1306,7 @@ class E2EDemoSmokeTests(unittest.TestCase):
                 self.assertTrue(server.started, "uvicorn 테스트 서버 기동 시간 초과")
 
                 with sync_playwright() as p:
-                    browser = p.chromium.launch(headless=True)
+                    browser = _launch_chromium_or_skip(self, p)
                     try:
                         # 1. 데스크톱(1440x900) 회귀 검증
                         page = browser.new_page(viewport={"width": 1440, "height": 900})
@@ -1531,7 +1548,7 @@ class E2EDemoSmokeTests(unittest.TestCase):
                 self.assertTrue(server.started, "uvicorn 테스트 서버 기동 시간 초과")
 
                 with sync_playwright() as p:
-                    browser = p.chromium.launch(headless=True)
+                    browser = _launch_chromium_or_skip(self, p)
                     try:
                         # 1턴 짧은 대화는 스크롤이 없지만, 진단 정보 펼침·다중 턴에서는 오버플로가 생기는 데스크톱 뷰포트
                         page = browser.new_page(viewport={"width": 1440, "height": 760})
@@ -1688,6 +1705,34 @@ class E2EDemoSmokeTests(unittest.TestCase):
         ):
             _ensure_playwright_or_skip(self, "Playwright 미설치 건너뛰기 테스트")
         self.assertIn("건너뛰기", str(ctx.exception))
+
+    def test_launch_chromium_or_skip_handles_missing_browser_binary(self) -> None:
+        """Chromium 바이너리 미설치 시 FINDART_REQUIRE_E2E에 따라 실패 또는 건너뛰어야 한다."""
+
+        class _MissingBinaryChromium:
+            def launch(self, *, headless: bool = True) -> Any:
+                raise RuntimeError(
+                    "BrowserType.launch: Executable doesn't exist at /tmp/chrome-headless-shell"
+                )
+
+        class _FakePlaywright:
+            chromium = _MissingBinaryChromium()
+
+        env_without = {k: v for k, v in os.environ.items() if k != "FINDART_REQUIRE_E2E"}
+        with (
+            patch.dict(os.environ, env_without, clear=True),
+            self.assertRaises(unittest.SkipTest) as skip_ctx,
+        ):
+            _launch_chromium_or_skip(self, _FakePlaywright())
+        self.assertIn("건너뜁니다", str(skip_ctx.exception))
+
+        with (
+            patch.dict(os.environ, {"FINDART_REQUIRE_E2E": "1"}, clear=False),
+            self.assertRaises(AssertionError) as fail_ctx,
+        ):
+            _launch_chromium_or_skip(self, _FakePlaywright())
+        self.assertIn("FINDART_REQUIRE_E2E=1", str(fail_ctx.exception))
+        self.assertIn("playwright install chromium", str(fail_ctx.exception))
 
 
 if __name__ == "__main__":

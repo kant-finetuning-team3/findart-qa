@@ -91,14 +91,14 @@ jobs:
 
       - name: Run Ruff lint and format checks
         run: |
-          uv run ruff check src scripts tests tests_service
-          uv run ruff format --check src scripts tests tests_service
+          uv run --no-sync ruff check src scripts tests tests_service
+          uv run --no-sync ruff format --check src scripts tests tests_service
 
       - name: Run shared regression tests
-        run: uv run python -m unittest discover -s tests -v
+        run: uv run --no-sync python -m unittest discover -s tests -v
 
       - name: Run service integration tests
-        run: uv run python -m unittest discover -s tests_service -v
+        run: uv run --no-sync python -m unittest discover -s tests_service -v
 
       # 참고: `uv run python scripts/evaluate.py check-key`는 Git에서 제외되는 대용량
       # `data/prepared/` 원천 데이터셋을 필요로 하므로 CI에서는 생략하고 로컬 `make check`에서 검증한다.

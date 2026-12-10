@@ -9,22 +9,17 @@ from pathlib import Path
 import random
 import re
 import statistics
-import sys
 from typing import Any
 import zipfile
 
 PIPELINE_DIR = Path(__file__).resolve().parent
 ROOT = PIPELINE_DIR.parents[3]
-for _p in (str(ROOT), str(PIPELINE_DIR)):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
-
-from build_v6_targeted import _build_dev_records, validate_teacher_quality  # noqa: E402
-from curate_dataset import min_fact_token_recall, passes_numeric_contract  # noqa: E402
-from rollout_v7 import classify_rollout_stratum  # noqa: E402
-from src.baseline import build_oracle_messages, load_baseline  # noqa: E402
-from src.corpus import load_train_dev_corpus  # noqa: E402
-from src.evaluation import (  # noqa: E402
+from experimentals.u_10o0o.sft.pipeline.build_v6_targeted import _build_dev_records, validate_teacher_quality
+from experimentals.u_10o0o.sft.pipeline.curate_dataset import min_fact_token_recall, passes_numeric_contract
+from experimentals.u_10o0o.sft.pipeline.rollout_v7 import classify_rollout_stratum
+from src.baseline import build_oracle_messages, load_baseline
+from src.corpus import load_train_dev_corpus
+from src.evaluation import (
     DEFAULT_CONFIG_DIR,
     digest,
     load,

@@ -5,25 +5,22 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
-import sys
 from typing import Any
 
 from dotenv import load_dotenv
 
-ROOT = Path(__file__).resolve().parents[4]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-from experimentals.u_10o0o.rag.adaptive_crag.graph import AdaptiveCRAGWorkflow  # noqa: E402
-from experimentals.u_10o0o.rag.adaptive_crag.hybrid_retriever import (  # noqa: E402
+from experimentals.u_10o0o.rag.adaptive_crag.graph import AdaptiveCRAGWorkflow
+from experimentals.u_10o0o.rag.adaptive_crag.hybrid_retriever import (
     HybridContextualRetriever,
 )
-from experimentals.u_10o0o.rag.adaptive_crag.luna_client import LunaClient  # noqa: E402
-from experimentals.u_10o0o.rag.adaptive_crag.structure_db import (  # noqa: E402
+from experimentals.u_10o0o.rag.adaptive_crag.structure_db import (
     StructureCatalog,
 )
-from src.evaluation.catalog import checked_ids, corpus  # noqa: E402
-from src.evaluation.io import load  # noqa: E402
+from src.evaluation.catalog import checked_ids, corpus
+from src.evaluation.io import load
+from src.rag.crag.luna_client import LunaClient
+
+ROOT = Path(__file__).resolve().parents[4]
 
 
 def main() -> None:
@@ -40,7 +37,11 @@ def main() -> None:
     parser.add_argument("--luna-strategy", default="prune", choices=["prune", "select"])
     parser.add_argument("--effort", default="low", choices=["none", "low", "medium", "tiered"])
     parser.add_argument("--adaptive-skip", action="store_true")
-    parser.add_argument("--no-section-trim", action="store_true", help="문서 단위 프루닝만 적용하고 절 축소 비활성화")
+    parser.add_argument(
+        "--no-section-trim",
+        action="store_true",
+        help="문서 단위 프루닝만 적용하고 절 축소 비활성화",
+    )
     parser.add_argument("--enable-crag", action="store_true")
     parser.add_argument("--top-n", type=int, default=3)
     parser.add_argument(

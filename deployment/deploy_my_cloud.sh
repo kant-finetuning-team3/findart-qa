@@ -120,7 +120,7 @@ fi
 echo "==> [4/4] 컨테이너 내부 및 외부 /api/health/ready 준비 상태 확인"
 REMOTE_HEALTH_CMD="set -euo pipefail
 for i in \$(seq 1 ${HEALTH_RETRIES}); do
-  if docker exec findart-api python3 -c \"import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8000/api/health/ready', timeout=5).read().decode())\" 2>/dev/null; then
+  if docker exec findart-api python3 -c \"import urllib.request; print(urllib.request.build_opener(urllib.request.ProxyHandler({})).open('http://127.0.0.1:8000/api/health/ready', timeout=5).read().decode())\" 2>/dev/null; then
     exit 0
   fi
   echo \"대기 중 (\${i}/${HEALTH_RETRIES})...\"

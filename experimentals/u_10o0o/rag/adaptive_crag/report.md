@@ -1,25 +1,27 @@
 # FinDart RAG 실험 리포트 (`H0 → H5 v6` Precision-Span Tool-RAG + 배포 SFT 종단간 검증)
 
 - **실행 ID / 날짜**: `adaptive-crag-v1` + `precision-span-v6` + `sft-e2e-v14` · `2026-12-09`
-- **배포 SFT 모델 (고정)**: [`aicampusLLM/team03`](https://huggingface.co/aicampusLLM/team03) (`v14_a1_postthink_dual`, Base `qwen3-14b-base`, vLLM 0.11.0 `--max-model-len 8192`)
-- **비교 기준선**: [`src/rag/`](../../../../src/rag/) (`BM25RetrieverAssembler`: `top1_p0` / `top3_multidoc`) 및 [`company_resolution/report.md`](../company_resolution/report.md) (`issuer-rag-structure-v5`)
-- **핵심 코드·설정**:
-  - 설정: [`experiments.json`](configs/experiments.json) · [`dev_v2_120_ids.json`](configs/dev_v2_120_ids.json) · [`dialogues_v2.json`](configs/dialogues_v2.json)
+- **비교 기준선**: [`src/rag/`](../../../../src/rag/) (`BM25RetrieverAssembler`: `top1_p0` / `top3_multidoc`) 및 [`company_resolution/report.md`](../../archive/rag_company_resolution/report.md) (`issuer-rag-structure-v5`)
+- **설정 · 코드 커밋**: [`experiments.json`](configs/experiments.json) · [`dev_v2_120_ids.json`](configs/dev_v2_120_ids.json) · [`dialogues_v2.json`](configs/dialogues_v2.json) · 기준 커밋 `ffa1925` (이후 공용 모듈 통합·메타 정합화 반영)
+  - 배포 SFT 모델 (고정): [`aicampusLLM/team03`](https://huggingface.co/aicampusLLM/team03) (`v14_a1_postthink_dual`, Base `qwen3-14b-base`, vLLM 0.11.0 `--max-model-len 8192`)
+  - 공용 재사용 모듈: [`src/rag/crag/chunking.py`](../../../../src/rag/crag/chunking.py) · [`src/rag/crag/luna_client.py`](../../../../src/rag/crag/luna_client.py) · [`src/evaluation/io.py`](../../../../src/evaluation/io.py) (`build_run_metadata`, `is_loopback_url`)
   - 1차(고회수 `H1~H4`): [`structure_db.py`](structure_db.py) · [`hybrid_retriever.py`](hybrid_retriever.py) · [`assembler.py`](assembler.py) · [`routing_v2.py`](routing_v2.py) · [`graph.py`](graph.py)
   - 2차(정밀발췌 `H5` + 이중 채점 + 배포 SFT 종단간 평가): [`semantic_indexer.py`](semantic_indexer.py) · [`span_assembler.py`](span_assembler.py) · [`tools_v2.py`](tools_v2.py) · [`precision_graph.py`](precision_graph.py) · [`run_precision_sweep.py`](run_precision_sweep.py) · [`run_sft_endpoint_eval.py`](run_sft_endpoint_eval.py)
-- **실행 산출물(Git 제외)**: `data/experiments/u_10o0o/rag_adaptive_crag/`
+- **실행 산출물**: `data/experiments/u_10o0o/rag_adaptive_crag/` (Git 제외, 각 실행 디렉터리에 `run.json` 표준 메타 기록)
   - 구조·시맨틱 DB: `catalog_v2.sqlite3` (`doc_semantic` 905건, `table_semantic` 2,307건, `section` 6,176건, `filing_table` 2,350건, `row_group` 1,971건, `footnote_link` 5,721건, `total_row` 369건)
-  - 오프라인 3축·이중 채점: `step5_precision_sweep/axis_a_120_pareto_v5.json`, `step5_precision_sweep/axis_b_100_pareto_v5.json`, `step4_multiturn/results_v5.json`
+  - 오프라인 3축·이중 채점: `step5_precision_sweep/axis_a_120_pareto_v5.json`, `step5_precision_sweep/axis_b_100_pareto_v5.json` *(과거 비교 기록)*, `step4_multiturn/results_v5.json`
   - 실배포 SFT Dev 120 종단간 결과: `sft_compare_inputs_v6/`, `sft_eval_dev120_p0lock/`, `sft_eval_dev120_b512g/`, `sft_eval_dev120_v6_b896_chk/`
   - **공식 Hold-out Test 200 (`test-200.json`) 1회 최종 검증 결과**: `test200_official_v6/`
 
 ---
 
-## 0. 공식 Hold-out Test 200 (`test-200.json`, `N=200`) 1회 최종 검증 결과
+## 1. 핵심 결과 요약
+
+### 1.1 공식 Hold-out Test 200 (`test-200.json`, `N=200`) 1회 최종 검증 결과
 
 Dev 120에서 동결한 상위 후보 3종과 팀 기준선(`H0_top3`)을 공식 프롬프트·RAG 평가 세트([`configs/evaluation/v1/sets/test-200.json`](../../../../configs/evaluation/v1/sets/test-200.json), `N=200`)에서 각 1회 실행하고, 동일 공식 [`scripts/evaluate.py`](../../../../scripts/evaluate.py) (`pure_llm` 6-앵커 블라인드 Judge `gpt-6-luna`, `effort=low`)로 채점·쌍대 비교한 결과다.
 
-### 0.1 종단간 정확도 · 환각 · 지연(평균 / P50 / P95) 통합표
+#### 종단간 정확도 · 환각 · 지연(평균 / P50 / P95) 통합표
 
 | 파이프라인 + 생성 모드 (`test-200`, `N=200`) | **완전 충족 (`Full Pass`)** | 부분 / 미흡 / 실패 / 보류 | **Judge 충분 근거율** | **근거 충분 시 독해율** | 지문 밖 주장(환각) | 평균 입력 토큰 | 추론 지연 `Mean / P50 / P95` *(6병렬)* |
 | :--- | ---: | :---: | ---: | ---: | ---: | ---: | ---: |
@@ -39,7 +41,7 @@ Dev 120에서 동결한 상위 후보 3종과 팀 기준선(`H0_top3`)을 공식
 
 ---
 
-## 1. 최종 결론: 배포 SFT 종단간 검증 (`v14_a1_postthink_dual` 고정, 무누수 Dev 120)
+### 1.2 배포 SFT 종단간 검증 (`v14_a1_postthink_dual` 고정, 무누수 Dev 120)
 
 튜터가 배포한 Hugging Face Dedicated vLLM 0.11.0 서버(`qwen3-14b-base` + `v14_a1_postthink_dual`, `--max-model-len 8192`)에서 동일 무누수 Dev `120`문항을 추론하고, 공식 [`scripts/evaluate.py`](../../../../scripts/evaluate.py) (`pure_llm` 6-앵커 블라인드 Judge `gpt-6-luna`, `effort=low`)로 채점·쌍대 비교한 누적 결과다.
 
@@ -69,7 +71,11 @@ Dev 120에서 동결한 상위 후보 3종과 팀 기준선(`H0_top3`)을 공식
 
 ---
 
-## 2. 오프라인 3축(회수율 · 노이즈 · 지연) 및 멀티턴 검증 (`v5`)
+## 2. 공통 기록 3요소 및 오프라인 3축·멀티턴 검증 (`v5`)
+
+1. **공략한 오류 유형**: 다문서 노이즈로 인한 8,192 토큰 초과 실패, 표 단위·연결/별도 기준·상위 기간행 누락(`Q6521`), 세부 항목·상대변화율·산술 오차(`Q133`/`Q4255`), 근거 부족 시 지문 밖 주장(환각).
+2. **데이터 구성과 누수 검증**: 오프라인 시맨틱 전처리 DB는 전체 공시 `905`건 원문(`text` + `source_references`, QA·Test 0% 참조)만 사용했고, 신규 개발·비교는 무누수 `dev_v2_120_ids.json`(`N=120`)으로 단일화했으며 Hold-out `test-200.json`은 동결 후보 1회 최종 검증에만 사용했다.
+3. **실제 변화 사례 (원문 대조)**: `Q6521`(표 첫 셀 공백 상위 기간행 자동 첨부로 누락 해소), `Q133`/`Q4255`(Stage-1 체크리스트+`think=896`으로 상대변화율 검산 개선), `Q8333`(저유사도 컷오프 적용 시 보완 문서 절단으로 악화 확인 후 기각·되돌림).
 
 - **오프라인 시맨틱 전처리 DB**: 전체 공시 `905`건 원문(`text` + `source_references`, QA·Test 0% 참조)을 `gpt-6-luna`로 1회 태깅(`LLM 895건` + HTTP 400 안전필터 폴백 `10건`, 표 요약 `2,307건`).
 - **이중 채점 기준** ([`run_precision_sweep.py`](run_precision_sweep.py)): `StrictAll`(`document_id` 고정)과 동일 회사·100% 원문 정규화 일치 대체 출처 지표 **`EffAll` (`Same-Co ExactNorm`, 거짓양성 0%)** 병기.
@@ -84,7 +90,9 @@ Dev 120에서 동결한 상위 후보 3종과 팀 기준선(`H0_top3`)을 공식
 | **`H5_Balanced_low`** | 110 | 94 (**99**) | **89 (74.2%)** | **94 (+5alt, 78.3%)** | **0.7869** | **2,335.4** | **42.8%** | **18.0% (3.8×)** | **60.8%** | **75.8%** | **1.72s** / 4.29s |
 | `H5_Precision_low` (`ultra_tight`) | 110 | 92 (96) | 79 (65.8%) | 83 (+4alt, 69.2%) | 0.7534 | **1,102.0** | **30.2%** | **37.8% (8.0×)** | **89.2%** | **75.8%** | **1.72s** / 4.29s |
 
-### 2.2 Axis B — 레거시 Dev 100 ([`rag-dev-ids.json`](../company_resolution/fixtures/rag-dev-ids.json), `N=100`) & Axis C 멀티턴
+### 2.2 과거 비교 기록 — 레거시 Dev 100 ([`rag-dev-ids.json`](../../archive/rag_company_resolution/fixtures/rag-dev-ids.json), `N=100`, 누수 세트) & Axis C 멀티턴
+
+> **참고**: `rag-dev-ids.json`은 과거 `structure-v5` 기준선과 동일 문항 대조를 위해 기록한 레거시 세트(SFT 학습 풀과 일부 문항 중복 가능)로, 현재 `configs/experiments.json` 및 모든 스윕 CLI에서 참조를 제거했다. 신규 평가·비교는 무누수 [`dev_v2_120_ids.json`](configs/dev_v2_120_ids.json)만 사용한다.
 
 | 구분 (Arm) | `Hit@5` | `InCtx` (`Eff`) | `StrictAll` | `EffAll` | `LineRec` | 평균 문자 | 비정답 노이즈 | 신호 밀도 | 단일 문서율 | RAG `P50 / P95` |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -106,16 +114,16 @@ Dev 120(`v14_a1_postthink_dual`) 및 코퍼스 외(Out-of-Corpus) 5문항에서 
 
 ---
 
-## 3. 실서비스 권장 조합 및 재현 명령
+## 3. 재현 방법 (실서비스 권장 조합 및 검증 명령)
 
 - **최고 정확도 최종 우승 조합**: **`H5_Balanced_v6` (`gpt-6-luna`, `effort=low`, `max_steps=3`, RAG `P50 1.72s`) + `v14_a1_postthink_dual` 2-Stage Post-Think (`--think-budget 896 --stage1-guide checklist`)** → Dev 120 완전 충족 **`61.7% (74/120)`**, 근거 충분 시 독해율 **`69.2%`**, 부분+완전 **`83.3%`**, 환각 **`-50%`**, 8,192 초과 **`0건`**.
 - **저지연 빠른 답변 모드**: 동일 `H5_Balanced_v6`에 **`p0lock`** (`52.5%`, 1인 기준 **~8초**)을 UI 모드 토글("빠른 답변 / 정밀 분석") 또는 `Adaptive Post-Think`로 병행 제공.
 
 ```bash
-# 1) 단위·회귀 테스트 및 저장소 규약 검증
-NO_PROXY=127.0.0.1,localhost uv run python -m unittest discover -s tests -v
+# 1) 단위·회귀 테스트 및 저장소 규약 검증 (루프백 프록시 우회는 코드 내장)
+uv run python -m unittest discover -s tests -v
 uv run python scripts/evaluate.py check-key
-NO_PROXY=127.0.0.1,localhost uv run python -m unittest discover -s experimentals/u_10o0o/rag/adaptive_crag/tests -v
+uv run python -m unittest discover -s experimentals/u_10o0o/rag/adaptive_crag/tests -v
 
 # 2) 실서비스 추천 조합 (H5_Balanced_v6 + 2-Stage b512g, 순수 P0) 재현
 uv run python experimentals/u_10o0o/rag/adaptive_crag/run_sft_endpoint_eval.py infer \

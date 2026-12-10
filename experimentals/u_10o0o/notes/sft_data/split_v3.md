@@ -7,7 +7,7 @@
 | Train | 37 | 10 | 47 | 21.3% | 40 |
 | 고정 Dev | 25 | 6 | 31 | 19.4% | 25 |
 
-[학습 입력](../../../../data/experiments/sft_original_v3/train.jsonl) · [학습 정답과 원문 근거](../../../../data/experiments/sft_original_v3/train_provenance.jsonl) · [채점 정보가 없는 Dev 생성 입력](../../../../data/experiments/sft_original_v3/dev_inputs.jsonl) · [고정 Dev ID](../../../../data/experiments/sft_original_v3/dev_ids.json) · [Dev 채점표와 학습 전 판정](../../../../data/experiments/sft_original_v3/dev_by_type.jsonl) · [Train 내부 4-fold](../../../../data/experiments/sft_original_v3/folds.json) · [분할 명세와 체크섬](../../../../data/experiments/sft_original_v3/manifest.json)
+[학습 입력](../../../../data/experiments/sft_original_v3/train.jsonl) · [학습 정답과 원문 근거](../../../../data/experiments/sft_original_v3/train_provenance.jsonl) · [채점 정보가 없는 Dev 생성 입력](../../../../data/experiments/sft_original_v3/dev_inputs.jsonl) · [고정 Dev ID](../../../../data/experiments/sft_original_v3/dev_ids.json) · [Dev 채점표와 학습 전 판정](../../../../data/experiments/sft_original_v3/dev_by_type.jsonl) · [Train 내부 4-fold](../../../../data/experiments/sft_original_v3/folds.json) · [분할 명세와 체크섬](../../../../data/experiments/sft_original_v3/manifest.json) *(이관 전 구 경로)*
 
 ## 실제 오류 유형별 배분
 
@@ -48,7 +48,7 @@
 
 학습 정답 중 12876번은 기존 검토에서 확인한 표 565번의 마띠유(기획팀 담당임원)를 포함했으며, 성명만으로 국적을 확인할 수 없다는 한계를 명시했다.
 
-기존 A100 출력의 질문·공시·답변 SHA-256을 대조해 판정을 재사용했다. [v2 원본과 실험 기록](report.md) 및 [A100 종료 확인](../../../../data/experiments/sft_original_v2/runtime_closed.json)은 그대로 보관한다.
+기존 A100 출력의 질문·공시·답변 SHA-256을 대조해 판정을 재사용했다. [v2 원본과 실험 기록](report.md) 및 [A100 종료 확인](../../../../data/experiments/sft_original_v2/runtime_closed.json)(이관 전 구 경로)은 그대로 보관한다.
 
 ## 증강 재현 결과와 SFT 기준선
 

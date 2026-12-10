@@ -454,6 +454,13 @@ class ServiceSettings(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    # 참고: ServiceSettings() 직접 생성 기본값은 단위 테스트·오프라인 모의 실행에서
+    # 외부 API 호출이나 비밀 키 없이 안전하게 동작하도록 mock·비보안 기본값을 사용한다
+    # (예: tutor_llm_provider='mock', tutor_llm_thinking_mode='postthink_b512g',
+    # 디버그 PIN 비활성 require_debug_pin=False, langfuse_host=None, dense_cache_dir=None).
+    # 실제 서비스 기동 시에는 반드시 ServiceSettings.load()를 통해 configs/service/base.yaml
+    # (운영 기본값: provider='openai_compat', thinking_mode='adaptive_postthink',
+    # require_debug_pin=True 등)과 환경별 오버레이를 로드해 적용한다.
     env_name: EnvNameLiteral = "local"
     file_config: ServiceFileConfig | None = None
     secrets: ServiceSecrets = Field(default_factory=ServiceSecrets)

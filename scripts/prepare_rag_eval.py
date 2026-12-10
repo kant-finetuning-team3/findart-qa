@@ -7,6 +7,7 @@ import json
 import sys
 from collections import Counter
 from collections.abc import Iterable, Sequence
+from hashlib import sha256
 from pathlib import Path
 from random import Random
 from typing import Any
@@ -18,7 +19,14 @@ if str(ROOT) not in sys.path:
 from src.corpus import load_train_dev_corpus  # noqa: E402
 from src.evaluation.catalog import checked_ids, corpus  # noqa: E402
 from src.evaluation.constants import get_config_dir  # noqa: E402
-from src.evaluation.io import digest, load, require, rows, text_hash  # noqa: E402
+from src.evaluation.io import (  # noqa: E402
+    build_run_metadata,
+    digest,
+    load,
+    require,
+    rows,
+    text_hash,
+)
 from src.evaluation.reporting import is_stripped_header_artifact  # noqa: E402
 from src.rag import (  # noqa: E402
     DEFAULT_RETRIEVE_K,
@@ -280,6 +288,14 @@ def build_rag_inputs(
 
     assembler = BM25RetrieverAssembler(docs)
     out_root.mkdir(parents=True, exist_ok=True)
+    # 준비된 공시 코퍼스(rag_documents.jsonl)의 SHA-256을 계산해 매니페스트에 고정한다.
+    corpus_path = Path(prepared) / "rag_documents.jsonl"
+    corpus_hasher = sha256()
+    with corpus_path.open("rb") as corpus_file:
+        for chunk in iter(lambda: corpus_file.read(1024 * 1024), b""):
+            corpus_hasher.update(chunk)
+    corpus_sha256 = corpus_hasher.hexdigest()
+    base_prompt_id = str(assembler._baseline.get("prompt_id") or "P0")
 
     manifests: list[dict[str, Any]] = []
     for active_preset in presets:
@@ -340,11 +356,26 @@ def build_rag_inputs(
         inputs_path.write_text(payload_text, encoding="utf-8")
 
         total = len(records)
+        prompt_version = (
+            base_prompt_id
+            if active_preset == PRESET_TOP1_P0
+            else f"{base_prompt_id}+{active_preset}"
+        )
+        run_meta = build_run_metadata(
+            split=split,
+            ids=qids,
+            git_root=ROOT,
+            extra={
+                "corpus_sha256": corpus_sha256,
+                "bm25_k1": assembler.k1,
+                "bm25_b": assembler.b,
+                "prompt_version": prompt_version,
+            },
+        )
         manifest = {
-            "split": split,
+            **run_meta,
             "preset": active_preset,
             "ids_path": str(resolved_ids_path) if resolved_ids_path else None,
-            "ids_sha256": digest(qids),
             "count": total,
             "max_chars": max_chars,
             "retrieve_k": retrieve_k,

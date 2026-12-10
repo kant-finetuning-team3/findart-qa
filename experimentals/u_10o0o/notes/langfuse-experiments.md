@@ -44,12 +44,12 @@
 
 ## 첫 적용 — 저장된 고정 Dev 31문항
 
-WSL 보관본은 `data/experiments/sft_p0_v1/findart-sft-20261203T081044118517Z/`에 있다. 세 체크포인트에 같은 31개 ID가 있고, 채점 입력 93개의 `trace_id`는 모두 비어 있다. 다음 순서는 **WSL 게시기를 구현할 때 사용할 절차**다.
+WSL 보관본은 `data/experiments/sft_p0_v1/findart-sft-20261203T081044118517Z/`(이관 전 구 경로)에 있다. 세 체크포인트에 같은 31개 ID가 있고, 채점 입력 93개의 `trace_id`는 모두 비어 있다. 다음 순서는 **WSL 게시기를 구현할 때 사용할 절차**다.
 
 1. WSL 게시 환경에 팀 프로젝트의 `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`를 설정하고 서버와 호환되는 Python SDK 버전을 고정한다. 키 값은 비밀 관리 위치에서 읽는다. Colab은 추론·학습 결과를 저장하며, WSL에서 백업을 확인한 뒤 게시한다. [공식 SDK 연결 설정](https://langfuse.com/docs/observability/sdk/overview)
 2. `inputs.zip`의 `dev.json`에서 원본 메시지를 읽는다. `base.packet.json`에서 문항별 필수 사실과 근거를 읽어 Dataset 31개 항목을 구성하고 버전을 고정한다. `run.json`은 모델·학습 설정, 세 `*.jsonl`은 실제 답변, `direct_review_dev31.md`는 세 등급과 판정 이유의 출처다. 결합 키는 `question_id`다.
 3. SDK의 `dataset.run_experiment(...)`에 **선택한 체크포인트의 저장 답변을 반환하는 함수**를 연결한다. 함수는 해당 문항의 실제 메시지와 답변을 Trace 안의 Generation에도 기록한다. 저장된 직접 판정은 그 Trace의 `findart_grade_direct`와 Comment에 연결한다. 세 Run에 같은 Dataset 버전을 쓰고, 이름에는 원본 실행 ID와 `base`·`epoch1`·`epoch2`를 붙인다. `backfill` 표시로 보관본에서 가져온 결과임을 밝힌다. 모델을 다시 호출할 필요가 없다. 원래 지연·비용·시각은 원본에 있는 값만 기록하고 게시 시간은 추론 지연에서 제외한다. [Experiments via SDK](https://langfuse.com/docs/evaluation/experiments/experiments-via-sdk)
 4. WSL에 원본 실행·체크포인트·문항·시드와 응답 해시, 원격 Run·item·Trace ID, 전송한 점수 버전을 대응시킨다. 전송 완료가 불분명하면 원격 항목을 읽어 누락분을 확인한다. 이름이 같은 Run이나 Trace를 통째로 재전송하면 중복될 수 있다. 새 판정은 원래 답변의 Trace에 버전이 있는 Score로 추가한다. [Score 기록](https://langfuse.com/docs/evaluation/evaluation-methods/scores-via-sdk) · [기록 재전송 시 동작](https://langfuse.com/faq/all/tracing-data-updates)
-5. `Experiments → Compare`에서 P0를 기준으로 세 Run을 연다. 문항 31개, 실제 답변 93개, 각 Run의 보류 1개(595번), 10421번의 입력·근거·출력·판정이 WSL 자료와 일치하면 첫 게시를 검증한 것이다. 이후 원문 후보 58개는 `sft_original_v4_probe/predictions.jsonl`과 `sft_p0_v2/probe-assessments.json`의 답변·판정 이유를 연결한다. 증강 후보 20개는 `sft_rare_aug_p0_v1/assessments.jsonl`의 재현 여부를 연결한다. 일반 Dev 66개의 문항은 `sft_p0_v2/general-dev-frozen.json`에 고정되어 있으며 실제 실행별 답변이 생길 때 Run을 추가한다. 이 경로들은 WSL의 `data/experiments/`를 기준으로 한다.
+5. `Experiments → Compare`에서 P0를 기준으로 세 Run을 연다. 문항 31개, 실제 답변 93개, 각 Run의 보류 1개(595번), 10421번의 입력·근거·출력·판정이 WSL 자료와 일치하면 첫 게시를 검증한 것이다. 이후 원문 후보 58개는 `sft_original_v4_probe/predictions.jsonl`과 `sft_p0_v2/probe-assessments.json`의 답변·판정 이유를 연결한다. 증강 후보 20개는 `sft_rare_aug_p0_v1/assessments.jsonl`의 재현 여부를 연결한다. 일반 Dev 66개의 문항은 `sft_p0_v2/general-dev-frozen.json`에 고정되어 있으며 실제 실행별 답변이 생길 때 Run을 추가한다. 이 경로들은 WSL의 `data/experiments/`(이관 전 구 경로)를 기준으로 한다.
 
 저장소에는 [RAG 실행용 trace·score 기록 예시](../../Riddlerio/rag-baseline-14b/langfuse_log.py)가 있다. 이 스크립트는 해당 RAG 로그 형식을 읽는다. 공통 [채점 CLI](../../../docs/train-dev-grading.md)는 예측에 있는 `trace_id`를 로컬 결과로 전달한다. 위 Dataset 생성, SFT 보관본 연결, 게시 상태 대조는 후속 구현 범위다.

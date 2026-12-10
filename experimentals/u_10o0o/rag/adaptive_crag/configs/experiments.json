@@ -3,7 +3,6 @@
   "prepared_dir": "data/prepared",
   "output_root": "data/experiments/u_10o0o/rag_adaptive_crag",
   "dev_ids_path": "experimentals/u_10o0o/rag/adaptive_crag/configs/dev_v2_120_ids.json",
-  "legacy_dev_ids_path": "experimentals/u_10o0o/rag/company_resolution/fixtures/rag-dev-ids.json",
   "dialogues_path": "experimentals/u_10o0o/rag/adaptive_crag/configs/dialogues_v2.json",
   "dense": {
     "model": "nlpai-lab/KURE-v3",

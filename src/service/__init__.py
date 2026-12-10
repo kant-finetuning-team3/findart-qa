@@ -73,6 +73,7 @@ from src.service.schemas import (
     SourceCitation,
     ThinkingMode,
     ThreadDeleteResponse,
+    ThreadDiagnosticsResponse,
     ThreadResponse,
     ThreadTurnRecord,
 )
@@ -151,6 +152,7 @@ __all__ = [
     "ThinkingMode",
     "ThinkingModeLiteral",
     "ThreadDeleteResponse",
+    "ThreadDiagnosticsResponse",
     "ThreadResponse",
     "ThreadTurnRecord",
     "TurnTraceHandle",

@@ -9,7 +9,7 @@ from typing import Any
 from experimentals.u_10o0o.rag.adaptive_crag.assembler import (
     assemble_small_to_big_excerpt,
 )
-from experimentals.u_10o0o.rag.adaptive_crag.chunking import Chunk
+from src.rag.crag.chunking import Chunk
 from experimentals.u_10o0o.rag.adaptive_crag.structure_db import (
     FilingStructure,
     StructureCatalog,
@@ -31,11 +31,53 @@ _RATIO_OR_TOTAL_RE = re.compile(
 )
 _QUERY_WORD_RE = re.compile(r"[a-zA-Z][a-zA-Z0-9&./-]{1,}|[가-힣]{2,}|\d+(?:[./]\d+)?")
 _GENERIC_QUERY_WORDS = {
-    "얼마", "얼마인가", "무엇", "무엇인가", "어떻게", "설명", "설명하시오", "설명하세요",
-    "비교", "기준", "대비", "경우", "항목", "현황", "관련", "포함", "각각", "구분",
-    "내용", "여부", "시사점", "변화", "어떠한가", "있는가", "있다면", "따른", "대한",
-    "통해", "위해", "당사", "회사", "연결", "별도", "당기", "전기", "주요", "구체적",
-    "있는", "되는", "하는", "및", "등", "수", "때", "중", "간", "별",
+    "얼마",
+    "얼마인가",
+    "무엇",
+    "무엇인가",
+    "어떻게",
+    "설명",
+    "설명하시오",
+    "설명하세요",
+    "비교",
+    "기준",
+    "대비",
+    "경우",
+    "항목",
+    "현황",
+    "관련",
+    "포함",
+    "각각",
+    "구분",
+    "내용",
+    "여부",
+    "시사점",
+    "변화",
+    "어떠한가",
+    "있는가",
+    "있다면",
+    "따른",
+    "대한",
+    "통해",
+    "위해",
+    "당사",
+    "회사",
+    "연결",
+    "별도",
+    "당기",
+    "전기",
+    "주요",
+    "구체적",
+    "있는",
+    "되는",
+    "하는",
+    "및",
+    "등",
+    "수",
+    "때",
+    "중",
+    "간",
+    "별",
 }
 
 
@@ -57,7 +99,7 @@ def _extract_rare_query_tokens(
                 continue
             if tok not in filing.local_idf:
                 continue
-            base_w = (idf_map.get(tok, 3.0) if idf_map else 3.0)
+            base_w = idf_map.get(tok, 3.0) if idf_map else 3.0
             # 영문·숫자 혼합 고유 토큰이나 원형 어간(>2자)은 변별력이 높으므로 가산한다.
             if not ("가" <= tok[0] <= "힣"):
                 base_w *= 1.35
@@ -131,13 +173,13 @@ def format_numbered_lines(
         tbl = filing.line_to_table.get(idx)
         if tbl is not None and tbl.table_id not in seen_tids:
             seen_tids.add(tbl.table_id)
-            parts = [f"table_id={tbl.table_id}(L{tbl.start_line+1}~L{tbl.end_line})"]
+            parts = [f"table_id={tbl.table_id}(L{tbl.start_line + 1}~L{tbl.end_line})"]
             if tbl.unit_line is not None:
-                parts.append(f"단위=L{tbl.unit_line+1}")
+                parts.append(f"단위=L{tbl.unit_line + 1}")
             if tbl.total_rows:
-                parts.append("합계행=" + ",".join(f"L{r+1}" for r in tbl.total_rows[:3]))
+                parts.append("합계행=" + ",".join(f"L{r + 1}" for r in tbl.total_rows[:3]))
             if tbl.note_lines:
-                parts.append(f"각주=L{tbl.note_lines[0]+1}~L{tbl.note_lines[-1]+1}")
+                parts.append(f"각주=L{tbl.note_lines[0] + 1}~L{tbl.note_lines[-1] + 1}")
             hints.append(" ".join(parts))
     return {
         "doc_id": filing.document_id,
@@ -196,9 +238,7 @@ def assemble_line_span_excerpt(
 
     # balanced 정책: 원래 짧은 문서(<= min(3000, max_chars))는 60~400자 과절단을 막기 위해 전문 보존한다.
     if span_policy == "balanced" and len(filing.raw_text) <= min(3000, max_chars):
-        return filing.raw_text, [
-            i + 1 for i, ln in enumerate(raw_lines) if ln.strip()
-        ]
+        return filing.raw_text, [i + 1 for i, ln in enumerate(raw_lines) if ln.strip()]
 
     core_zero: set[int] = set()
     for rng in line_ranges or ():
@@ -353,12 +393,9 @@ def assemble_line_span_excerpt(
     if getattr(filing, "scope_lines", ()):
         cur_check = core_zero | structural_invariants
         has_table_or_num = any(
-            (i in filing.line_to_table) or bool(re.search(r"\d", raw_lines[i]))
-            for i in cur_check
+            (i in filing.line_to_table) or bool(re.search(r"\d", raw_lines[i])) for i in cur_check
         )
-        has_scope_word = any(
-            ("연결" in raw_lines[i] or "별도" in raw_lines[i]) for i in cur_check
-        )
+        has_scope_word = any(("연결" in raw_lines[i] or "별도" in raw_lines[i]) for i in cur_check)
         if has_table_or_num and not has_scope_word:
             min_core = min(core_zero) if core_zero else n_lines
             preceding = [si for si in filing.scope_lines if si <= min_core]
@@ -377,9 +414,7 @@ def assemble_line_span_excerpt(
             covered_toks: set[str] = set()
             for i in cur_base:
                 covered_toks.update(filing.line_tokens[i])
-            uncovered = {
-                t: w for t, w in rare_q_weights.items() if t not in covered_toks
-            }
+            uncovered = {t: w for t, w in rare_q_weights.items() if t not in covered_toks}
             if not uncovered:
                 break
             best_score = 0.0
@@ -433,7 +468,8 @@ def assemble_line_span_excerpt(
                 if (
                     best_i == sec2.start_line
                     and _joined_length(raw_lines, sec2_indices) <= 1100
-                    and _joined_length(raw_lines, sorted(cur_base | cand_add | set(sec2_indices))) <= max_chars
+                    and _joined_length(raw_lines, sorted(cur_base | cand_add | set(sec2_indices)))
+                    <= max_chars
                 ):
                     cand_add.update(sec2_indices)
                 else:
@@ -467,7 +503,9 @@ def assemble_line_span_excerpt(
         hi = max(combined)
         cur = set(combined)
         target_floor = min(1600, max_chars)
-        while _joined_length(raw_lines, sorted(cur)) < target_floor and (lo > 0 or hi < n_lines - 1):
+        while _joined_length(raw_lines, sorted(cur)) < target_floor and (
+            lo > 0 or hi < n_lines - 1
+        ):
             progressed = False
             if hi + 1 < n_lines:
                 hi += 1
@@ -495,7 +533,9 @@ def assemble_line_span_excerpt(
             cur_set = set(trimmed)
 
             def _line_priority(i: int) -> tuple[float, int, int]:
-                rare_sc = sum(rare_q_weights[t] for t in (filing.line_tokens[i] & set(rare_q_weights)))
+                rare_sc = sum(
+                    rare_q_weights[t] for t in (filing.line_tokens[i] & set(rare_q_weights))
+                )
                 base_sc = len(q_tokens & filing.line_tokens[i])
                 in_core = 1 if (i in core_zero or i in anchor_expand) else 0
                 return (rare_sc * 2.0 + base_sc, in_core, -i)
@@ -517,8 +557,7 @@ def assemble_line_span_excerpt(
             same_table = (
                 prev_idx in filing.line_to_table
                 and idx in filing.line_to_table
-                and filing.line_to_table[prev_idx].table_id
-                == filing.line_to_table[idx].table_id
+                and filing.line_to_table[prev_idx].table_id == filing.line_to_table[idx].table_id
             )
             if not same_table and rendered_parts and rendered_parts[-1] != "":
                 rendered_parts.append("")
@@ -530,9 +569,7 @@ def assemble_line_span_excerpt(
         excerpt = excerpt[:max_chars]
 
     full_lines = [
-        i + 1
-        for i in combined
-        if raw_lines[i].strip() and raw_lines[i].strip() in excerpt
+        i + 1 for i in combined if raw_lines[i].strip() and raw_lines[i].strip() in excerpt
     ]
     return excerpt, full_lines
 
@@ -593,7 +630,11 @@ def assemble_precision_payload(
         budgets = [single_doc_max_chars]
     else:
         raw_lens = [len(f.raw_text) for f in filings]
-        if span_policy == "balanced" and len(selected_evs) == 2 and not selected_evs[1].get("line_ranges"):
+        if (
+            span_policy == "balanced"
+            and len(selected_evs) == 2
+            and not selected_evs[1].get("line_ranges")
+        ):
             # 주 문서(Luna 커밋)는 최대 2,800자, 검색 보조 2위 문서는 1,600자로 비대칭 캡을 적용해 노이즈를 억제한다.
             budgets = [min(raw_lens[0], 2800), min(raw_lens[1], 1600)]
         else:

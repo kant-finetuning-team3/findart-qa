@@ -8,16 +8,12 @@ import json
 import math
 from pathlib import Path
 import shutil
-import sys
 from typing import Any
 
 PIPELINE_DIR = Path(__file__).resolve().parent
 ROOT = PIPELINE_DIR.parents[3]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-from src.baseline import load_baseline, validate_run_manifest  # noqa: E402
-from src.evaluation import load, require, rows, save_new  # noqa: E402
+from src.baseline import load_baseline, validate_run_manifest
+from src.evaluation import load, require, rows, save_new
 
 
 def compute_weighted_delta_pure(

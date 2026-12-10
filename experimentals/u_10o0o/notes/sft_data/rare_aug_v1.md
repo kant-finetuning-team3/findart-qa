@@ -4,7 +4,7 @@
 
 ## 실험 설계
 
-목적은 원문에서 새로 만든 질문이 지정한 오류를 실제로 유발하는지 확인하는 것이다. 검증 대상은 근거 위치 인용 7문항, 표·명단 집계 5문항, 회계·규정 범위 4문항, 출력 완결성 4문항이다. [사전 판정 기준](../../../../data/experiments/sft_rare_aug_v1/protocol.json)과 [질문·근거·교사 답변](../../../../data/experiments/sft_rare_aug_v1/candidates.jsonl)을 사용한다.
+목적은 원문에서 새로 만든 질문이 지정한 오류를 실제로 유발하는지 확인하는 것이다. 검증 대상은 근거 위치 인용 7문항, 표·명단 집계 5문항, 회계·규정 범위 4문항, 출력 완결성 4문항이다. [사전 판정 기준](../../../../data/experiments/sft_rare_aug_v1/protocol.json)과 [질문·근거·교사 답변](../../../../data/experiments/sft_rare_aug_v1/candidates.jsonl)(이관 전 구 경로)을 사용한다.
 
 원문 20개 중 13개는 v3 Train, 7개는 이전에 쓰지 않은 원문에서 골랐다. 20개 문항은 공시 그룹이 서로 다르며 고정 Dev·Test와 그룹이 겹치지 않는다. 생성 입력은 공시 본문과 증강 질문이다. `probe.ipynb`의 PAYLOAD는 증강 ID, 부모 질문 ID, 질문, 문서 ID, 원문을 담은 압축 JSON의 Base64 표현이다. 복원한 20건의 질문과 원문 SHA-256을 WSL 자료와 대조했다.
 
@@ -53,6 +53,6 @@ ID는 질문을 만든 원문의 질문 ID다. 각 판정은 해당 목표 오�
 
 ## 산출물과 검증
 
-- WSL에 보존한 [Colab 원본 ZIP](../../../../data/experiments/sft_rare_aug_v1/colab_originals_40.zip)의 SHA-256은 `f4e75672537e2efe756d9950ef47a9fc35f39eddaff7a6d1ea761765858f5369`이다. 원격 ZIP 및 내부 JSON 40개 해시, 출력 답변 해시, 질문·문서·시드를 대조했다.
-- [문항별 판정과 원문 행](../../../../data/experiments/sft_rare_aug_v1/assessments.jsonl), [채택 후보와 교사 답변](../../../../data/experiments/sft_rare_aug_v1/selected_candidates.jsonl), [실행 노트북](../../../../data/experiments/sft_rare_aug_v1/probe.ipynb). 이 링크들은 WSL 로컬 산출물을 가리킨다.
+- WSL에 보존한 [Colab 원본 ZIP](../../../../data/experiments/sft_rare_aug_v1/colab_originals_40.zip)(이관 전 구 경로)의 SHA-256은 `f4e75672537e2efe756d9950ef47a9fc35f39eddaff7a6d1ea761765858f5369`이다. 원격 ZIP 및 내부 JSON 40개 해시, 출력 답변 해시, 질문·문서·시드를 대조했다.
+- [문항별 판정과 원문 행](../../../../data/experiments/sft_rare_aug_v1/assessments.jsonl), [채택 후보와 교사 답변](../../../../data/experiments/sft_rare_aug_v1/selected_candidates.jsonl), [실행 노트북](../../../../data/experiments/sft_rare_aug_v1/probe.ipynb). 이 링크들은 WSL 로컬 산출물(이관 전 구 경로)을 가리킨다.
 - SFT용으로 같은 L4를 유지한다.

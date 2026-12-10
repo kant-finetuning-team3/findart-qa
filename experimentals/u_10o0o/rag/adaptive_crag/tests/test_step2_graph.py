@@ -9,7 +9,7 @@ import numpy as np
 
 from experimentals.u_10o0o.rag.adaptive_crag.graph import AdaptiveCRAGWorkflow
 from experimentals.u_10o0o.rag.adaptive_crag.hybrid_retriever import HybridContextualRetriever
-from experimentals.u_10o0o.rag.adaptive_crag.luna_client import LunaClient
+from src.rag.crag.luna_client import LunaClient
 from experimentals.u_10o0o.rag.adaptive_crag.structure_db import StructureCatalog
 
 
@@ -113,7 +113,13 @@ class _DeterministicEncoder:
 class Step2GraphTest(unittest.TestCase):
     def _make_cfg(self) -> dict:
         return {
-            "dense": {"model": "fake", "revision": "1", "dimensions": 8, "max_tokens": 512, "batch_size": 4},
+            "dense": {
+                "model": "fake",
+                "revision": "1",
+                "dimensions": 8,
+                "max_tokens": 512,
+                "batch_size": 4,
+            },
             "chunking": {"section_max_chars": 800, "table_max_chars": 1500},
             "retrieval": {
                 "bm25_k1": 1.2,
@@ -124,7 +130,12 @@ class Step2GraphTest(unittest.TestCase):
                 "dense_weight": 0.5,
                 "top_k": 5,
             },
-            "assembly": {"top3_max_chars": 10800, "max_doc_chars": 5200, "preview_chars": 1200, "context_documents": 3},
+            "assembly": {
+                "top3_max_chars": 10800,
+                "max_doc_chars": 5200,
+                "preview_chars": 1200,
+                "context_documents": 3,
+            },
             "resolution": {"min_similarity": 0.65, "min_margin": 0.15, "adjacent_key_cost": 0.45},
             "luna": {"model": "gpt-6-luna", "default_effort": "low", "adaptive_skip_margin": 0.10},
             "crag": {"max_hops": 1, "default_mode": "service"},
@@ -135,7 +146,11 @@ class Step2GraphTest(unittest.TestCase):
         catalog = StructureCatalog(docs)
         cfg = self._make_cfg()
         ret = HybridContextualRetriever(
-            catalog, cfg, chunk_strategy="atomic", use_dense=True, dense_encoder=_DeterministicEncoder()
+            catalog,
+            cfg,
+            chunk_strategy="atomic",
+            use_dense=True,
+            dense_encoder=_DeterministicEncoder(),
         )
 
         calls: list[dict] = []
@@ -147,40 +162,46 @@ class Step2GraphTest(unittest.TestCase):
             if name == "StageAPlan":
                 q = payload["current_question"]
                 if "1턴" in q:
-                    return json.dumps({
-                        "standalone_query": "HMM 당기 및 전기 기타 사업부문 매출 비중",
-                        "action": "history_expand",
-                        "history_turns_needed": [1],
+                    return json.dumps(
+                        {
+                            "standalone_query": "HMM 당기 및 전기 기타 사업부문 매출 비중",
+                            "action": "history_expand",
+                            "history_turns_needed": [1],
+                            "company_hint": "HMM",
+                            "search_hints": ["기타", "합계"],
+                            "clarify_message": None,
+                        }
+                    ), {"input_tokens": 100, "output_tokens": 30, "reasoning_tokens": 0}
+                return json.dumps(
+                    {
+                        "standalone_query": "HMM 당기 기타 사업부문 매출 비중은?",
+                        "action": "search",
+                        "history_turns_needed": [],
                         "company_hint": "HMM",
-                        "search_hints": ["기타", "합계"],
+                        "search_hints": ["기타"],
                         "clarify_message": None,
-                    }), {"input_tokens": 100, "output_tokens": 30, "reasoning_tokens": 0}
-                return json.dumps({
-                    "standalone_query": "HMM 당기 기타 사업부문 매출 비중은?",
-                    "action": "search",
-                    "history_turns_needed": [],
-                    "company_hint": "HMM",
-                    "search_hints": ["기타"],
-                    "clarify_message": None,
-                }), {"input_tokens": 80, "output_tokens": 25, "reasoning_tokens": 0}
+                    }
+                ), {"input_tokens": 80, "output_tokens": 25, "reasoning_tokens": 0}
 
             cands = payload["candidates"]
-            return json.dumps({
-                "selected_docs": [
-                    {
-                        "doc_id": cands[0]["doc_id"],
-                        "keep_mode": "full_focused",
-                        "section_ids": [],
-                        "table_ids": [],
-                        "reason": "대상 회사 및 표 일치",
-                    }
-                ],
-                "sufficiency": "sufficient",
-                "expand_requests": [],
-                "rewritten_query": None,
-                "generation_mode": "b512g",
-                "clarify_message": None,
-            }), {"input_tokens": 200, "output_tokens": 40, "reasoning_tokens": 10}
+            return json.dumps(
+                {
+                    "selected_docs": [
+                        {
+                            "doc_id": cands[0]["doc_id"],
+                            "keep_mode": "full_focused",
+                            "section_ids": [],
+                            "table_ids": [],
+                            "reason": "대상 회사 및 표 일치",
+                        }
+                    ],
+                    "sufficiency": "sufficient",
+                    "expand_requests": [],
+                    "rewritten_query": None,
+                    "generation_mode": "b512g",
+                    "clarify_message": None,
+                }
+            ), {"input_tokens": 200, "output_tokens": 40, "reasoning_tokens": 10}
 
         luna = LunaClient(transport=fake_transport)
         wf = AdaptiveCRAGWorkflow(catalog, ret, cfg, luna=luna)
@@ -235,7 +256,11 @@ class Step2GraphTest(unittest.TestCase):
         catalog = StructureCatalog(docs)
         cfg = self._make_cfg()
         ret = HybridContextualRetriever(
-            catalog, cfg, chunk_strategy="atomic", use_dense=True, dense_encoder=_DeterministicEncoder()
+            catalog,
+            cfg,
+            chunk_strategy="atomic",
+            use_dense=True,
+            dense_encoder=_DeterministicEncoder(),
         )
 
         def expand_transport(**kwargs):
@@ -243,32 +268,40 @@ class Step2GraphTest(unittest.TestCase):
             cands = payload["candidates"]
             q = payload["question"]
             if "모호" in q:
-                return json.dumps({
-                    "selected_docs": [],
-                    "sufficiency": "need_requery",
-                    "expand_requests": [],
-                    "rewritten_query": "기아 2024년 글로벌 생산실적",
-                    "generation_mode": "p0lock",
-                    "clarify_message": None,
-                }), {"input_tokens": 120, "output_tokens": 30, "reasoning_tokens": 0}
-            return json.dumps({
-                "selected_docs": [
+                return json.dumps(
                     {
-                        "doc_id": cands[0]["doc_id"],
-                        "keep_mode": "full_focused",
-                        "section_ids": [],
-                        "table_ids": [],
-                        "reason": "표 확인",
+                        "selected_docs": [],
+                        "sufficiency": "need_requery",
+                        "expand_requests": [],
+                        "rewritten_query": "기아 2024년 글로벌 생산실적",
+                        "generation_mode": "p0lock",
+                        "clarify_message": None,
                     }
-                ],
-                "sufficiency": "need_struct_expand",
-                "expand_requests": [
-                    {"doc_id": cands[0]["doc_id"], "action": "expand_table_totals", "target_id": 0}
-                ],
-                "rewritten_query": None,
-                "generation_mode": "b512g",
-                "clarify_message": None,
-            }), {"input_tokens": 150, "output_tokens": 35, "reasoning_tokens": 5}
+                ), {"input_tokens": 120, "output_tokens": 30, "reasoning_tokens": 0}
+            return json.dumps(
+                {
+                    "selected_docs": [
+                        {
+                            "doc_id": cands[0]["doc_id"],
+                            "keep_mode": "full_focused",
+                            "section_ids": [],
+                            "table_ids": [],
+                            "reason": "표 확인",
+                        }
+                    ],
+                    "sufficiency": "need_struct_expand",
+                    "expand_requests": [
+                        {
+                            "doc_id": cands[0]["doc_id"],
+                            "action": "expand_table_totals",
+                            "target_id": 0,
+                        }
+                    ],
+                    "rewritten_query": None,
+                    "generation_mode": "b512g",
+                    "clarify_message": None,
+                }
+            ), {"input_tokens": 150, "output_tokens": 35, "reasoning_tokens": 5}
 
         wf = AdaptiveCRAGWorkflow(catalog, ret, cfg, luna=LunaClient(transport=expand_transport))
 

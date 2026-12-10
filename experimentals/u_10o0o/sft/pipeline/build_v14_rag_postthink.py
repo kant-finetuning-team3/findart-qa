@@ -9,25 +9,20 @@ import math
 from pathlib import Path
 import random
 import re
-import sys
 from typing import Any
 import zipfile
 
 PIPELINE_DIR = Path(__file__).resolve().parent
 ROOT = PIPELINE_DIR.parents[3]
-for _p in (str(ROOT), str(PIPELINE_DIR)):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
-
-from build_v13_final import (  # noqa: E402
+from experimentals.u_10o0o.sft.pipeline.build_v13_final import (
     _file_sha256,
     clean_teacher_answer,
     has_ungrounded_company_prefix,
 )
-from src.baseline import build_oracle_messages, load_baseline  # noqa: E402
-from src.corpus import load_train_dev_corpus  # noqa: E402
-from src.evaluation import load, require, rows, text_hash  # noqa: E402
-from src.evaluation.catalog import default_ids  # noqa: E402
+from src.baseline import build_oracle_messages, load_baseline
+from src.corpus import load_train_dev_corpus
+from src.evaluation import load, require, rows, text_hash
+from src.evaluation.catalog import default_ids
 
 V14_DEFAULT_SUITE = PIPELINE_DIR / "configs/v14_rag_postthink_suite.json"
 V14_DEFAULT_OUT_DIR = ROOT / "data/experiments/u_10o0o/u_10o0o_sft_v14_rag_postthink"

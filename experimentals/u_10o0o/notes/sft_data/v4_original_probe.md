@@ -22,7 +22,7 @@
 | 답변 가능 범위 | 3 |
 | 답변 내 모순 | 2 |
 
-[후보 원장](../../../../data/experiments/sft_original_v4_probe/candidates.jsonl) · [입력 길이](../../../../data/experiments/sft_original_v4_probe/input_lengths.json) · [Colab 실행본](../../../../data/experiments/sft_original_v4_probe/probe_originals_p0.ipynb)
+[후보 원장](../../../../data/experiments/sft_original_v4_probe/candidates.jsonl) · [입력 길이](../../../../data/experiments/sft_original_v4_probe/input_lengths.json) · [Colab 실행본](../../../../data/experiments/sft_original_v4_probe/probe_originals_p0.ipynb) *(이관 전 구 경로)*
 
 팀 P0 설정에 회사·문서 제목과 공시 전문을 넣고 greedy로 1회 생성한다. 입력 최대는 5,497토큰으로 7,168토큰 한도 내에 있다. 실행 시 답변·입력 해시와 모델 설정을 기록한다. WSL 백업 후 공통 채점표와 실제 원문을 대조해 관찰된 오류(복수 가능), 대표 유형, 정상·보류를 구분한다.
 
@@ -30,7 +30,7 @@
 
 L4에서 58개 원문 질문의 응답을 모두 생성했다. 후보 58개 ID, 압축 파일에 기록된 문항별 SHA-256, 채점 입력에 옮긴 답변과 원본 답변의 일치를 확인했다.
 
-[Colab 원본 ZIP](../../../../data/experiments/sft_original_v4_probe/colab_originals_58.zip) · [P0 답변](../../../../data/experiments/sft_original_v4_probe/predictions.jsonl) · [질문·답변·원문·채점표 대조 자료](../../../../data/experiments/sft_original_v4_probe/review-packet.json)
+[Colab 원본 ZIP](../../../../data/experiments/sft_original_v4_probe/colab_originals_58.zip) · [P0 답변](../../../../data/experiments/sft_original_v4_probe/predictions.jsonl) · [질문·답변·원문·채점표 대조 자료](../../../../data/experiments/sft_original_v4_probe/review-packet.json) *(이관 전 구 경로)*
 
 | 문항 | P0 답변과 원문 대조 예시 |
 |---|---|

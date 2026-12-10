@@ -9,19 +9,15 @@ import json
 from pathlib import Path
 import random
 import re
-import sys
 from typing import Any
 import zipfile
 
 PIPELINE_DIR = Path(__file__).resolve().parent
 ROOT = PIPELINE_DIR.parents[3]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-from src.baseline import build_oracle_messages, load_baseline  # noqa: E402
-from src.corpus import load_train_dev_corpus  # noqa: E402
-from src.evaluation import digest, load, require, rows, text_hash  # noqa: E402
-from src.evaluation.catalog import candidate_questions  # noqa: E402
+from src.baseline import build_oracle_messages, load_baseline
+from src.corpus import load_train_dev_corpus
+from src.evaluation import digest, load, require, rows, text_hash
+from src.evaluation.catalog import candidate_questions
 
 V13_DEFAULT_SUITE = PIPELINE_DIR / "configs/v13_runpod_final_suite.json"
 V13_DEFAULT_OUT_DIR = ROOT / "data/experiments/u_10o0o/u_10o0o_sft_v13_final"

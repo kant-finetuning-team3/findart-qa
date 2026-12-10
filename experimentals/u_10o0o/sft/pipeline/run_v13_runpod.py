@@ -12,20 +12,15 @@ import random
 import re
 import shutil
 import statistics
-import sys
 import time
 from typing import Any
 
 PIPELINE_DIR = Path(__file__).resolve().parent
 ROOT = PIPELINE_DIR.parents[3]
-for _p in (str(ROOT), str(PIPELINE_DIR)):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
-
-from build_v13_final import has_ungrounded_company_prefix  # noqa: E402
-from src.baseline import load_baseline  # noqa: E402
-from src.evaluation import load, require, rows, text_hash  # noqa: E402
-from train_eval import encode_example  # noqa: E402
+from experimentals.u_10o0o.sft.pipeline.build_v13_final import has_ungrounded_company_prefix
+from src.baseline import load_baseline
+from src.evaluation import load, require, rows, text_hash
+from experimentals.u_10o0o.sft.pipeline.train_eval import encode_example
 
 V13_DEFAULT_SUITE = PIPELINE_DIR / "configs/v13_runpod_final_suite.json"
 V13_DEFAULT_DATASET_ROOT = (

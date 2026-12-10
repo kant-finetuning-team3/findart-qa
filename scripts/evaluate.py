@@ -44,11 +44,16 @@ from src.evaluation.constants import (  # noqa: E402
     load_pure_judge_prompt,
 )
 from src.evaluation.grading import grade, grade_pure_llm  # noqa: E402
-from src.evaluation.io import digest, load, require, save_new, text_hash  # noqa: E402
+from src.evaluation.io import (  # noqa: E402
+    digest,
+    is_loopback_url,
+    load,
+    require,
+    save_new,
+    text_hash,
+)
 from src.evaluation.packet import packet, verify_packet  # noqa: E402
 from src.evaluation.reporting import compare, human_sheet, score  # noqa: E402
-
-_LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -71,7 +76,7 @@ def api_settings(endpoint: str, model: str, revision: str) -> dict[str, Any]:
         "Specify a chat completions URL without credentials or query",
     )
     if url.scheme == "http":
-        require(url.hostname in _LOCAL_HOSTS, "Remote endpoint needs HTTPS")
+        require(is_loopback_url(endpoint), "Remote endpoint needs HTTPS")
     require(bool(model) and bool(revision), "Set --model and the deployed --revision")
     return {
         "endpoint": endpoint,
@@ -103,10 +108,9 @@ def request_json(
         headers["Authorization"] = f"Bearer {token}"
 
     request = Request(settings["endpoint"], data=json.dumps(body).encode("utf-8"), headers=headers)
-    url = urlsplit(settings["endpoint"])
     handlers: list[Any] = [NoRedirect()]
     # 루프백 호스트는 환경 프록시(HTTP_PROXY 등)의 간섭을 받지 않도록 프록시를 우회한다.
-    if url.hostname in _LOCAL_HOSTS:
+    if is_loopback_url(settings["endpoint"]):
         handlers.append(ProxyHandler({}))
 
     with build_opener(*handlers).open(request, timeout=timeout) as response:

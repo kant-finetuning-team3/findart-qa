@@ -37,6 +37,8 @@
 
 ## 산출물
 
-WSL의 [원본 ZIP](../../../../data/experiments/sft_rare_aug_p0_v1/colab_originals_20.zip)을 원격 해시와 대조했다. SHA-256은 `d581c7c8b1a65f801522af95a90a335bbcf81a9c025f59844c92a63843a28c0d`이다. 내부 20개 파일과 답변 해시, 실제 P0 입력 해시 및 문항별 원문 행을 검증했다.
+> 아래 링크의 `data/experiments/sft_rare_aug_p0_v1/`은 `(이관 전 구 경로)`다.
 
-[실행 노트북](../../../../data/experiments/sft_rare_aug_p0_v1/probe_p0.ipynb) · [판정과 원문 근거](../../../../data/experiments/sft_rare_aug_p0_v1/assessments.jsonl) · [P0 재현 후보 9개](../../../../data/experiments/sft_rare_aug_p0_v1/selected_candidates.jsonl)
+WSL의 [원본 ZIP](../../../../data/experiments/sft_rare_aug_p0_v1/colab_originals_20.zip)(이관 전 구 경로)을 원격 해시와 대조했다. SHA-256은 `d581c7c8b1a65f801522af95a90a335bbcf81a9c025f59844c92a63843a28c0d`이다. 내부 20개 파일과 답변 해시, 실제 P0 입력 해시 및 문항별 원문 행을 검증했다.
+
+[실행 노트북](../../../../data/experiments/sft_rare_aug_p0_v1/probe_p0.ipynb) · [판정과 원문 근거](../../../../data/experiments/sft_rare_aug_p0_v1/assessments.jsonl) · [P0 재현 후보 9개](../../../../data/experiments/sft_rare_aug_p0_v1/selected_candidates.jsonl) *(이관 전 구 경로)*

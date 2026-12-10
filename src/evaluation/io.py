@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
+import subprocess
 from collections.abc import Iterable, Iterator
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
+from urllib.parse import urlsplit
 
 
 def require(condition: Any, message: str) -> None:
@@ -95,3 +99,77 @@ def decimal(value: Any) -> Decimal:
         raise ValueError(f"Invalid decimal: {value}") from exc
     require(parsed.is_finite(), "Expected a finite decimal")
     return parsed
+
+
+def is_loopback_url(url: str) -> bool:
+    """주어진 URL의 호스트가 로컬 루프백 주소(localhost, 127.0.0.0/8, ::1)인지 판별한다."""
+    if not isinstance(url, str) or not url.strip():
+        return False
+    host = (urlsplit(url).hostname or "").strip().lower()
+    if not host:
+        return False
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def current_git_commit(root: Path | None = None) -> str | None:
+    """지정 경로의 현재 Git HEAD 커밋 해시를 반환하며, Git 불가 환경에서는 None을 반환한다."""
+    cwd = Path(root) if root is not None else Path.cwd()
+    if not cwd.exists():
+        return None
+    try:
+        completed = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=str(cwd),
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if completed.returncode != 0:
+        return None
+    commit = completed.stdout.strip()
+    return commit or None
+
+
+def build_run_metadata(
+    *,
+    run_id: str | None = None,
+    split: str | None = None,
+    ids: Iterable[int] | None = None,
+    ids_sha256: str | None = None,
+    code_commit: str | None = None,
+    git_root: Path | None = None,
+    model_meta: dict[str, Any] | None = None,
+    config: dict[str, Any] | None = None,
+    extra: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """평가·실험 실행의 표준 추적 메타데이터(run_id, code_commit, ids_sha256 등)를 구성한다."""
+    resolved_commit = code_commit if code_commit is not None else current_git_commit(git_root)
+    resolved_ids_sha = ids_sha256
+    if resolved_ids_sha is None and ids is not None:
+        resolved_ids_sha = digest(list(ids))
+
+    metadata: dict[str, Any] = {
+        "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "code_commit": resolved_commit,
+    }
+    if run_id is not None:
+        metadata["run_id"] = run_id
+    if split is not None:
+        metadata["split"] = split
+    if resolved_ids_sha is not None:
+        metadata["ids_sha256"] = resolved_ids_sha
+    if model_meta is not None:
+        metadata["model_meta"] = model_meta
+    if config is not None:
+        metadata["config"] = config
+    if extra:
+        metadata.update(extra)
+    return metadata

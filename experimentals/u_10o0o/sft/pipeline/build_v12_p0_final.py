@@ -8,26 +8,21 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import re
-import sys
 from typing import Any
 import zipfile
 
 PIPELINE_DIR = Path(__file__).resolve().parent
 ROOT = PIPELINE_DIR.parents[3]
-for _p in (str(ROOT), str(PIPELINE_DIR)):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
-
-from build_v11_final import (  # noqa: E402
+from experimentals.u_10o0o.sft.pipeline.build_v11_final import (
     DEV1_KEY_PATH,
     _build_test200_inference_inputs,
     _save_overwrite,
     _write_jsonl,
 )
-from build_v6_targeted import _build_dev_records  # noqa: E402
-from src.baseline import build_oracle_messages, load_baseline  # noqa: E402
-from src.corpus import load_train_dev_corpus  # noqa: E402
-from src.evaluation import load, require, rows, text_hash  # noqa: E402
+from experimentals.u_10o0o.sft.pipeline.build_v6_targeted import _build_dev_records
+from src.baseline import build_oracle_messages, load_baseline
+from src.corpus import load_train_dev_corpus
+from src.evaluation import load, require, rows, text_hash
 
 V12_DEFAULT_OUT = ROOT / "data/experiments/u_10o0o/u_10o0o_sft_v12_p0_final"
 V6_ERR_PATH = (

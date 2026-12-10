@@ -9,15 +9,11 @@ import math
 from pathlib import Path
 import random
 import shutil
-import sys
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[4]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-from src.baseline import load_baseline, validate_run_manifest  # noqa: E402
-from src.evaluation import load, require, rows, save_new  # noqa: E402
+from src.baseline import load_baseline, validate_run_manifest
+from src.evaluation import load, require, rows, save_new
 
 
 def encode_example(tokenizer, messages, answer, *, max_seq_length, thinking=False):

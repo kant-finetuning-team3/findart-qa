@@ -11,7 +11,6 @@ import threading
 import time
 from typing import Any, TypedDict
 
-from dotenv import load_dotenv
 from langgraph.graph import END, StateGraph
 
 from experimentals.u_10o0o.rag.adaptive_crag.hybrid_retriever import (
@@ -29,8 +28,7 @@ from experimentals.u_10o0o.rag.adaptive_crag.tools_v2 import (
     PrecisionToolExecutor,
     build_precision_tool_schemas,
 )
-
-load_dotenv(override=False)
+from src.evaluation import is_loopback_url
 
 _PRECISION_SYSTEM_INSTRUCTIONS = (
     "당신은 한국어 기업공시(FinDart) 정밀 근거 발췌 오케스트레이터입니다. "
@@ -91,6 +89,7 @@ class PrecisionToolClient:
         cache_dir: Path | None = None,
         max_output_tokens: int = 1400,
         api_key: str | None = None,
+        base_url: str | None = None,
         transport: Any | None = None,
     ) -> None:
         self.model = model
@@ -99,6 +98,7 @@ class PrecisionToolClient:
             self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.max_output_tokens = int(max_output_tokens)
         self._api_key = api_key or os.environ.get("OPENAI_API_KEY")
+        self._base_url = base_url
         self._client = None
         self._lock = threading.Lock()
         self._transport = transport
@@ -107,12 +107,21 @@ class PrecisionToolClient:
     def _get_client(self) -> Any:
         with self._lock:
             if self._client is None:
+                import httpx
                 from openai import OpenAI
 
                 key = self._api_key or os.environ.get("OPENAI_API_KEY")
                 if not key:
                     raise RuntimeError("OPENAI_API_KEY가 필요합니다.")
-                self._client = OpenAI(api_key=key)
+                client_kwargs: dict[str, Any] = {"api_key": key}
+                resolved_base_url = self._base_url or os.environ.get("OPENAI_BASE_URL")
+                if resolved_base_url:
+                    resolved_base_url_str = str(resolved_base_url)
+                    client_kwargs["base_url"] = resolved_base_url_str
+                    if is_loopback_url(resolved_base_url_str):
+                        # 로컬 루프백 서버 호출은 시스템 HTTP_PROXY 영향을 받지 않도록 우회한다.
+                        client_kwargs["http_client"] = httpx.Client(trust_env=False)
+                self._client = OpenAI(**client_kwargs)
             return self._client
 
     def call_step(
@@ -125,9 +134,7 @@ class PrecisionToolClient:
     ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         """단일 도구 추론 스텝을 호출해 출력 항목 목록과 지연·토큰 텔레메트리를 반환한다."""
         tool_choice: Any = (
-            {"type": "function", "name": "commit_evidence"}
-            if force_commit
-            else "required"
+            {"type": "function", "name": "commit_evidence"} if force_commit else "required"
         )
         token_limit = (
             max(self.max_output_tokens, 2400)
@@ -179,9 +186,7 @@ class PrecisionToolClient:
                 kwargs["include"] = ["reasoning.encrypted_content"]
 
             resp = client.responses.create(**kwargs)
-            output_items = [
-                item.model_dump(exclude_none=True) for item in (resp.output or ())
-            ]
+            output_items = [item.model_dump(exclude_none=True) for item in (resp.output or ())]
             usage_obj = getattr(resp, "usage", None)
             usage = {
                 "input_tokens": getattr(usage_obj, "input_tokens", 0) or 0,
@@ -397,7 +402,9 @@ class PrecisionSpanWorkflow:
         telem["luna_calls"] = telem.get("luna_calls", 0) + 1
         telem["input_tokens"] = telem.get("input_tokens", 0) + meta.get("input_tokens", 0)
         telem["output_tokens"] = telem.get("output_tokens", 0) + meta.get("output_tokens", 0)
-        telem["reasoning_tokens"] = telem.get("reasoning_tokens", 0) + meta.get("reasoning_tokens", 0)
+        telem["reasoning_tokens"] = telem.get("reasoning_tokens", 0) + meta.get(
+            "reasoning_tokens", 0
+        )
         telem["luna_latency_ms"] = round(
             telem.get("luna_latency_ms", 0.0) + meta.get("latency_ms", 0.0), 2
         )
@@ -501,9 +508,7 @@ class PrecisionSpanWorkflow:
 
         sr = state["search_result"]
         all_ret_ids = (
-            executor.all_retrieved_ids[:5]
-            if executor is not None
-            else sr["retrieved_document_ids"]
+            executor.all_retrieved_ids[:5] if executor is not None else sr["retrieved_document_ids"]
         )
         committed = state.get("committed")
         opts = state.get("run_options") or {}
@@ -547,8 +552,7 @@ class PrecisionSpanWorkflow:
                     chosen_did = evidences[0].get("doc_id")
                     top1_did = sr["candidates"][0].document_id
                     strong_consensus = chosen_did == top1_did and (
-                        sr.get("consensus_top1", False)
-                        or sr.get("bm25_margin_gap", 0.0) >= 0.08
+                        sr.get("consensus_top1", False) or sr.get("bm25_margin_gap", 0.0) >= 0.08
                     )
                     if not strong_consensus:
                         confidence = "medium"

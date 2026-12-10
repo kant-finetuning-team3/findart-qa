@@ -8,47 +8,48 @@ import json
 import os
 from pathlib import Path
 import re
-import sys
 import threading
 import time
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.request import ProxyHandler, Request, build_opener, urlopen
 
 from dotenv import load_dotenv
 
-ROOT = Path(__file__).resolve().parents[4]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-from experimentals.u_10o0o.rag.adaptive_crag.graph import AdaptiveCRAGWorkflow  # noqa: E402
-from experimentals.u_10o0o.rag.adaptive_crag.hybrid_retriever import (  # noqa: E402
+from experimentals.u_10o0o.rag.adaptive_crag.graph import AdaptiveCRAGWorkflow
+from experimentals.u_10o0o.rag.adaptive_crag.hybrid_retriever import (
     HybridContextualRetriever,
 )
-from experimentals.u_10o0o.rag.adaptive_crag.luna_client import LunaClient  # noqa: E402
-from experimentals.u_10o0o.rag.adaptive_crag.precision_graph import (  # noqa: E402
+from experimentals.u_10o0o.rag.adaptive_crag.precision_graph import (
     PrecisionSpanWorkflow,
     PrecisionToolClient,
 )
-from experimentals.u_10o0o.rag.adaptive_crag.semantic_indexer import (  # noqa: E402
+from experimentals.u_10o0o.rag.adaptive_crag.run_retrieval_sweep import (
+    write_run_metadata,
+)
+from experimentals.u_10o0o.rag.adaptive_crag.semantic_indexer import (
     load_or_build_semantic_db,
 )
-from experimentals.u_10o0o.rag.adaptive_crag.structure_db import (  # noqa: E402
+from experimentals.u_10o0o.rag.adaptive_crag.structure_db import (
     StructureCatalog,
 )
-from src.evaluation.calibration import render_calibrated_prompt  # noqa: E402
-from src.evaluation.catalog import checked_ids, corpus  # noqa: E402
-from src.evaluation.constants import (  # noqa: E402
+from src.evaluation import is_loopback_url
+from src.evaluation.calibration import render_calibrated_prompt
+from src.evaluation.catalog import checked_ids, corpus
+from src.evaluation.constants import (
     get_config_dir,
     load_calibration_anchors,
     load_policy,
     load_pure_judge_prompt,
 )
-from src.evaluation.grading import grade_pure_llm  # noqa: E402
-from src.evaluation.io import digest, load, text_hash  # noqa: E402
-from src.evaluation.packet import verify_packet  # noqa: E402
-from src.postthink import strip_think_tags  # noqa: E402
-from src.rag import BM25RetrieverAssembler  # noqa: E402
+from src.evaluation.grading import grade_pure_llm
+from src.evaluation.io import digest, load, text_hash
+from src.evaluation.packet import verify_packet
+from src.postthink import strip_think_tags
+from src.rag import BM25RetrieverAssembler
+from src.rag.crag.luna_client import LunaClient
+
+ROOT = Path(__file__).resolve().parents[4]
 
 
 def _write_jsonl(path: Path, records: list[dict[str, Any]]) -> None:
@@ -139,7 +140,9 @@ def export_comparison_suite(args: argparse.Namespace) -> None:
             "question": q,
             "arm": "H3_HighRecall",
             "messages": p3["messages"],
-            "contexts": [{"document_id": c["document_id"], "text": c["text"]} for c in p3["contexts"]],
+            "contexts": [
+                {"document_id": c["document_id"], "text": c["text"]} for c in p3["contexts"]
+            ],
             "context_sha256": p3["context_sha256"],
             "retrieved_document_ids": p3["retrieved_document_ids"],
             "generation_mode": o3["generation_mode"],
@@ -164,7 +167,9 @@ def export_comparison_suite(args: argparse.Namespace) -> None:
             "question": q,
             "arm": f"{arm_prefix}_{args.h5_effort}",
             "messages": p5["messages"],
-            "contexts": [{"document_id": c["document_id"], "text": c["text"]} for c in p5["contexts"]],
+            "contexts": [
+                {"document_id": c["document_id"], "text": c["text"]} for c in p5["contexts"]
+            ],
             "context_sha256": p5["context_sha256"],
             "retrieved_document_ids": p5["retrieved_document_ids"],
             "generation_mode": o5["generation_mode"],
@@ -186,6 +191,14 @@ def export_comparison_suite(args: argparse.Namespace) -> None:
     _write_jsonl(p_h3, h3_rows)
     _write_jsonl(p_h5_bal, h5_bal_rows)
     _write_jsonl(p_h5_tight, h5_tight_rows)
+    write_run_metadata(
+        out_dir,
+        run_id=out_dir.name,
+        split=args.split,
+        ids=qids,
+        config={"config_path": args.config, "h5_effort": args.h5_effort},
+        extra={"script": "run_sft_endpoint_eval.py", "command": "export-suite"},
+    )
 
     print(f"4종 고정 입력 내보내기 완료 ({len(qids)}문항):", flush=True)
     print(f"  - H0 (기준선): {p_h0}", flush=True)
@@ -197,9 +210,7 @@ def export_comparison_suite(args: argparse.Namespace) -> None:
 _VLLM_INPUT_TOKENS_RE = re.compile(
     r"(?:passed|resulted in|request has)\s+(\d+)\s+(?:input\s+)?tokens", re.IGNORECASE
 )
-_VLLM_MAX_LEN_RE = re.compile(
-    r"maximum context length is\s+(\d+)\s+tokens", re.IGNORECASE
-)
+_VLLM_MAX_LEN_RE = re.compile(r"maximum context length is\s+(\d+)\s+tokens", re.IGNORECASE)
 _STAGE1_CHECKLIST_GUIDE = (
     "\n\n[추론 단계 필수 검증 체크리스트]\n"
     "1) 질문의 모든 세부 요구사항(원수치, 단위, 연결/별도 기준, 날짜, 법령·조문·시행일, '-' 표기, 원인·배경)을 항목별로 빠짐없이 점검하라.\n"
@@ -223,6 +234,11 @@ def _post_chat_once(
         method="POST",
     )
     try:
+        # 로컬 루프백 주소는 시스템 HTTP_PROXY 영향을 받지 않도록 ProxyHandler({})로 우회한다.
+        if is_loopback_url(endpoint):
+            opener = build_opener(ProxyHandler({}))
+            with opener.open(req, timeout=timeout) as resp:
+                return json.loads(resp.read().decode("utf-8")), None, resp.status
         with urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8")), None, resp.status
     except HTTPError as exc:
@@ -253,7 +269,10 @@ def _post_with_retry_and_clamp(
                 max_ctx = int(m_max.group(1)) if m_max else 8192
                 avail = max_ctx - in_toks - 16
                 if avail >= 64:
-                    cur_body = {**cur_body, "max_tokens": min(int(cur_body.get("max_tokens", 1024)), avail)}
+                    cur_body = {
+                        **cur_body,
+                        "max_tokens": min(int(cur_body.get("max_tokens", 1024)), avail),
+                    }
                     clamped = True
                     continue
             return None, err, clamped
@@ -287,9 +306,8 @@ def call_chat_endpoint(
     t0 = time.perf_counter()
 
     # 정식 2-Stage Post-Think (Base <think> -> LoRA continue_final_message 답변)
-    use_two_stage = (
-        thinking_mode == "postthink_b512g"
-        or (thinking_mode == "adaptive_postthink" and item_gen_mode == "b512g")
+    use_two_stage = thinking_mode == "postthink_b512g" or (
+        thinking_mode == "adaptive_postthink" and item_gen_mode == "b512g"
     )
     if use_two_stage:
         stage1_messages = [dict(m) for m in messages]
@@ -345,14 +363,17 @@ def call_chat_endpoint(
             }
         ch2 = (d2.get("choices") or [{}])[0]
         raw_ans = (ch2.get("message") or {}).get("content") or ""
-        answer = strip_think_tags(raw_ans.split("</think>", 1)[1] if "</think>" in raw_ans else raw_ans)
+        answer = strip_think_tags(
+            raw_ans.split("</think>", 1)[1] if "</think>" in raw_ans else raw_ans
+        )
         u1 = d1.get("usage") or {}
         u2 = d2.get("usage") or {}
         return {
             "status": "ok",
             "answer": answer,
             "finish_reason": ch2.get("finish_reason"),
-            "generated_tokens": (u1.get("completion_tokens") or 0) + (u2.get("completion_tokens") or 0),
+            "generated_tokens": (u1.get("completion_tokens") or 0)
+            + (u2.get("completion_tokens") or 0),
             "think_tokens": u1.get("completion_tokens"),
             "answer_tokens": u2.get("completion_tokens"),
             "prompt_tokens": u1.get("prompt_tokens"),
@@ -373,9 +394,7 @@ def call_chat_endpoint(
     elif thinking_mode == "b512g":
         body["chat_template_kwargs"] = {"enable_thinking": True}
     elif thinking_mode == "adaptive":
-        body["chat_template_kwargs"] = {
-            "enable_thinking": (item_gen_mode == "b512g")
-        }
+        body["chat_template_kwargs"] = {"enable_thinking": (item_gen_mode == "b512g")}
 
     data, err, clamped = _post_with_retry_and_clamp(endpoint, body, headers, timeout)
     elapsed_sec = round(time.perf_counter() - t0, 3)
@@ -402,7 +421,9 @@ def call_chat_endpoint(
         "prompt_tokens": usage.get("prompt_tokens"),
         "elapsed_sec": elapsed_sec,
         "max_tokens_clamped": clamped,
-        "effective_mode": "p0lock" if thinking_mode in {"p0lock", "adaptive_postthink"} else thinking_mode,
+        "effective_mode": "p0lock"
+        if thinking_mode in {"p0lock", "adaptive_postthink"}
+        else thinking_mode,
     }
 
 
@@ -507,6 +528,23 @@ def run_endpoint_inference(args: argparse.Namespace) -> None:
         preds = [_infer_one(it) for it in items]
 
     _write_jsonl(out_path, preds)
+    write_run_metadata(
+        out_path.parent,
+        run_id=args.run_name or out_path.parent.name,
+        ids=[int(p["question_id"]) for p in preds if "question_id" in p],
+        config={
+            "model": args.model,
+            "base_model": args.base_model,
+            "thinking_mode": args.thinking_mode,
+            "max_tokens": args.max_tokens,
+            "temperature": args.temperature,
+        },
+        extra={
+            "script": "run_sft_endpoint_eval.py",
+            "command": "infer",
+            "output_file": out_path.name,
+        },
+    )
     ok_cnt = sum(p["status"] == "ok" for p in preds)
     clamped_cnt = sum(bool(p.get("max_tokens_clamped")) for p in preds)
     print(
@@ -618,6 +656,17 @@ def run_luna_pure_judge(args: argparse.Namespace) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_obj = {"protocol": pack["protocol"], "judge": settings, "rows": rows}
     out_path.write_text(json.dumps(out_obj, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_run_metadata(
+        out_path.parent,
+        run_id=out_path.parent.name,
+        ids=[int(c["question_id"]) for c in ok_cases],
+        config={"judge_model": args.model, "revision": args.revision, "effort": args.effort},
+        extra={
+            "script": "run_sft_endpoint_eval.py",
+            "command": "judge-luna",
+            "output_file": out_path.name,
+        },
+    )
     print(
         f"채점 완료: {out_path} (ok={done['ok']}/{len(ok_cases)}, err={done['err']})",
         flush=True,
@@ -628,7 +677,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="4종 비교 입력 내보내기 및 배포 SFT 추론 CLI")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p_exp = sub.add_parser("export-suite", help="H0/H3/H5_Balanced/H5_UltraTight 4종 고정 비교 입력 JSONL 생성")
+    p_exp = sub.add_parser(
+        "export-suite", help="H0/H3/H5_Balanced/H5_UltraTight 4종 고정 비교 입력 JSONL 생성"
+    )
     p_exp.add_argument(
         "--config",
         default="experimentals/u_10o0o/rag/adaptive_crag/configs/experiments.json",
@@ -650,7 +701,9 @@ def main() -> None:
     p_inf.add_argument("--out", required=True, help="저장할 predictions.jsonl 경로")
     p_inf.add_argument("--run-name", default="")
     p_inf.add_argument("--env-file", default=".env", help="HF_CALL_TOKEN 등이 담긴 .env 경로")
-    p_inf.add_argument("--base-model", default="qwen3-14b-base", help="2-Stage Post-Think Stage-1 Base 모델명")
+    p_inf.add_argument(
+        "--base-model", default="qwen3-14b-base", help="2-Stage Post-Think Stage-1 Base 모델명"
+    )
     p_inf.add_argument("--think-budget", type=int, default=512)
     p_inf.add_argument("--answer-budget", type=int, default=768)
     p_inf.add_argument(
@@ -662,7 +715,14 @@ def main() -> None:
     p_inf.add_argument(
         "--thinking-mode",
         default="p0lock",
-        choices=["endpoint_default", "p0lock", "b512g", "adaptive", "postthink_b512g", "adaptive_postthink"],
+        choices=[
+            "endpoint_default",
+            "p0lock",
+            "b512g",
+            "adaptive",
+            "postthink_b512g",
+            "adaptive_postthink",
+        ],
     )
     p_inf.add_argument("--max-tokens", type=int, default=1024)
     p_inf.add_argument("--temperature", type=float, default=0.0)
@@ -672,8 +732,12 @@ def main() -> None:
     p_inf.add_argument("--limit", type=int, default=0)
     p_inf.add_argument("--resume", action="store_true")
 
-    p_jdg = sub.add_parser("judge-luna", help="공식 pure_llm 계약 기반 gpt-6-luna 병렬 블라인드 채점")
-    p_jdg.add_argument("--packet", required=True, help="scripts/evaluate.py prepare로 생성한 패킷 JSON")
+    p_jdg = sub.add_parser(
+        "judge-luna", help="공식 pure_llm 계약 기반 gpt-6-luna 병렬 블라인드 채점"
+    )
+    p_jdg.add_argument(
+        "--packet", required=True, help="scripts/evaluate.py prepare로 생성한 패킷 JSON"
+    )
     p_jdg.add_argument("--out", required=True, help="저장할 공식 reviews JSON 경로")
     p_jdg.add_argument("--cache", required=True, help="내용 주소 기반 캐시 디렉터리")
     p_jdg.add_argument("--env-file", default="", help="OPENAI_API_KEY가 담긴 .env 경로")

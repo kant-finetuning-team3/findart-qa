@@ -11,33 +11,28 @@ from pathlib import Path
 import random
 import re
 import shutil
-import sys
 import time
 from typing import Any
 
 PIPELINE_DIR = Path(__file__).resolve().parent
 ROOT = PIPELINE_DIR.parents[3]
-for _p in (str(ROOT), str(PIPELINE_DIR)):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
-
-from build_v10_hybrid_cot import format_hybrid_target  # noqa: E402
-from build_v11_final import (  # noqa: E402
+from experimentals.u_10o0o.sft.pipeline.build_v10_hybrid_cot import format_hybrid_target
+from experimentals.u_10o0o.sft.pipeline.build_v11_final import (
     V11_DEFAULT_OUT,
     encode_post_think_example,
 )
-from eval_adapter import resolve_adapter_path  # noqa: E402
-from merge_eval import merge_lora_adapters_on_disk  # noqa: E402
-from run_v9_breakthrough import (  # noqa: E402
+from experimentals.u_10o0o.sft.pipeline.eval_adapter import resolve_adapter_path
+from experimentals.u_10o0o.sft.pipeline.merge_eval import merge_lora_adapters_on_disk
+from experimentals.u_10o0o.sft.pipeline.run_v9_breakthrough import (
     _resolve_think_end_token_id,
     generate_v9_arm_predictions,
     parse_thinking_response,
     summarize_v9_runs,
     synthesize_routed_predictions,
 )
-from src.baseline import load_baseline, validate_run_manifest  # noqa: E402
-from src.evaluation import load, require, rows, save_new  # noqa: E402
-from train_eval import (  # noqa: E402
+from src.baseline import load_baseline, validate_run_manifest
+from src.evaluation import load, require, rows, save_new
+from experimentals.u_10o0o.sft.pipeline.train_eval import (
     aggregate_token_mean_metrics,
     compute_completion_ce_and_kl_sums,
     encode_example,

@@ -28,4 +28,4 @@ FinDart 원문과 발췌의 출처는 위 FinDartBench다. 데이터셋 라이�
 
 MultiHiertt는 금융보고서의 계층형 행·열 머리글과 표 밖의 설명을 함께 찾아야 하는 문항에 근거를 표시한다. 구조 보강 실험에서는 LG전자 H&A 상위 행과 금액·비율 하위 열을 각각 원문 위치에 연결하는 비교 사례로 적용했다. ConvFinQA는 금융 대화에서 앞 턴과 이어지는 수치 추론을 평가한다. 우리 실험에는 회사나 기간이 바뀔 때 무엇을 보존하고 무엇을 다시 찾아야 하는지 검사하는 사례를 사용했다. [MultiHiertt](https://aclanthology.org/2022.acl-long.454/) · [ConvFinQA](https://aclanthology.org/2022.emnlp-main.421/)
 
-실제 데이터로 확인한 수치와 재실행 결과는 [측정 기록](measurements.md)과 [구조 보강 결과](../company_resolution/report.md), 설계 선택의 배경은 [의사결정 기록](decision-history.md)에 있다.
+실제 데이터로 확인한 수치와 재실행 결과는 [측정 기록](measurements.md)과 [구조 보강 결과](../rag_company_resolution/report.md), 설계 선택의 배경은 [의사결정 기록](decision-history.md)에 있다.

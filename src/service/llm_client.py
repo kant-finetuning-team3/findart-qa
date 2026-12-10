@@ -11,12 +11,12 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import aclosing, suppress
 from dataclasses import dataclass, field
 from typing import Any, Literal, NamedTuple, Protocol, runtime_checkable
-from urllib.parse import urlparse
 
 import httpx
 import openai
 from openai import AsyncOpenAI
 
+from src.evaluation import is_loopback_url
 from src.postthink import format_stage2_think_prefix, strip_think_tags
 from src.service.config import ServiceSettings, ThinkingModeLiteral
 
@@ -26,13 +26,6 @@ _OPEN_THINK = "<think>"
 _CLOSE_THINK = "</think>"
 _STREAM_FALLBACK_STATUS_CODES = frozenset({400, 404, 405, 422, 501})
 _COLD_START_STATUS_CODES = frozenset({502, 503, 504})
-_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
-
-
-def _is_loopback_url(url: str) -> bool:
-    """URL 호스트가 로컬 루프백(127.0.0.1/localhost/::1)인지 판별한다."""
-    host = (urlparse(url).hostname or "").strip().lower()
-    return host in _LOOPBACK_HOSTS
 
 
 _CONTEXT_SAFETY_MARGIN = 32
@@ -586,7 +579,7 @@ class OpenAICompatTutorLLM:
             # 로컬 루프백 서버 호출은 시스템 HTTP_PROXY 영향을 받지 않도록 trust_env=False로 생성한다.
             http_client = (
                 httpx.AsyncClient(timeout=self.timeout_sec, trust_env=False)
-                if _is_loopback_url(self.base_url)
+                if is_loopback_url(self.base_url)
                 else None
             )
             self._owned_http_client = http_client

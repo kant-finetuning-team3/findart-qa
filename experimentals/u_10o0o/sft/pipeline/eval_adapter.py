@@ -5,18 +5,13 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 import shutil
-import sys
 from typing import Any
 
 PIPELINE_DIR = Path(__file__).resolve().parent
 ROOT = PIPELINE_DIR.parents[3]
-for _p in (str(ROOT), str(PIPELINE_DIR)):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
-
-from src.baseline import load_baseline  # noqa: E402
-from src.evaluation import load, require, rows, save_new  # noqa: E402
-from train_eval import generate_greedy_predictions  # noqa: E402
+from src.baseline import load_baseline
+from src.evaluation import load, require, rows, save_new
+from experimentals.u_10o0o.sft.pipeline.train_eval import generate_greedy_predictions
 
 
 def resolve_adapter_path(

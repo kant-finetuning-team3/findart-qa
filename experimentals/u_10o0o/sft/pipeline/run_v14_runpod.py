@@ -8,36 +8,31 @@ import json
 import math
 from pathlib import Path
 import random
-import sys
 import time
 from typing import Any
 
 PIPELINE_DIR = Path(__file__).resolve().parent
 ROOT = PIPELINE_DIR.parents[3]
-for _p in (str(ROOT), str(PIPELINE_DIR)):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
-
-from build_v11_final import encode_post_think_example  # noqa: E402
-from build_v13_final import has_ungrounded_company_prefix  # noqa: E402
-from build_v14_rag_postthink import V14_DEFAULT_OUT_DIR, V14_DEFAULT_SUITE  # noqa: E402
-from merge_eval import merge_lora_adapters_on_disk  # noqa: E402
-from run_v9_breakthrough import (  # noqa: E402
+from experimentals.u_10o0o.sft.pipeline.build_v11_final import encode_post_think_example
+from experimentals.u_10o0o.sft.pipeline.build_v13_final import has_ungrounded_company_prefix
+from experimentals.u_10o0o.sft.pipeline.build_v14_rag_postthink import V14_DEFAULT_OUT_DIR, V14_DEFAULT_SUITE
+from experimentals.u_10o0o.sft.pipeline.merge_eval import merge_lora_adapters_on_disk
+from experimentals.u_10o0o.sft.pipeline.run_v9_breakthrough import (
     _resolve_think_end_token_id,
     parse_thinking_response,
 )
-from run_v11_final_overnight import (  # noqa: E402
+from experimentals.u_10o0o.sft.pipeline.run_v11_final_overnight import (
     _attach_saved_lora_adapter,
     _load_base_4bit_model,
     _score_single_fact_proxy,
 )
-from run_v13_runpod import (  # noqa: E402
+from experimentals.u_10o0o.sft.pipeline.run_v13_runpod import (
     detect_repetition_loop,
     summarize_predictions_telemetry,
 )
-from src.baseline import load_baseline  # noqa: E402
-from src.evaluation import load, require, rows, save_new, text_hash  # noqa: E402
-from train_eval import (  # noqa: E402
+from src.baseline import load_baseline
+from src.evaluation import load, require, rows, save_new, text_hash
+from experimentals.u_10o0o.sft.pipeline.train_eval import (
     aggregate_token_mean_metrics,
     compute_completion_ce_and_kl_sums,
     extract_completion_span,

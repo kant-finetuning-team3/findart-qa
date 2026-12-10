@@ -720,7 +720,7 @@ def build_slides() -> list[str]:
     <div class="sm-arr">→</div>
     <div class="sm-step"><span class="sm-num mono">Act 3</span><strong>RAG 채택 · 회수</strong><span>8,192 돌파 · 4후보 A/B (10–12)</span></div>
     <div class="sm-arr">→</div>
-    <div class="sm-step"><span class="sm-num mono">Act 4</span><strong>서비스 · 시연</strong><span>5계층 구조 · 라이브 시연 (13–14)</span></div>
+    <div class="sm-step"><span class="sm-num mono">Act 4</span><strong>서비스 · 시연</strong><span>5계층 구조 · 시연 영상 (13–14)</span></div>
     <div class="sm-arr">→</div>
     <div class="sm-step"><span class="sm-num mono">Act 5</span><strong>정직한 회고</strong><span>Base 우위 · 협업 · 교훈 (15–17)</span></div>
   </div>
@@ -1527,7 +1527,7 @@ def build_slides() -> list[str]:
             stage_code="05",
             page_label="13 / 17",
             bridge=(
-                "ACT 4 · 서비스 · 라이브 시연",
+                "ACT 4 · 서비스 · 시연 영상",
                 "검증된 v14 모델과 H5 정밀 발췌 RAG를, 사용자가 실시간으로 묻고 공시 원문까지 검증할 수 있는 단일 서비스로 완결했습니다.",
             ),
             action_title_html=(
@@ -1629,43 +1629,43 @@ def build_slides() -> list[str]:
         )
     )
 
-    # ── SLIDE 13: LIVE DEMO CUE CARD ─────────────────────────────────────────
+    # ── SLIDE 14: DEMO VIDEO & LIVE TRYOUT LINK ──────────────────────────────
     slides.append(
         """
 <section class="slide slide-demo">
   <div class="demo-topbar">
-    <span class="cover-pill">ACT 4 · 라이브 시연 (약 3.5 ~ 4분)</span>
-    <span class="cover-date mono">LIVE · findart.29232923.xyz</span>
+    <span class="cover-pill">ACT 4 · 프로덕션 시연 영상 (9개 씬 · 5분 20초)</span>
+    <a class="demo-top-link mono" href="https://findart.29232923.xyz">직접 체험 · https://findart.29232923.xyz ↗</a>
   </div>
-  <h1 class="demo-title">[LIVE DEMO] FinDart QA 실시간 공시 질의 · 가드레일 · 증분 스튜디오 · Langfuse</h1>
-  <p class="demo-sub">실배포 <code>aicampusLLM/team03 (v14)</code> + <code>H5 정밀 발췌 RAG</code> + 905건 DART 공시 코퍼스 라이브 전환</p>
+  <h1 class="demo-title">[DEMO VIDEO] FinDart QA 실배포 시연 — 공시 질의 · 가드레일 · 증분 스튜디오 · Langfuse</h1>
+  <p class="demo-sub">실배포 <code>https://findart.29232923.xyz</code> (<code>aicampusLLM/team03 v14</code> + <code>H5 정밀 발췌 RAG</code> · 905건 공시) 1440×900 실녹화</p>
 
   <div class="demo-grid">
     <div class="demo-card">
       <div class="demo-num mono">01</div>
-      <div class="demo-h">빠른 답변 + 멀티턴 + 원문 검증</div>
-      <div class="demo-time mono">실측 6.0s · 7.6s</div>
-      <p class="demo-p"><code>빠른 답변(p0lock)</code>으로 HMM 컨테이너 매출 질의 → 회사명 생략 2턴 문맥 상속 → 우측 <strong>공시 원문 하이라이트 · 표 가로 스크롤</strong> 검증</p>
+      <div class="demo-h">빠른 답변 · 원문 검산 · 멀티턴</div>
+      <div class="demo-time mono">Scene 01–02 · 6.0s · 7.6s</div>
+      <p class="demo-p"><code>빠른 답변(p0lock)</code> HMM 컨테이너 매출(<code>10,147,727백만원</code>) → 우측 <strong>공시 원문 하이라이트 · 표 가로 스크롤</strong> → 회사명 생략 2턴 문맥 상속</p>
       <div class="demo-cue">
-        <div class="dc-lbl">라이브 입력 예시</div>
+        <div class="dc-lbl">영상 핵심 구간</div>
         <div class="dc-txt">"HMM의 당기 컨테이너 부문 매출액은 얼마인가요?"<br/>→ "그럼 벌크 부문과 합계 매출액도 알려주세요."</div>
       </div>
     </div>
     <div class="demo-card">
       <div class="demo-num mono">02</div>
-      <div class="demo-h">지능형 가드레일 3종</div>
-      <div class="demo-time mono">0.75s · 0.73s · 5.3s</div>
-      <p class="demo-p">① 순수 인사 즉시 안내 ② 모호 약칭 역질문(14B 미호출) ③ 코퍼스 외 질문 <strong>무환각 거절 + 출처 카드 자동 숨김</strong></p>
+      <div class="demo-h">지능형 질의 가드레일 4종</div>
+      <div class="demo-time mono">Scene 03 · 14B 미호출 단락</div>
+      <p class="demo-p">① <code>안녕하세요</code> 즉답 ② <code>SK→SK하이닉스</code> 원클릭 재개(<code>66.1조·55.7조</code>) ③ <code>심숭전자→삼성전자</code> 오타 교정 ④ <code>네이버</code> 무환각 기권</p>
       <div class="demo-cue">
         <div class="dc-lbl">관전 포인트</div>
-        <div class="dc-txt">불필요한 14B 호출 0회로 비용·지연 절감 · 근거 부재 시 <code>근거 부족</code> 배지 &amp; 출처 미노출</div>
+        <div class="dc-txt">불필요한 14B 호출 0회 단락 · 후보 칩 1클릭 자동 재개(발췌 2건) · 오타 교정 인라인 배너</div>
       </div>
     </div>
     <div class="demo-card">
       <div class="demo-num mono">03</div>
-      <div class="demo-h">정밀 분석 + F5 무중단 복구</div>
-      <div class="demo-time mono">2-Stage · Resumable SSE</div>
-      <p class="demo-p"><code>정밀 분석(2-Stage)</code> 전환 후 생성 도중 <strong>브라우저 새로고침(F5)</strong> → HttpOnly 세션 쿠키 기반 자동 스트림 재부착</p>
+      <div class="demo-h">정밀 분석 · F5 복구 · 중단</div>
+      <div class="demo-time mono">Scene 04 · 2-Stage · SSE</div>
+      <p class="demo-p"><code>정밀 분석(2-Stage)</code> 기아 생산실적 생성 중 <strong>브라우저 새로고침(F5)</strong> → HttpOnly 세션 쿠키 기반 무중단 스트림 재부착 및 즉시 <code>중단</code></p>
       <div class="demo-cue">
         <div class="dc-lbl">관전 포인트</div>
         <div class="dc-txt">브라우저 대화 비저장 · URL <code>?thread=&lt;id&gt;</code> 동기화 및 백그라운드 Run 끊김 없는 복구</div>
@@ -1673,19 +1673,19 @@ def build_slides() -> list[str]:
     </div>
     <div class="demo-card">
       <div class="demo-num mono">04</div>
-      <div class="demo-h">점검 모드 진단 &amp; Langfuse</div>
-      <div class="demo-time mono">온디맨드 진단 조회</div>
-      <p class="demo-p"><code>점검 모드</code> ON → 일반 모드 완료 턴 진단 복원: <strong>검색(Luna) vs 생성(TTFT·Decode) 비중</strong>, <code>&lt;think&gt;</code> 원문, <strong>Langfuse 6-Span 딥링크</strong></p>
+      <div class="demo-h">PIN 보안 · 진단 · Langfuse</div>
+      <div class="demo-time mono">Scene 05 · 온디맨드 진단</div>
+      <p class="demo-p">프로덕션 PIN 인증(오답 403 차단 → 통과) → <strong>검색(Luna) vs 생성(TTFT·Decode) 비중</strong>, <code>&lt;think&gt;</code> 원문, <strong>Langfuse 6-Span 딥링크</strong></p>
       <div class="demo-cue">
         <div class="dc-lbl">관전 포인트</div>
-        <div class="dc-txt">PII 마스킹된 6단계 스팬 · <code>qwen3-14b-postthink-v14</code> 모델 버전·처리시간 실시간 확인</div>
+        <div class="dc-txt">일반↔점검 모드 보안 분리 · PII 마스킹 6단계 스팬 · <code>qwen3-14b-postthink-v14</code> 실시간 추적</div>
       </div>
     </div>
     <div class="demo-card demo-card-hi">
       <div class="demo-num mono">05</div>
-      <div class="demo-h">Document Studio 실시간 증분</div>
-      <div class="demo-time mono">반영 0.81s → 답변 4.5s</div>
-      <p class="demo-p">재기동 없이 신규 공시 등록(단건 임베딩 &amp; 인덱스 자동 갱신) → <strong>즉시 채팅 정확 답변</strong> → 삭제 시 Base 905건 무손상 원복</p>
+      <div class="demo-h">증분 스튜디오 · 모바일 UI</div>
+      <div class="demo-time mono">Scene 06–09 · 0.81s → 4.5s</div>
+      <p class="demo-p">재기동 없이 신규 공시 등록(단건 증분 임베딩) → <strong>즉시 채팅 정확 답변</strong> → 삭제 시 Base 905건 원복 · 스레드 정리 · 모바일(<code>420×880</code>)</p>
       <div class="demo-cue">
         <div class="dc-lbl">관전 포인트</div>
         <div class="dc-txt">Base 905건 불변 + SQLite Overlay 증분 아키텍처 — 서버 무중단 신규 공시 즉시 반영</div>
@@ -1694,7 +1694,10 @@ def build_slides() -> list[str]:
   </div>
 
   <div class="demo-footer">
-    <span>※ 라이브 시연 환경: <code>https://findart.29232923.xyz</code> · 수록 공시 905건 (10개 발행사 · 100종 공시 유형)</span>
+    <div class="demo-actions">
+      <a class="demo-cta demo-cta-primary" href="https://github.com/user-attachments/assets/ec8c9a02-53e1-4091-808a-79bb08ab0455">▶ 시연 영상 보기 (5분 20초 · MP4) ↗</a>
+      <a class="demo-cta demo-cta-secondary mono" href="https://findart.29232923.xyz">실서비스 직접 체험 · https://findart.29232923.xyz ↗</a>
+    </div>
     <span class="mono">14 / 17</span>
   </div>
 </section>
@@ -1708,7 +1711,7 @@ def build_slides() -> list[str]:
             page_label="15 / 17",
             bridge=(
                 "ACT 5 · 정직한 회고 · 완결",
-                "라이브 시연처럼 잘 동작하는 지점뿐 아니라, 파인튜닝이 기본 모델보다 약했던 사례와 한계도 정직하게 해부합니다.",
+                "시연 영상에서 확인한 강점뿐 아니라, 파인튜닝이 기본 모델보다 약했던 사례와 한계도 정직하게 해부합니다.",
             ),
             action_title_html=(
                 "기본 모델(Base)이 더 나았던 <span>2가지 사례와 원인</span>을 규명하고, "
@@ -1909,9 +1912,10 @@ def build_slides() -> list[str]:
     <div class="card closing-box">
       <div class="cb-title">감사합니다 · Q&amp;A</div>
       <div class="cb-links mono">
-        <div><strong>Live Demo:</strong> https://findart.29232923.xyz</div>
-        <div><strong>GitHub Repo:</strong> github.com/kant-finetuning-team3/findart-qa</div>
-        <div><strong>HF Adapter:</strong> aicampusLLM/team03 @ 622d4cd86939d3f242722c28030d84564f2be809</div>
+        <div><strong>Live Service (체험):</strong> <a href="https://findart.29232923.xyz">https://findart.29232923.xyz</a></div>
+        <div><strong>Demo Video (5m 20s):</strong> <a href="https://github.com/user-attachments/assets/ec8c9a02-53e1-4091-808a-79bb08ab0455">시연 영상 MP4 보기 ↗</a></div>
+        <div><strong>GitHub Repo:</strong> <a href="https://github.com/kant-finetuning-team3/findart-qa">github.com/kant-finetuning-team3/findart-qa</a></div>
+        <div><strong>HF Adapter:</strong> <a href="https://huggingface.co/aicampusLLM/team03/commit/622d4cd86939d3f242722c28030d84564f2be809">aicampusLLM/team03 @ 622d4cd8</a></div>
       </div>
     </div>
   </div>
@@ -2172,7 +2176,7 @@ make check</pre>
             page_label="Appendix A5 / A5",
             action_title_html=(
                 "[부록 A5] 프로덕션 <span>보안 · 2계층 설정 · CI/CD</span> 스펙 및 "
-                "라이브 시연 장애 대비 실측치"
+                "시연 영상 실측 검증 요약"
             ),
             source_note="configs/service/ · deployment/ · .github/workflows/ci.yml",
             body_html="""
@@ -2198,21 +2202,21 @@ make check</pre>
   </div>
 
   <div class="card card-accent">
-    <div class="card-title">라이브 시연 장애 대비 — 브라우저 사전 검증 실측 요약 (2026-12-10)</div>
+    <div class="card-title">프로덕션 시연 실측 검증 요약 (2026-12-10 · <code>findart.29232923.xyz</code>)</div>
     <table class="tbl compact">
       <thead><tr><th>시연 시나리오</th><th class="num">실측 시간</th><th>검증된 출력 및 UI 동작</th></tr></thead>
       <tbody>
         <tr><td><strong>HMM 컨테이너 매출 (<code>p0lock</code>)</strong></td><td class="num mono"><strong>6.0s</strong></td><td><code>10,147,727백만원</code> · <code>HMM 사업보고서 1~36행</code> 하이라이트</td></tr>
         <tr><td><strong>2턴 벌크·합계 (회사 생략)</strong></td><td class="num mono"><strong>7.57s</strong></td><td><code>1,337,434백만원</code> / <code>11,700,224백만원</code> · HMM 문맥 상속</td></tr>
         <tr><td><strong>가드레일 ① 일상 발화</strong></td><td class="num mono"><strong>0.75s</strong></td><td><code>안내</code> 배지 · 14B 미호출 즉시 응답</td></tr>
-        <tr><td><strong>가드레일 ② 모호 역질문</strong></td><td class="num mono"><strong>0.73s</strong></td><td><code>추가 확인 필요</code> · 14B 미호출 즉시 응답</td></tr>
-        <tr><td><strong>가드레일 ③ 코퍼스 외 거절</strong></td><td class="num mono"><strong>5.30s</strong></td><td><code>근거 부족</code> · 출처 카드 자동 숨김</td></tr>
+        <tr><td><strong>가드레일 ② 약칭 원클릭 재개</strong></td><td class="num mono"><strong>7.7s</strong></td><td><code>SK→SK하이닉스</code> 연결 <code>66,192,960백만원</code> · 발췌 2건</td></tr>
+        <tr><td><strong>가드레일 ③·④ 오타·미보유</strong></td><td class="num mono"><strong>자동</strong></td><td><code>심숭전자→삼성전자</code> 배너 보정 · <code>네이버</code> 무환각 기권</td></tr>
         <tr><td><strong>Document Studio 증분 등록</strong></td><td class="num mono"><strong>0.81s</strong></td><td>단건 임베딩 반영 → 즉시 채팅 정확 답변 <strong>4.50s</strong></td></tr>
         <tr><td><strong>F5 새로고침 스트림 복구</strong></td><td class="num mono"><strong>자동</strong></td><td><code>GET /api/v1/chat/runs/{id}/stream?after=0</code> 무중단 재부착</td></tr>
       </tbody>
     </table>
     <p class="small-note" style="margin-top:10px;">
-      ※ 1인 채팅 기준 <code>p0lock</code> 6–8초, <code>b512g</code> 20–45초(HF 14B 비중 85–90%). 라이브 시연 직전 1회 워밍업 권장.
+      ※ 1인 채팅 기준 <code>p0lock</code> 6–8초, <code>b512g</code> 20–45초(HF 14B 비중 85–90%). 배포 URL에서 누구나 직접 체험 가능.
     </p>
   </div>
 </div>
@@ -3291,6 +3295,7 @@ code {{
   background: rgba(255,255,255,0.16);
   color: #ffffff;
   font-size: 0.9em;
+  white-space: nowrap;
 }}
 .demo-cue {{
   margin-top: auto;
@@ -3327,6 +3332,40 @@ code {{
 }}
 .demo-footer code {{
   background: rgba(255,255,255,0.14);
+  color: #ffffff;
+}}
+.demo-top-link {{
+  display: inline-block;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-decoration: none;
+}}
+.demo-actions {{
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}}
+.demo-cta {{
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 14px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+}}
+.demo-cta-primary {{
+  background: #ffffff;
+  color: {NAVY};
+}}
+.demo-cta-secondary {{
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.35);
   color: #ffffff;
 }}
 
@@ -3456,11 +3495,16 @@ code {{
   margin-bottom: 8px;
 }}
 .cb-links {{
-  font-size: 11.5px;
-  line-height: 1.65;
+  font-size: 11px;
+  line-height: 1.55;
   color: #d6e6ee;
 }}
 .cb-links strong {{ color: #ffffff; }}
+.cb-links a {{
+  color: #93c5d8;
+  text-decoration: none;
+  border-bottom: 1px solid rgba(147, 197, 216, 0.45);
+}}
 
 /* Code block in Appendix A1 */
 .code-box {{

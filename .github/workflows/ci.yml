@@ -112,8 +112,15 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check deployment script syntax
-        run: bash -n deployment/deploy_my_cloud.sh
+      - name: Check deployment script syntax and dry-run smoke
+        run: |
+          set -euo pipefail
+          test -x deployment/deploy_my_cloud.sh
+          bash -n deployment/deploy_my_cloud.sh
+          tmp_db="$(mktemp)"
+          trap 'rm -f "${tmp_db}"' EXIT
+          dry_out="$(deployment/deploy_my_cloud.sh --host my-cloud --remote-dir /opt/findart-qa/app --sync-semantic-db "${tmp_db}" --dry-run)"
+          grep -q "catalog_v2.sqlite3" <<<"${dry_out}"
 
       - name: Validate compose YAML and container security invariants
         run: |

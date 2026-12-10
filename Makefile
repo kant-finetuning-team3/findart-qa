@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup dev dev-mock server server-dev server-mock web-dev web-build lint format test test-e2e check verify-hf verify-hf-mock
+.PHONY: help setup dev dev-mock server server-dev server-mock web-dev web-build lint format test test-e2e check-key check verify-hf verify-hf-mock
 
 API_PORT ?= 8001
 UVICORN_RELOAD_ARGS := --reload --reload-dir src --reload-dir configs/service --reload-include "*.py" --reload-include "*.yaml"
@@ -74,12 +74,19 @@ test: ## 전체 테스트 실행 (공용 회귀 + 서비스 + 프론트엔드)
 test-e2e: web-build ## Playwright 브라우저 E2E 스모크 강제 실행 (FINDART_REQUIRE_E2E=1)
 	FINDART_REQUIRE_E2E=1 uv run python -m unittest tests_service/test_e2e_demo_smoke.py -v
 
+check-key: ## 공식 채점표·원천 데이터 무결성 검증 (data/prepared/ 필요)
+	uv run python scripts/evaluate.py check-key
+
 check: lint web-build ## 전체 검증 (Ruff 린트·포맷 + 프론트 타입체크·빌드 + 전체 테스트 + 채점표 무결성)
 	npm --prefix web run typecheck
 	uv run python -m unittest discover -s tests -v
 	uv run python -m unittest discover -s tests_service -v
 	npm --prefix web test
-	uv run python scripts/evaluate.py check-key
+	@if [ -d data/prepared ]; then \
+	  uv run python scripts/evaluate.py check-key; \
+	else \
+	  echo "[check] data/prepared/ 없음(클린 워크트리/CI) — check-key 생략 (데이터 검증: make check-key)"; \
+	fi
 
 verify-hf-mock: ## HF vLLM 4대 검증 CLI (로컬 모의 서버)
 	uv run python scripts/verify_live_hf_endpoint.py --mock-local

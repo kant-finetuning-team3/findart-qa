@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 from scripts.evaluate import main as evaluate_main
 from src.evaluation import (
+    CONFIG,
     FAIL,
     FULL,
     PARTIAL,
@@ -102,12 +103,19 @@ class SharedPureJudgeCalibrationTest(unittest.TestCase):
         self.assertTrue(anchor_ids <= cal_pool)
         self.assertTrue(anchor_ids.isdisjoint(test_pool))
 
-        # 각 앵커가 유효한 등급과 정답 팩트 스키마를 갖추었는지 검증한다.
+        # 각 앵커가 유효한 등급·정답 팩트 스키마를 갖추고 공식 answer-key.json과 일치하는지 검증한다.
+        answer_key_by_id = {
+            item["question_id"]: item for item in load(CONFIG / "answer-key.json")["items"]
+        }
         valid_grades = {FULL, PARTIAL, FAIL}
         for item in anchors:
+            qid = item["question_id"]
             self.assertIn(item["human"]["grade"], valid_grades)
             self.assertIsInstance(item["key"]["facts"], list)
             self.assertGreater(len(item["key"]["facts"]), 0)
+            self.assertIn(qid, answer_key_by_id)
+            self.assertEqual(item["key"]["facts"], answer_key_by_id[qid]["facts"])
+            self.assertEqual(item["key"].get("notes"), answer_key_by_id[qid].get("notes"))
 
         self.assertIn("thresholds", policy)
         self.assertIsInstance(prompt, str)

@@ -528,7 +528,7 @@ class ServiceConfigSeparationTest(unittest.TestCase):
         self.assertIsInstance(copied.secrets.hf_call_token, SecretStr)
 
     def test_rag_openai_clients_ignore_ambient_openai_base_url(self) -> None:
-        """OpenAIDenseEncoder와 LunaClient는 명시적 base_url 없이 주변 OPENAI_BASE_URL을 읽지 않아야 한다."""
+        """OpenAIDenseEncoder·LunaClient·PrecisionToolClient는 명시적 base_url 없이 주변 OPENAI_BASE_URL을 읽지 않아야 한다."""
         import os
         from unittest.mock import patch
 
@@ -536,6 +536,7 @@ class ServiceConfigSeparationTest(unittest.TestCase):
 
         from src.rag.crag.encoders import OpenAIDenseEncoder
         from src.rag.crag.luna_client import LunaClient
+        from src.rag.crag.precision_graph import PrecisionToolClient
 
         captured_kwargs: list[dict[str, object]] = []
 
@@ -550,8 +551,10 @@ class ServiceConfigSeparationTest(unittest.TestCase):
             OpenAIDenseEncoder({"model": "text-embedding-3-small"}, api_key="sk-test-enc")
             luna = LunaClient(api_key="sk-test-luna")
             luna._get_client()
+            precision = PrecisionToolClient(api_key="sk-test-prec")
+            precision._get_client()
 
-        self.assertEqual(len(captured_kwargs), 2)
+        self.assertEqual(len(captured_kwargs), 3)
         for kwargs in captured_kwargs:
             self.assertNotIn("base_url", kwargs)
 

@@ -9,4 +9,4 @@
 - **파사드 최소화 & 채점 호환**: `src/evaluation/` 수정 시 `from src.evaluation import ...` 및 등록된 하위 호환 파사드(`src/evaluation_reports.py`, re-export 전용) 계약을 유지하되, 신규 파사드를 임의로 추가하지 않는다.
 - **설정·비밀·런타임 경계**: 서비스 설정(`src/service/config.py`)은 2계층 YAML(`configs/service/*.yaml`, `extra="forbid"`)과 6키 비밀 전용 `.env`만 허용하며, 런타임 상태는 `runtime/`에 둔다.
 - **한국어 주석·docstring**: `src/`, `tests/`, `tests_service/`의 모든 모듈·함수·클래스 docstring과 `#` 주석은 한국어로 작성한다.
-- **수정 후 필수 검증**: `uv run python -m unittest discover -s tests -v`, `uv run python -m unittest discover -s tests_service -v`, `make check`(`make lint` 포함) 통과 및 변경된 구조가 있으면 `docs/architecture.md`·`README.md` 동시 갱신.
+- **수정 후 필수 검증 및 Doc Ownership**: `uv run python -m unittest discover -s tests -v`, `uv run python -m unittest discover -s tests_service -v`, `make check`(`make lint` 포함)를 통과한다. `docs/architecture.md`는 모듈 책임·공개 API/스키마/설정 계약 변경 시에만, `README.md`는 최상위 구조·실행/검증 명령·필수 설정·문서 인덱스 변경 시에만 갱신하며 UI 폴리싱·파서 엣지케이스·내부 리팩토링은 생략한다(append-only 누적 금지).

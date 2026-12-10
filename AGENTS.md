@@ -26,7 +26,8 @@
 
 ## 5. 작업 완료 전 필수 체크
 - **한국어 주석 규약**: `src/`, `scripts/`, `tests/`, `tests_service/` 및 활성 개인 트랙의 모든 코드 주석(`#`)과 docstring은 한국어로 작성한다(`tests/test_repo_conventions.py`로 자동 검사).
-- `src/`/`scripts/`/`configs/`/`web/`/`deployment/` 수정 시 `make check` 통과 확인 및 관련 `docs/`/`README.md` 동시 갱신.
+- `src/`/`scripts/`/`configs/`/`web/`/`deployment/` 수정 시 `make check` 통과를 확인한다.
+- **Doc Ownership 경계 (append-only 누적 금지)**: `README.md`는 최상위 구조·실행/검증 명령·필수 설정·문서 인덱스 변경 시에만, `docs/architecture.md`는 모듈 책임·공개 API/스키마/설정 계약 변경 시에만 갱신한다(단순 UI/CSS 폴리싱·파서 엣지케이스·내부 리팩토링은 생략).
 - 문서 링크·파일 경로 변경 시 깨진 상대경로·`#anchor` 마크다운 링크가 없는지 확인.
 
 ## 참고 문서

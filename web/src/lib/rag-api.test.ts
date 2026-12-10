@@ -4,6 +4,7 @@ import {
   ChatDiagnosticsSchema,
   ChatRunCancelResponseSchema,
   ChatRunCreateResponseSchema,
+  ChatStatusSchema,
   DEFAULT_PUBLIC_THINKING_PRESET,
   DocumentResponseSchema,
   HEALTH_POLL_INTERVAL_MS,
@@ -33,6 +34,7 @@ import {
   getHealthRefetchInterval,
   isLineRangeOverlapping,
   isPublicThinkingPreset,
+  mapChatStatusToRagStatus,
   mapSourcesToCitations,
   mapThreadTurnToRagChatTurn,
   mergeThreadDiagnosticsIntoTurns,
@@ -1348,4 +1350,117 @@ test("mapThreadTurnToRagChatTurn maps finished, running, cancelled, error, and f
   assert.equal(failed.statusLabel, "답변 생성 실패");
   assert.ok(failed.errorMessage?.includes("초과"));
   assert.equal(failed.errorMessage?.includes("HTTP 504"), false);
+});
+
+test("ChatStatusSchema and mapChatStatusToRagStatus support general status", () => {
+  assert.equal(ChatStatusSchema.parse("general"), "general");
+  assert.deepEqual(mapChatStatusToRagStatus("general"), {
+    status: "general",
+    label: "안내",
+  });
+
+  const generalTurn = mapThreadTurnToRagChatTurn(
+    ThreadTurnRecordSchema.parse({
+      turn_id: "turn_general",
+      turn_index: 5,
+      question: "안녕하세요",
+      answer: "안녕하세요! FinDart 공시 질의응답 도우미입니다.",
+      status: "general",
+      run_id: "run_general",
+      running: false,
+      cancelled: false,
+      trace_id: "trace_general",
+      profile: "adaptive_crag",
+      sources: [],
+      created_at: "2026-12-10T01:04:00Z",
+    }),
+  );
+  assert.equal(generalTurn.status, "general");
+  assert.equal(generalTurn.statusLabel, "안내");
+  assert.deepEqual(generalTurn.citations, []);
+});
+
+test("applyStreamEvent done overwrites sources with empty array or narrowed attribution list", () => {
+  const initialSources: SourceCitation[] = [
+    {
+      source_id: "S1",
+      rank: 1,
+      document_id: "doc-a",
+      company: "삼성전자",
+      doc_type: "사업보고서",
+      title: "삼성전자 사업보고서",
+      excerpt: "후보 발췌 A",
+      line_span: [10, 20],
+    },
+    {
+      source_id: "S2",
+      rank: 2,
+      document_id: "doc-b",
+      company: "SK하이닉스",
+      doc_type: "사업보고서",
+      title: "SK하이닉스 사업보고서",
+      excerpt: "후보 발췌 B",
+      line_span: [30, 40],
+    },
+  ];
+
+  // 1) 근거 부재 사후 보정 시 done.sources=[]가 기존 후보 sources를 반드시 비워야 한다.
+  let stateEmpty = createInitialStreamState();
+  stateEmpty = applyStreamEvent(stateEmpty, {
+    event: "sources",
+    data: { sources: initialSources },
+  });
+  assert.equal(stateEmpty.sources.length, 2);
+  stateEmpty = applyStreamEvent(stateEmpty, {
+    event: "done",
+    data: {
+      answer: "문서에 근거가 없습니다. 발행사와 공시 항목을 구체적으로 입력해 주세요.",
+      sources: [],
+      model_version: "qwen3-14b",
+      latency_ms: 150,
+      trace_id: "trace-empty",
+      status: "evidence_insufficient",
+      thread_id: "th-empty",
+      profile: "adaptive_crag",
+    },
+  });
+  assert.equal(stateEmpty.status, "evidence_insufficient");
+  assert.deepEqual(stateEmpty.sources, []);
+  assert.deepEqual(mapSourcesToCitations(stateEmpty.sources), []);
+
+  // 2) 사후 근거 귀속으로 2건 -> 1건 축소 선별 시 done.sources로 덮어쓰기되어야 한다.
+  const narrowed: SourceCitation[] = [
+    {
+      source_id: "S1",
+      rank: 1,
+      document_id: "doc-b",
+      company: "SK하이닉스",
+      doc_type: "사업보고서",
+      title: "SK하이닉스 사업보고서",
+      excerpt: "후보 발췌 B",
+      line_span: [30, 40],
+    },
+  ];
+  let stateNarrowed = createInitialStreamState();
+  stateNarrowed = applyStreamEvent(stateNarrowed, {
+    event: "sources",
+    data: { sources: initialSources },
+  });
+  stateNarrowed = applyStreamEvent(stateNarrowed, {
+    event: "done",
+    data: {
+      answer: "SK하이닉스의 관련 공시 내용입니다.",
+      sources: narrowed,
+      model_version: "qwen3-14b",
+      latency_ms: 180,
+      trace_id: "trace-narrow",
+      status: "sufficient",
+      thread_id: "th-narrow",
+      profile: "adaptive_crag",
+    },
+  });
+  assert.equal(stateNarrowed.status, "sufficient");
+  assert.equal(stateNarrowed.sources.length, 1);
+  assert.equal(stateNarrowed.sources[0]?.document_id, "doc-b");
+  assert.equal(stateNarrowed.sources[0]?.source_id, "S1");
 });

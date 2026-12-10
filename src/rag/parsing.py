@@ -431,8 +431,34 @@ def allocate_char_budgets(
     return [max(1, budget) for budget in alloc]
 
 
+def build_p0_multidoc_user_content(
+    titled_excerpts: Sequence[tuple[str, str]],
+    question: str,
+) -> str:
+    """SFT P0 템플릿(문서 제목 / 본문 / 질문)에 정렬된 서비스용 사용자 메시지를 생성한다.
+
+    메타 판정형 지시문으로 인한 14B 프롬프트 반향("후보 공시 모두 근거가 포함되어 있습니다")을
+    차단하기 위해 추가 지시문 없이 `문서 제목 -> 본문 -> 질문` 구조를 유지한다.
+    """
+    items = [(str(title or "").strip(), str(excerpt or "")) for title, excerpt in titled_excerpts]
+    if len(items) == 1:
+        title, excerpt = items[0]
+        header = f"문서 제목: {title}\n\n" if title else ""
+        return f"{header}본문:\n{excerpt}\n\n질문: {question}"
+
+    titles = ", ".join(dict.fromkeys(title for title, _ in items if title))
+    sections = [
+        f"[문서 {idx}] {title}\n{excerpt}" if title else f"[문서 {idx}]\n{excerpt}"
+        for idx, (title, excerpt) in enumerate(items, 1)
+    ]
+    body = "\n\n".join(sections)
+    header = f"문서 제목: {titles}\n\n" if titles else ""
+    return f"{header}본문:\n{body}\n\n질문: {question}"
+
+
 __all__ = [
     "allocate_char_budgets",
+    "build_p0_multidoc_user_content",
     "detect_filter_company",
     "document_source_metadata",
     "focus_table_preserving_excerpt",

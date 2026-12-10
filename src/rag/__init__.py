@@ -23,6 +23,7 @@ from src.rag.bm25 import (
 )
 from src.rag.parsing import (
     allocate_char_budgets,
+    build_p0_multidoc_user_content,
     detect_filter_company,
     document_source_metadata,
     focus_table_preserving_excerpt,
@@ -49,6 +50,7 @@ __all__ = [
     "allocate_char_budgets",
     "assemble_top1_p0",
     "assemble_top3_multidoc",
+    "build_p0_multidoc_user_content",
     "detect_filter_company",
     "document_source_metadata",
     "focus_table_preserving_excerpt",

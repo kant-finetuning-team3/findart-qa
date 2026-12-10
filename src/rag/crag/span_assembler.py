@@ -17,7 +17,7 @@ from src.rag.crag.structure_db import (
     table_cells,
     tokenize_hybrid_lexical,
 )
-from src.rag.parsing import allocate_char_budgets
+from src.rag.parsing import allocate_char_budgets, build_p0_multidoc_user_content
 
 _MULTIDOC_PRECISION_GUIDE = (
     "다음은 질문과 관련해 정밀 발췌된 후보 공시 근거들입니다. "
@@ -592,6 +592,7 @@ def assemble_precision_payload(
     multi_doc_per_doc_cap: int = 2600,
     span_policy: str = "balanced",
     baseline: dict[str, Any] | None = None,
+    service_mode: bool = False,
 ) -> dict[str, Any]:
     """확신도 적응형 정책으로 정밀 발췌된 근거들을 최종 14B 입력 페이로드로 조립한다."""
     valid_evs: list[dict[str, Any]] = []
@@ -705,6 +706,11 @@ def assemble_precision_payload(
             f"문서 제목: {f0.company_label} {f0.doc_types_label}",
             f"문서 제목: {f0.title}",
             1,
+        )
+    elif service_mode:
+        user_content = build_p0_multidoc_user_content(
+            [(f.title, c["excerpt"]) for f, c in zip(filings, contexts, strict=True)],
+            query,
         )
     else:
         user_content = f"{_MULTIDOC_PRECISION_GUIDE}\n\n{joined}\n\n질문: {query}"

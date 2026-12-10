@@ -691,6 +691,217 @@ class H5PrecisionCragTest(unittest.TestCase):
             self.assertNotIn("bearer_secret_token_888", joined_logs)
             self.assertNotIn("hf_secret_token_777", joined_logs)
 
+    def test_service_mode_multidoc_p0_alignment_and_high_confidence_single_doc_preservation(
+        self,
+    ) -> None:
+        """service 모드 멀티문서 P0 정렬과 확정 회사 high 단일 문서 보존, batch_eval 불변성을 검증한다."""
+        sk_income = "\n".join(
+            [
+                "## 1. 연결포괄손익계산서",
+                "(단위: 백만원)",
+                "| 과목 | 제77기 | 제76기 |",
+                "| --- | ---: | ---: |",
+                "| 매출액 | 66,192,960 | 32,765,719 |",
+                "| 영업이익 | 23,467,319 | -7,730,313 |",
+            ]
+        )
+        sk_biz = "\n".join(
+            [
+                "## 1. 주요 제품 등의 현황",
+                "SK하이닉스 매출 및 주요 제품 매출액 현황입니다.",
+                "| 사업부문 | 매출액 |",
+                "| --- | ---: |",
+                "| 반도체 | 66,192,960 |",
+            ]
+        )
+        docs = [
+            {
+                "document_id": "doc_sk_biz",
+                "text": sk_biz,
+                "source_references": [
+                    {"source_doc_id": 101, "company": "SK하이닉스", "doc_type": "사업보고서"}
+                ],
+            },
+            {
+                "document_id": "doc_sk_income",
+                "text": sk_income,
+                "source_references": [
+                    {
+                        "source_doc_id": 102,
+                        "company": "SK하이닉스",
+                        "doc_type": "주주총회소집공고",
+                    }
+                ],
+            },
+        ]
+        with TemporaryDirectory() as tmp:
+            catalog = StructureCatalog(docs)
+            tags = {
+                f.document_id: (deterministic_fallback_tag(f), "fallback") for f in catalog.filings
+            }
+            sem_db = SemanticStructureDB(catalog, tags)
+            cfg = {
+                "dense": {"backend": "none", "model": "fake-dense", "dimensions": 8},
+                "chunking": {"block_lines": 6, "stride": 3},
+                "retrieval": {
+                    "bm25_k1": 1.2,
+                    "bm25_b": 0.9,
+                    "branch_depth": 10,
+                    "rrf_constant": 60,
+                    "bm25_weight": 0.5,
+                    "dense_weight": 0.5,
+                    "top_k": 5,
+                },
+                "resolution": {
+                    "min_similarity": 0.65,
+                    "min_margin": 0.15,
+                    "adjacent_key_cost": 0.45,
+                },
+            }
+            retriever = HybridContextualRetriever(
+                catalog,
+                cfg,
+                chunk_strategy="blocks",
+                vector_cache_dir=Path(tmp) / "vectors",
+                use_dense=False,
+                sem_db=sem_db,
+            )
+
+            # 1) assemble_precision_payload / assemble_multidoc_payload의 service_mode 분기 검증
+            evs = [
+                {"doc_id": "doc_sk_income", "line_ranges": [[1, 6]], "reason": "손익계산서"},
+                {"doc_id": "doc_sk_biz", "line_ranges": [[1, 5]], "reason": "사업보고서"},
+            ]
+            batch_prec = assemble_precision_payload(
+                evs, catalog, "SK하이닉스 매출 알려줘", confidence="medium", service_mode=False
+            )
+            svc_prec = assemble_precision_payload(
+                evs, catalog, "SK하이닉스 매출 알려줘", confidence="medium", service_mode=True
+            )
+            self.assertIn("후보 공시 근거들입니다", batch_prec["messages"][1]["content"])
+            self.assertEqual(batch_prec["context_sha256"], svc_prec["context_sha256"])
+            svc_user = svc_prec["messages"][1]["content"]
+            self.assertTrue(svc_user.startswith("문서 제목: "))
+            self.assertIn("\n\n본문:\n[문서 1] ", svc_user)
+            self.assertIn("\n\n질문: SK하이닉스 매출 알려줘", svc_user)
+            self.assertNotIn("후보 공시", svc_user)
+            self.assertNotIn("대상 회사·항목", svc_user)
+
+            sr = retriever.search("SK하이닉스 매출 알려줘", company="SK하이닉스", top_k=5)
+            batch_multi = assemble_multidoc_payload(
+                sr["candidates"], catalog, "SK하이닉스 매출 알려줘", top_n=2, service_mode=False
+            )
+            svc_multi = assemble_multidoc_payload(
+                sr["candidates"], catalog, "SK하이닉스 매출 알려줘", top_n=2, service_mode=True
+            )
+            self.assertIn("후보 공시 문서들입니다", batch_multi["messages"][1]["content"])
+            self.assertEqual(batch_multi["context_sha256"], svc_multi["context_sha256"])
+            self.assertNotIn("후보 공시", svc_multi["messages"][1]["content"])
+            self.assertIn("\n\n본문:\n[문서 1] ", svc_multi["messages"][1]["content"])
+
+            # 2) 검색 1위(doc_sk_biz)와 다른 문서(doc_sk_income)를 Luna가 high+sufficient+line_ranges로 확정
+            #    -> service 모드는 단일 P0 문맥 보존, batch_eval 모드는 기존 2문서 balanced 보강 불변 유지
+            def _pick_second_high(*, history, reasoning_effort, force_commit, tools):
+                return (
+                    [
+                        {
+                            "type": "function_call",
+                            "call_id": "c_high",
+                            "name": "commit_evidence",
+                            "arguments": json.dumps(
+                                {
+                                    "evidences": [
+                                        {
+                                            "doc_id": "doc_sk_income",
+                                            "line_ranges": [{"start_line": 1, "end_line": 6}],
+                                            "reason": "연결포괄손익계산서 매출액 확인",
+                                        }
+                                    ],
+                                    "confidence": "high",
+                                    "sufficiency": "sufficient",
+                                    "generation_mode": "p0lock",
+                                    "clarify_message": None,
+                                },
+                                ensure_ascii=False,
+                            ),
+                        }
+                    ],
+                    {"input_tokens": 120, "output_tokens": 40, "reasoning_tokens": 0},
+                )
+
+            wf = PrecisionSpanWorkflow(
+                sem_db,
+                retriever,
+                cfg,
+                tool_client=PrecisionToolClient(transport=_pick_second_high),
+            )
+            out_svc = wf.run_question(
+                "SK하이닉스 매출 알려줘",
+                mode="service",
+                run_options={"effort": "low", "max_steps": 2, "span_policy": "balanced"},
+            )
+            self.assertEqual(len(out_svc["final_payload"]["contexts"]), 1)
+            self.assertEqual(
+                out_svc["final_payload"]["contexts"][0]["document_id"], "doc_sk_income"
+            )
+            self.assertIn("\n\n본문:\n", out_svc["final_payload"]["messages"][1]["content"])
+
+            # batch_eval 모드는 기존 balanced 보조 후보 2문서 동작을 그대로 유지한다.
+            out_batch = wf.run_question(
+                "SK하이닉스 매출 알려줘",
+                mode="batch_eval",
+                run_options={"effort": "low", "max_steps": 2, "span_policy": "balanced"},
+            )
+            self.assertEqual(len(out_batch["final_payload"]["contexts"]), 2)
+            self.assertIn(
+                "후보 공시 근거들입니다", out_batch["final_payload"]["messages"][1]["content"]
+            )
+
+            # service 모드라도 confidence='medium'이면 보조 후보를 유지하고 P0 정렬 멀티문서 포맷을 쓴다.
+            def _pick_second_medium(*, history, reasoning_effort, force_commit, tools):
+                return (
+                    [
+                        {
+                            "type": "function_call",
+                            "call_id": "c_med",
+                            "name": "commit_evidence",
+                            "arguments": json.dumps(
+                                {
+                                    "evidences": [
+                                        {
+                                            "doc_id": "doc_sk_income",
+                                            "line_ranges": [{"start_line": 1, "end_line": 6}],
+                                            "reason": "후보 확인",
+                                        }
+                                    ],
+                                    "confidence": "medium",
+                                    "sufficiency": "sufficient",
+                                    "generation_mode": "p0lock",
+                                    "clarify_message": None,
+                                },
+                                ensure_ascii=False,
+                            ),
+                        }
+                    ],
+                    {"input_tokens": 120, "output_tokens": 40, "reasoning_tokens": 0},
+                )
+
+            wf_med = PrecisionSpanWorkflow(
+                sem_db,
+                retriever,
+                cfg,
+                tool_client=PrecisionToolClient(transport=_pick_second_medium),
+            )
+            out_svc_med = wf_med.run_question(
+                "SK하이닉스 매출 알려줘",
+                mode="service",
+                run_options={"effort": "low", "max_steps": 2, "span_policy": "balanced"},
+            )
+            self.assertEqual(len(out_svc_med["final_payload"]["contexts"]), 2)
+            med_user = out_svc_med["final_payload"]["messages"][1]["content"]
+            self.assertIn("\n\n본문:\n[문서 1] ", med_user)
+            self.assertNotIn("후보 공시", med_user)
+
 
 if __name__ == "__main__":
     unittest.main()

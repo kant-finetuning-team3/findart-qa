@@ -15,6 +15,7 @@ from src.rag import (
     BM25RetrieverAssembler,
     assemble_top1_p0,
     assemble_top3_multidoc,
+    build_p0_multidoc_user_content,
     detect_filter_company,
     focus_table_preserving_excerpt,
     format_document_title,
@@ -352,6 +353,48 @@ class RagAssemblyTest(unittest.TestCase):
                     self.assertIn(
                         "한빛전자 분기보고서 / 사업보고서", case["task"]["contexts"][0]["text"]
                     )
+
+    def test_service_mode_top3_multidoc_uses_p0_aligned_prompt_while_preserving_batch_eval(
+        self,
+    ) -> None:
+        """service_mode=True는 메타 가이드 없는 P0 정렬 포맷을 쓰고 batch_eval 기본값은 불변이어야 한다."""
+        docs = {
+            "d1": _make_doc(
+                "d1",
+                "제77기 매출액은 66,192,960백만원이다.",
+                [{"source_doc_id": 1, "company": "SK하이닉스", "doc_type": "주주총회소집공고"}],
+            ),
+            "d2": _make_doc(
+                "d2",
+                "반도체 부문 매출액은 66,192,960백만원이다.",
+                [{"source_doc_id": 2, "company": "SK하이닉스", "doc_type": "사업보고서"}],
+            ),
+        }
+        assembler = BM25RetrieverAssembler(docs)
+        batch_res = assemble_top3_multidoc(assembler, "SK하이닉스 매출 알려줘")
+        svc_res = assemble_top3_multidoc(assembler, "SK하이닉스 매출 알려줘", service_mode=True)
+
+        # batch_eval 기본값은 기존 메타 가이드와 context_sha256을 그대로 보존한다.
+        self.assertIn("후보 공시 문서들입니다", batch_res["messages"][1]["content"])
+        self.assertEqual(batch_res["context_sha256"], svc_res["context_sha256"])
+
+        # service_mode=True는 메타 판정 반향을 유발하는 지시문 없이 P0 구조를 유지한다.
+        svc_user = svc_res["messages"][1]["content"]
+        self.assertTrue(svc_user.startswith("문서 제목: "))
+        self.assertIn("\n\n본문:\n[문서 1] ", svc_user)
+        self.assertIn("\n\n질문: SK하이닉스 매출 알려줘", svc_user)
+        self.assertNotIn("후보 공시", svc_user)
+        self.assertNotIn("대상 회사·항목", svc_user)
+
+        # 단일 문서 입력 시 build_p0_multidoc_user_content는 단일 P0 포맷을 반환한다.
+        single_user = build_p0_multidoc_user_content(
+            [("SK하이닉스 주주총회소집공고", "매출액 66,192,960백만원")],
+            "SK하이닉스 매출 알려줘",
+        )
+        self.assertEqual(
+            single_user,
+            "문서 제목: SK하이닉스 주주총회소집공고\n\n본문:\n매출액 66,192,960백만원\n\n질문: SK하이닉스 매출 알려줘",
+        )
 
 
 if __name__ == "__main__":

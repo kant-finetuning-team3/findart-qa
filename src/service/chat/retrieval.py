@@ -19,7 +19,8 @@ from src.rag.crag.precision_graph import PrecisionSpanWorkflow
 from src.rag.crag.query_gatekeeper import GatekeeperDecision, QueryGatekeeperClient
 from src.rag.crag.routing_v2 import classify_general_utterance, route_query
 from src.rag.crag.structure_db import StructureCatalog
-from src.service.chat.citation import build_sources_from_contexts
+from src.rag.parsing import build_p0_multidoc_user_content
+from src.service.chat.citation import build_sources_from_contexts, strip_context_header
 from src.service.chat.memory import (
     format_clarify_message,
     format_standalone_query,
@@ -570,6 +571,7 @@ def run_hybrid_no_luna(
             idf_map=hybrid_retriever.idf_map,
             baseline=baseline,
             retrieved_document_ids=sr.get("retrieved_document_ids"),
+            service_mode=True,
         )
         gen_mode = "b512g"
         status_out = "ok"
@@ -1006,10 +1008,30 @@ def run_workflow_profile(
             clarification_options=[],
         )
     if raw_status == "redisplay" and contexts and not messages:
-        joined = "\n\n".join(str(c.get("text", "")) for c in contexts)[:max_ctx_chars]
+        # 직전 조회 근거를 SFT P0 구조로 정렬해 재정리 요청에서 메타 반향을 방지한다.
+        redisplay_items: list[tuple[str, str]] = []
+        remaining = max_ctx_chars
+        for ctx in contexts:
+            if remaining <= 0:
+                break
+            doc_id = str(ctx.get("document_id") or "")
+            filing = catalog.filings_by_id.get(doc_id)
+            title = filing.title if filing else ""
+            raw_excerpt = (
+                str(ctx["excerpt"])
+                if ctx.get("excerpt") is not None
+                else strip_context_header(str(ctx.get("text", "")))
+            )
+            snippet = raw_excerpt[:remaining]
+            if snippet:
+                redisplay_items.append((title, snippet))
+                remaining -= len(snippet)
         messages = [
             {"role": "system", "content": baseline["prompt"]["system_prompt"]},
-            {"role": "user", "content": f"{REDISPLAY_GUIDE}\n\n{joined}\n\n질문: {question}"},
+            {
+                "role": "user",
+                "content": build_p0_multidoc_user_content(redisplay_items, question),
+            },
         ]
     generation_mode = str(out["generation_mode"]) if out.get("generation_mode") else None
     if not contexts or not messages:
@@ -1104,7 +1126,11 @@ def run_bm25_top3(
 
     search_out = bm25_assembler.search(effective_q, top_k=5, use_company_filter=True)
     assembled = bm25_assembler.assemble_top3_multidoc(
-        effective_q, max_chars=max_context_chars, retrieve_k=5, use_company_filter=True
+        effective_q,
+        max_chars=max_context_chars,
+        retrieve_k=5,
+        use_company_filter=True,
+        service_mode=True,
     )
     retrieval_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 

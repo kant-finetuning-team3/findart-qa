@@ -586,6 +586,7 @@ class PrecisionSpanWorkflow:
         )
         committed = state.get("committed")
         opts = state.get("run_options") or {}
+        service_mode = state.get("mode", "batch_eval") == "service"
         span_policy = str(opts.get("span_policy", "balanced"))
         single_cap = int(opts.get("single_doc_max_chars", 3600))
         multi_total = int(opts.get("multi_doc_total_chars", 5400))
@@ -621,15 +622,26 @@ class PrecisionSpanWorkflow:
 
             # balanced 정책: Luna 1위 선택이 검색기 1순위와 불일치하거나(Rank 2~5 선택),
             # BM25-Dense 비합의 + 낮은 점수 격차(<0.08)일 때만 검색 1·2위 보조 후보를 유지한다.
+            # 단, service 모드에서 확정 회사 필터와 일치하는 단일 문서가 high 확신도·sufficient·명시적 line_ranges로
+            # 확정된 경우 불필요한 medium 다중 문서 강등을 방지해 단일 P0 문맥을 보존한다(batch_eval 불변).
             if span_policy == "balanced" and len(evidences) == 1 and sr["candidates"]:
                 chosen_did = evidences[0].get("doc_id")
                 top1_did = sr["candidates"][0].document_id
+                confirmed_co = sr.get("filter_company")
+                luna_high_single_ok = (
+                    service_mode
+                    and confidence == "high"
+                    and committed.get("sufficiency") == "sufficient"
+                    and bool(evidences[0].get("line_ranges"))
+                    and bool(confirmed_co)
+                    and chosen_did in self.catalog.filings_by_id
+                    and confirmed_co in self.catalog.filings_by_id[chosen_did].company_set
+                )
                 strong_consensus = chosen_did == top1_did and (
                     sr.get("consensus_top1", False) or sr.get("bm25_margin_gap", 0.0) >= 0.08
                 )
-                if not strong_consensus:
+                if not strong_consensus and not luna_high_single_ok:
                     confidence = "medium"
-                    confirmed_co = sr.get("filter_company")
                     for cand in sr["candidates"][:3]:
                         if cand.document_id == chosen_did:
                             continue
@@ -743,6 +755,7 @@ class PrecisionSpanWorkflow:
             multi_doc_total_chars=multi_total,
             multi_doc_per_doc_cap=multi_per,
             span_policy=span_policy,
+            service_mode=service_mode,
         )
         telem = dict(state.get("telemetry") or {})
         telem["confidence"] = confidence

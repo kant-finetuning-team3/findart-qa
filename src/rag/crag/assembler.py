@@ -16,7 +16,7 @@ from src.rag.crag.structure_db import (
     StructureCatalog,
     tokenize_hybrid_lexical,
 )
-from src.rag.parsing import allocate_char_budgets
+from src.rag.parsing import allocate_char_budgets, build_p0_multidoc_user_content
 
 _MULTIDOC_GUIDE = (
     "다음은 질문과 관련해 검색된 상위 후보 공시 문서들입니다. "
@@ -620,6 +620,7 @@ def assemble_multidoc_payload(
     selection_overrides: dict[str, dict[str, Any]] | None = None,
     baseline: dict[str, Any] | None = None,
     retrieved_document_ids: list[str] | None = None,
+    service_mode: bool = False,
 ) -> dict[str, Any]:
     """선택된 후보 문서들을 src/rag/bm25.py 호환 [후보 문서 k] 포맷과 메시지로 조립한다."""
     selected = candidates[: max(top_n, 1)]
@@ -702,6 +703,11 @@ def assemble_multidoc_payload(
             f"문서 제목: {f0.company_label} {f0.doc_types_label}",
             f"문서 제목: {f0.title}",
             1,
+        )
+    elif service_mode:
+        user_content = build_p0_multidoc_user_content(
+            [(f.title, c["excerpt"]) for f, c in zip(filings, contexts, strict=True)],
+            query,
         )
     else:
         user_content = f"{_MULTIDOC_GUIDE}\n\n{joined}\n\n질문: {query}"

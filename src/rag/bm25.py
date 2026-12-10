@@ -12,6 +12,7 @@ from src.evaluation.io import require, text_hash
 from src.evaluation.reporting import is_stripped_header_artifact
 from src.rag.parsing import (
     allocate_char_budgets,
+    build_p0_multidoc_user_content,
     detect_filter_company,
     document_source_metadata,
     focus_table_preserving_excerpt,
@@ -240,6 +241,7 @@ class BM25RetrieverAssembler:
         shares: Sequence[float] = DEFAULT_TOP3_SHARES,
         retrieve_k: int = DEFAULT_RETRIEVE_K,
         use_company_filter: bool = True,
+        service_mode: bool = False,
     ) -> dict[str, Any]:
         """Top-3 다중 후보 프리셋(top3_multidoc)의 메시지·헤더 포함 contexts·해시를 조립한다."""
         search_out = self.search(
@@ -253,12 +255,14 @@ class BM25RetrieverAssembler:
         budgets = allocate_char_budgets(lengths, max_chars, shares)
 
         contexts: list[dict[str, str]] = []
+        titled_excerpts: list[tuple[str, str]] = []
         for rank_idx, (doc_id, budget) in enumerate(zip(selected_ids, budgets, strict=True)):
             doc = self._docs[doc_id]
             title = self._doc_titles[doc_id]
             excerpt = focus_table_preserving_excerpt(
                 doc["text"], question, max_chars=budget, idf_map=self._idf_map
             )
+            titled_excerpts.append((title, excerpt))
             contexts.append(
                 {
                     "document_id": doc_id,
@@ -268,7 +272,10 @@ class BM25RetrieverAssembler:
 
         joined_contexts = "\n\n".join(ctx["text"] for ctx in contexts)
         context_sha256 = text_hash(joined_contexts)
-        user_content = f"{_MULTIDOC_USER_GUIDE}\n\n{joined_contexts}\n\n질문: {question}"
+        if service_mode:
+            user_content = build_p0_multidoc_user_content(titled_excerpts, question)
+        else:
+            user_content = f"{_MULTIDOC_USER_GUIDE}\n\n{joined_contexts}\n\n질문: {question}"
         messages = [
             {"role": "system", "content": self._baseline["prompt"]["system_prompt"]},
             {"role": "user", "content": user_content},
@@ -341,6 +348,7 @@ def assemble_top3_multidoc(
     shares: Sequence[float] = DEFAULT_TOP3_SHARES,
     retrieve_k: int = DEFAULT_RETRIEVE_K,
     use_company_filter: bool = True,
+    service_mode: bool = False,
 ) -> dict[str, Any]:
     """BM25RetrieverAssembler로 top3_multidoc 프리셋 입력을 조립하는 공용 진입 함수."""
     return assembler.assemble_top3_multidoc(
@@ -349,6 +357,7 @@ def assemble_top3_multidoc(
         shares=shares,
         retrieve_k=retrieve_k,
         use_company_filter=use_company_filter,
+        service_mode=service_mode,
     )
 
 

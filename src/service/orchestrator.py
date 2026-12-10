@@ -1371,23 +1371,16 @@ class FinDartChatOrchestrator:
                 "general_intent": general_intent,
                 "reason": reply_message,
             }
-            turn_no = len(turn_history) + 1
-            turn_history.append(
-                {
-                    "turn": turn_no,
-                    "question": question,
-                    "standalone_query": question,
-                    "contexts": [],
-                }
-            )
-            turn_summaries.append(
-                {
-                    "turn": turn_no,
-                    "question": question[:80],
-                    "company": None,
-                    "action": "general",
-                    "doc_ids": [],
-                }
+            slot_state, turn_history, turn_summaries = _update_multiturn_memory(
+                slot_in=slot_state,
+                hist_in=turn_history,
+                sum_in=turn_summaries,
+                question=question,
+                standalone_query=question,
+                plan=general_plan,
+                raw_status="general",
+                contexts=[],
+                retrieved_ids=[],
             )
             retrieval_ms = round((time.perf_counter() - t0) * 1000.0, 2)
             return _RetrievalStageResult(

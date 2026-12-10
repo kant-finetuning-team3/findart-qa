@@ -32,7 +32,7 @@ e2e = ["playwright"]
 [dependency-groups]
 lint = ["ruff>=0.11"]
 ci = ["findart-qa[experiments,service]", { include-group = "lint" }]
-dev = ["findart-qa[experiments,service,dense-local]", { include-group = "lint" }]
+dev = ["findart-qa[experiments,service,dense-local,e2e]", { include-group = "lint" }]
 
 [tool.setuptools.packages.find]
 include = ["src*"]

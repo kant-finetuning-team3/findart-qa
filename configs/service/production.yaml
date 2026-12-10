@@ -5,8 +5,8 @@ service:
   serve_static: true
 
 rag:
-  # ARM64 CPU 메모리 절감(~5.3GB -> ~2.7GB) 및 사전 빌드된 bfloat16 벡터 캐시 재사용
-  dense_dtype: "bfloat16"
+  # ARM64 Neoverse-N1 CPU는 하드웨어 bf16 미지원(mkldnn 폴백 시 ~125초 지연)이므로 네이티브 float32 사용
+  dense_dtype: "float32"
 
 observability:
   langfuse_enabled: true

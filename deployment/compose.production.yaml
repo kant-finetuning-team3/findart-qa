@@ -20,7 +20,7 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    mem_limit: 7g
+    mem_limit: 9g
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=512m
     volumes:

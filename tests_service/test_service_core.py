@@ -1342,6 +1342,25 @@ class ServiceV2ContractsAndScopedRateLimitTest(unittest.TestCase):
         self.assertNotIn("`", preview)
         self.assertIsNone(format_answer_preview("   \n\t  "))
 
+        # 기간·범위 표기(~)와 식별자(_)는 보존하고 짝을 이루는 마크다운 강조/취소선만 제거한다.
+        range_answer = (
+            "~~구기준~~ **삼성전자** 2023~2024년 매출 변동률은 10~15%이며 "
+            "제77기(2024년 1월 1일 ~ 2024년 12월 31일) `H5_Balanced_v6` _주석_ 참고 (77~122행)"
+        )
+        range_preview = format_answer_preview(range_answer)
+        self.assertIsNotNone(range_preview)
+        assert range_preview is not None
+        self.assertIn("2023~2024년", range_preview)
+        self.assertIn("10~15%", range_preview)
+        self.assertIn("2024년 1월 1일 ~ 2024년 12월 31일", range_preview)
+        self.assertIn("H5_Balanced_v6", range_preview)
+        self.assertIn("77~122행", range_preview)
+        self.assertNotIn("~~", range_preview)
+        self.assertNotIn("**", range_preview)
+        self.assertNotIn("`", range_preview)
+        self.assertNotIn("_주석_", range_preview)
+        self.assertIn("주석", range_preview)
+
 
 if __name__ == "__main__":
     unittest.main()

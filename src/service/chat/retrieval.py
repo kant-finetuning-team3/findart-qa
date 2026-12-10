@@ -305,6 +305,7 @@ def _apply_gatekeeper_decision(
     l1_plan: dict[str, Any],
     catalog: StructureCatalog | OverlayCatalogView,
     pending_question: str | None = None,
+    active_company: str | None = None,
 ) -> tuple[
     dict[str, Any],
     str,
@@ -372,12 +373,19 @@ def _apply_gatekeeper_decision(
         company = decision.company
         simple_prefixed = f"{company} {question}".strip()
         effective_q = (decision.normalized_query or "").strip() or simple_prefixed
+        # 타사 전환이거나 전환된 발행사에 해당 공시 유형이 없으면 직전 회사의 doc_type 필터를 해제한다.
+        effective_doc_type = doc_type
+        if effective_doc_type and (
+            (active_company and company != active_company)
+            or catalog.count_scope(company, effective_doc_type) == 0
+        ):
+            effective_doc_type = None
         plan = {
             "action": "search",
             "company": company,
             "raw": None,
             "origin": "gatekeeper_inherit",
-            "doc_type": doc_type,
+            "doc_type": effective_doc_type,
             "user_confirmed": True,
             "followup": True,
             "normalized_query": effective_q,
@@ -768,6 +776,7 @@ def run_workflow_profile(
                             l1_plan=l1_plan,
                             catalog=catalog,
                             pending_question=pending_question,
+                            active_company=active_company,
                         )
                     except Exception as exc:
                         routing_ms = round((time.perf_counter() - t_gk) * 1000.0, 2)

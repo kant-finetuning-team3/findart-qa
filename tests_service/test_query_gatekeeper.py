@@ -1438,6 +1438,96 @@ class QueryGatekeeperClientTest(unittest.TestCase):
         self.assertEqual(guarded_after_general_only.decision, "clarify")
         self.assertIsNone(guarded_after_general_only.company)
 
+    def test_short_company_switch_clears_stale_doc_type_and_skips_empty_awaiting_metric(
+        self,
+    ) -> None:
+        """타사 전환 위임 시 직전 회사의 doc_type 필터를 상속하지 않고, 빈 awaiting_metric 직후 단독 입력은 0ms clarify_metric을 유지한다."""
+        from src.service.chat.retrieval import _apply_gatekeeper_decision
+
+        catalog = self._catalog_with_doc_types()
+        prior_samsung_gov = {
+            "plan": {
+                "action": "search",
+                "company": "삼성전자",
+                "doc_type": "기업지배구조보고서공시",
+            },
+            "last_query": "삼성전자 기업지배구조보고서공시에서 배당 정책 알려줘",
+            "last_contexts": [{"document_id": "doc-sec-gov"}],
+        }
+
+        # 정식명·종목코드·약칭 타사 전환 모두 직전 회사의 doc_type을 상속하지 않아야 한다.
+        for switch_q in ("그럼 SK하이닉스는?", "000660은?", "현대차는?"):
+            plan = route_query(
+                switch_q,
+                prior_samsung_gov,
+                catalog,
+                {},
+                mode="service",
+                defer_unresolved=True,
+            )
+            self.assertEqual(plan["action"], "needs_gatekeeper", f"switch_q={switch_q}")
+            self.assertIsNone(plan.get("doc_type"), f"stale doc_type leaked for {switch_q}")
+
+        # 동일 회사 후속 발화("그럼 삼성전자는?")는 기존 doc_type을 유지한다.
+        same_plan = route_query(
+            "그럼 삼성전자는?",
+            prior_samsung_gov,
+            catalog,
+            {},
+            mode="service",
+            defer_unresolved=True,
+        )
+        self.assertEqual(same_plan["action"], "needs_gatekeeper")
+        self.assertEqual(same_plan.get("doc_type"), "기업지배구조보고서공시")
+
+        # _apply_gatekeeper_decision 방어선: l1_plan에 stale doc_type이 남아 있더라도 타사 전환이면 해제한다.
+        applied_plan, _, _, _, _ = _apply_gatekeeper_decision(
+            question="그럼 SK하이닉스는?",
+            decision=GatekeeperDecision(
+                decision="inherit_active",
+                confidence="high",
+                company="SK하이닉스",
+                normalized_query="SK하이닉스 배당 정책은?",
+                reason="타사 전환 주제 상속",
+            ),
+            l1_plan={"action": "needs_gatekeeper", "doc_type": "기업지배구조보고서공시"},
+            catalog=catalog,
+            active_company="삼성전자",
+        )
+        self.assertIsNone(applied_plan.get("doc_type"))
+
+        # 빈 awaiting_metric 상태 직후 타사 단독 입력은 불필요한 Gatekeeper 호출 없이 0ms clarify_metric 반환
+        awaiting_only = {
+            "plan": {"action": "clarify_metric", "company": "삼성전자"},
+            "awaiting_metric": True,
+            "last_query": "삼성전자",
+        }
+        plan_after_awaiting = route_query(
+            "SK하이닉스",
+            awaiting_only,
+            catalog,
+            {},
+            mode="service",
+            defer_unresolved=True,
+        )
+        self.assertEqual(plan_after_awaiting["action"], "clarify_metric")
+        self.assertEqual(plan_after_awaiting.get("company"), "SK하이닉스")
+
+    @staticmethod
+    def _catalog_with_doc_types() -> Any:
+        from types import SimpleNamespace
+
+        return SimpleNamespace(
+            companies=["삼성전자", "SK하이닉스", "현대자동차"],
+            doc_types=["사업보고서", "기업지배구조보고서공시"],
+            codes={"005930": ("삼성전자",), "000660": ("SK하이닉스",), "005380": ("현대자동차",)},
+            count_scope=lambda comp, dt: (
+                1
+                if (comp == "삼성전자" and dt == "기업지배구조보고서공시") or dt == "사업보고서"
+                else 0
+            ),
+        )
+
 
 class GatekeeperConfigContractTest(unittest.TestCase):
     """configs/service/base.yaml 및 RAGFileConfig의 gatekeeper 설정 계약 검증."""

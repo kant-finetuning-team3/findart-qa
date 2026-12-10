@@ -8,7 +8,10 @@ from typing import Any
 from src.service.documents.retrievers import OverlaySearchSnapshot
 from src.service.infra.masking import mask_pii
 
-_MARKDOWN_EMPHASIS_RE = re.compile(r"[`*_~]+")
+_MARKDOWN_DELIM_RE = re.compile(r"(?:`+|\*\*|__|~~)")
+_MARKDOWN_BULLET_STAR_RE = re.compile(r"(?m)^\s*\*\s+")
+_MARKDOWN_ITALIC_STAR_RE = re.compile(r"(?<!\w)\*(?!\s)(.+?)(?<!\s)\*(?!\w)")
+_MARKDOWN_ITALIC_UNDERSCORE_RE = re.compile(r"(?<!\w)_(?!\s)(.+?)(?<!\s)_(?!\w)")
 _WHITESPACE_RE = re.compile(r"\s+")
 _MAX_SUMMARY_STANDALONE_CHARS = 120
 _MAX_ANSWER_PREVIEW_CHARS = 160
@@ -23,7 +26,11 @@ def format_answer_preview(
     if not answer or not answer.strip():
         return None
     masked = mask_pii(answer)
-    cleaned = _MARKDOWN_EMPHASIS_RE.sub("", masked)
+    # 짝을 이루는 마크다운 강조·코드·취소선만 제거하고 기간 범위 기호(~)와 단어 내부 밑줄(_)은 보존한다.
+    cleaned = _MARKDOWN_DELIM_RE.sub("", masked)
+    cleaned = _MARKDOWN_BULLET_STAR_RE.sub(" ", cleaned)
+    cleaned = _MARKDOWN_ITALIC_STAR_RE.sub(r"\1", cleaned)
+    cleaned = _MARKDOWN_ITALIC_UNDERSCORE_RE.sub(r"\1", cleaned)
     compact = _WHITESPACE_RE.sub(" ", cleaned).strip()
     if not compact:
         return None

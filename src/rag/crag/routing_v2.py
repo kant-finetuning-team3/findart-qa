@@ -464,16 +464,24 @@ def route_query(
     prev_plan = state.get("plan") or {}
     active_company = prev_plan.get("company")
     prev_doc_type = prev_plan.get("doc_type")
-    has_prior_context = bool(
-        active_company
-        or state.get("last_query")
-        or state.get("last_contexts")
-        or state.get("last_retrieved_ids")
-    )
     pending = state.get("pending_confirmation")
     pending_question = (state.get("pending_question") or "").strip() or None
     last_clarify_message = (state.get("last_clarify_message") or "").strip() or None
     has_pending_context = bool(pending or pending_question or last_clarify_message)
+    awaiting_metric_only = bool(
+        state.get("awaiting_metric")
+        and not state.get("last_contexts")
+        and not state.get("last_retrieved_ids")
+    )
+    has_prior_context = bool(
+        not awaiting_metric_only
+        and (
+            active_company
+            or state.get("last_contexts")
+            or state.get("last_retrieved_ids")
+            or (state.get("last_query") and not has_pending_context)
+        )
+    )
     needs_history_check = bool(_HISTORY_REF_RE.search(q))
 
     # 1. 직전 추정 회사 확인 및 pending_question 기반 확인 재개 처리
@@ -641,7 +649,9 @@ def route_query(
             return _make_plan(
                 "needs_gatekeeper",
                 doc_type=_detect_explicit_doc_type(
-                    q, catalog, prev_doc_type if active_company else None
+                    q,
+                    catalog,
+                    prev_doc_type if (active_company and comp == active_company) else None,
                 ),
                 needs_history_check=needs_history_check,
                 reason="직전 대화 문맥의 짧은 회사 전환 발화를 전단 Gatekeeper로 위임합니다.",
@@ -717,7 +727,9 @@ def route_query(
                 return _make_plan(
                     "needs_gatekeeper",
                     doc_type=_detect_explicit_doc_type(
-                        q, catalog, prev_doc_type if active_company else None
+                        q,
+                        catalog,
+                        prev_doc_type if (active_company and comp == active_company) else None,
                     ),
                     needs_history_check=needs_history_check,
                     reason="직전 대화 문맥의 종목코드 기반 짧은 회사 전환 발화를 전단 Gatekeeper로 위임합니다.",
@@ -788,7 +800,11 @@ def route_query(
                     return _make_plan(
                         "needs_gatekeeper",
                         doc_type=_detect_explicit_doc_type(
-                            q, catalog, prev_doc_type if active_company else None
+                            q,
+                            catalog,
+                            prev_doc_type
+                            if (active_company and mapped == active_company)
+                            else None,
                         ),
                         needs_history_check=needs_history_check,
                         reason="직전 대화 문맥의 약칭 기반 짧은 회사 전환 발화를 전단 Gatekeeper로 위임합니다.",

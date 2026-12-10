@@ -1705,7 +1705,6 @@ export function FindartChatPortal() {
         brandSubtitle="기업 공시 도우미"
         assistantName="FinDart"
         showTurnStatusBadge={false}
-        welcomeEyebrow="DART 기업 공시 질의응답"
         welcomeTitle="어떤 공시 내용이 궁금하신가요?"
         welcomeDescription="주요 상장사의 사업보고서·기업지배구조보고서·투자설명서를 바탕으로 사실과 수치를 근거 원문과 함께 안내합니다."
         scopeSummary="사업보고서 · 기업지배구조보고서 · 투자설명서 · 주주총회 공시"

@@ -925,7 +925,9 @@ class E2EDemoSmokeTests(unittest.TestCase):
                                     "질문하면 이곳에 대화 기록이 자동으로 쌓입니다",
                                     empty_sidebar_text,
                                 )
-                                self.assertIn("저장된 대화가 없습니다", empty_sidebar_text)
+                                self.assertNotIn("저장된 대화가 없습니다", empty_sidebar_text)
+                                self.assertNotIn("이전 대화 (0)", empty_sidebar_text)
+                                self.assertIn("새 대화 시작", empty_sidebar_text)
                             if width == 390:
                                 header_metrics = page.evaluate(
                                     """() => {
@@ -934,11 +936,15 @@ class E2EDemoSmokeTests(unittest.TestCase):
                                         if (!logo || !nav) return null;
                                         const logoRect = logo.getBoundingClientRect();
                                         const navRect = nav.getBoundingClientRect();
+                                        const navBtnHeights = Array.from(nav.querySelectorAll('button'))
+                                            .filter((btn) => btn.getBoundingClientRect().width > 0)
+                                            .map((btn) => Math.round(btn.getBoundingClientRect().height));
                                         return {
                                             logoLeft: logoRect.left,
                                             logoRight: logoRect.right,
                                             navLeft: navRect.left,
                                             navRight: navRect.right,
+                                            navBtnHeights,
                                             innerWidth: window.innerWidth,
                                         };
                                     }"""
@@ -957,6 +963,11 @@ class E2EDemoSmokeTests(unittest.TestCase):
                                     header_metrics["navRight"],
                                     header_metrics["innerWidth"] + 1,
                                     f"모바일(390x844) 헤더 nav가 뷰포트를 벗어납니다: {header_metrics}",
+                                )
+                                self.assertEqual(
+                                    len(set(header_metrics["navBtnHeights"])),
+                                    1,
+                                    f"모바일 헤더 버튼 높이가 일치하지 않습니다: {header_metrics}",
                                 )
                             self.assertEqual(
                                 console_errors, [], f"콘솔 오류 발생: {console_errors}"

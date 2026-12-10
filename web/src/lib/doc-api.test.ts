@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   RagDocClientError,
+  extractDistinctSectionPreview,
   formatDocumentCountLabel,
   formatDocumentSummaryPreview,
   readPortalViewFromUrl,
@@ -376,6 +377,32 @@ describe("Findart 공시 문서 API 클라이언트", () => {
         isFiltered: false,
       }),
       "게시 중 905건 · 검색 구간 1,200개",
+    );
+  });
+
+  it("extractDistinctSectionPreview는 제목 중복·범용 헤딩(서문/본문)을 건너뛰고 대표 섹션 또는 summary 폴백을 반환한다", () => {
+    assert.equal(
+      extractDistinctSectionPreview({
+        title: "HMM 사업보고서",
+        sections: [
+          "HMM 사업보고서",
+          "서문",
+          "HMM 사업보고서 · **가. 주요 제품 등의 현황**",
+          "나. 주요 제품 등의 가격변동추이",
+          "다. 주요 원재료에 관한 사항",
+        ],
+        summary: "기본 요약",
+      }),
+      "가. 주요 제품 등의 현황 · 나. 주요 제품 등의 가격변동추이",
+    );
+
+    assert.equal(
+      extractDistinctSectionPreview({
+        title: "HMM 사업보고서",
+        sections: ["HMM 사업보고서", "본문"],
+        summary: "## 당사는 **종합해운물류기업**입니다.",
+      }),
+      "당사는 종합해운물류기업입니다.",
     );
   });
 });

@@ -155,6 +155,40 @@ export function resolveTheme(
   return mode === "system" ? systemTheme : mode;
 }
 
+function runWithoutTransitions(
+  root: ThemeDocumentElementLike,
+  fn: () => void,
+): void {
+  if (
+    typeof document === "undefined" ||
+    root !== document.documentElement ||
+    !document.head ||
+    typeof document.createElement !== "function"
+  ) {
+    fn();
+    return;
+  }
+
+  const style = document.createElement("style");
+  style.textContent = "*, *::before, *::after { transition: none !important; }";
+  document.head.appendChild(style);
+  try {
+    fn();
+    if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+      void window.getComputedStyle(document.body || document.documentElement).opacity;
+    }
+  } finally {
+    const cleanup = () => {
+      style.remove();
+    };
+    if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+      window.requestAnimationFrame(() => cleanup());
+    } else {
+      cleanup();
+    }
+  }
+}
+
 /** <html> 루트 요소에 .dark 클래스, data 속성, color-scheme을 동기화한다. */
 export function applyThemeToDocument(
   mode: ThemeMode,
@@ -162,10 +196,24 @@ export function applyThemeToDocument(
   root: ThemeDocumentElementLike | null | undefined = getDefaultRoot(),
 ): void {
   if (!root) return;
-  root.classList.toggle("dark", resolvedTheme === "dark");
-  root.dataset.themeMode = mode;
-  root.dataset.resolvedTheme = resolvedTheme;
-  root.style.colorScheme = resolvedTheme;
+  const nextIsDark = resolvedTheme === "dark";
+  const wasDark =
+    typeof root.classList.contains === "function"
+      ? root.classList.contains("dark")
+      : null;
+
+  const apply = () => {
+    root.classList.toggle("dark", nextIsDark);
+    root.dataset.themeMode = mode;
+    root.dataset.resolvedTheme = resolvedTheme;
+    root.style.colorScheme = resolvedTheme;
+  };
+
+  if (wasDark !== null && wasDark !== nextIsDark) {
+    runWithoutTransitions(root, apply);
+  } else {
+    apply();
+  }
 }
 
 /** 테마 모드의 한국어 표시명을 반환한다. */

@@ -840,6 +840,8 @@ function stripRedundantTitlePrefix(section: string, cleanedTitle: string): strin
   return stripped;
 }
 
+const GENERIC_SECTION_HEADINGS = new Set(["서문", "본문"]);
+
 /** 동일 제목의 공시 문서 목록에서 각 청크·문서를 구분할 대표 섹션 부제를 추출한다. */
 export function extractDistinctSectionPreview(
   item: Pick<RagDocumentListItem, "title" | "sections" | "summary">,
@@ -858,7 +860,14 @@ export function extractDistinctSectionPreview(
 
     const candidate = stripRedundantTitlePrefix(cleaned, cleanedTitle);
     const key = normalizeSectionCompareKey(candidate);
-    if (!key || (titleKey && key === titleKey) || seen.has(key)) continue;
+    if (
+      !key ||
+      (titleKey && key === titleKey) ||
+      GENERIC_SECTION_HEADINGS.has(key) ||
+      seen.has(key)
+    ) {
+      continue;
+    }
 
     seen.add(key);
     distinct.push(candidate);

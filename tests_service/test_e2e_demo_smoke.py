@@ -456,7 +456,9 @@ class E2EDemoSmokeTests(unittest.TestCase):
 
             run_id = ""
             run_token = ""
-            thread_id = "e2e-resumable-thread"
+            thread_id = ""
+            session_cookie_name = "findart_sid"
+            session_cookie_value = ""
             done_trace_id = ""
             try:
                 deadline = time.time() + 10.0
@@ -469,28 +471,38 @@ class E2EDemoSmokeTests(unittest.TestCase):
                     trust_env=False,
                     timeout=15.0,
                 ) as client:
-                    # 1. 백그라운드 Run 시작 (202 Accepted)
+                    # 0. 무쿠키 스레드 목록 조회는 DB 쓰기·쿠키 발급 없이 빈 배열을 반환해야 한다.
+                    empty_list_res = client.get("/api/v1/threads")
+                    self.assertEqual(empty_list_res.status_code, 200)
+                    self.assertEqual(empty_list_res.json()["threads"], [])
+                    self.assertNotIn(session_cookie_name, client.cookies)
+
+                    # 1. 백그라운드 Run 시작 (202 Accepted, 익명 세션 쿠키 지연 발급 + 서버 thread_id/turn_id 발급)
                     start_res = client.post(
                         "/api/v1/chat/runs",
                         json={
                             "question": "HMM의 당기 컨테이너 매출액은 얼마인가요?",
-                            "thread_id": thread_id,
                         },
                     )
                     self.assertEqual(start_res.status_code, 202)
                     started = start_res.json()
                     run_id = started["run_id"]
                     run_token = started["run_token"]
-                    self.assertEqual(started["thread_id"], thread_id)
+                    thread_id = started["thread_id"]
+                    self.assertTrue(bool(thread_id))
+                    self.assertTrue(bool(started.get("turn_id")))
                     self.assertEqual(started["status"], "running")
+                    session_cookie_value = client.cookies.get(session_cookie_name, "")
+                    self.assertTrue(
+                        bool(session_cookie_value), "익명 세션 쿠키가 발급되어야 합니다."
+                    )
 
-                    # 2. 스트림을 일부만 수신한 뒤 연결을 강제 종료(새로고침 시뮬레이션)
+                    # 2. 스트림을 일부만 수신한 뒤 연결을 강제 종료(새로고침 시뮬레이션, 쿠키 단독 인증)
                     part1_frames: list[tuple[int | None, str, dict[str, Any]]] = []
                     with client.stream(
                         "GET",
                         f"/api/v1/chat/runs/{run_id}/stream",
                         params={"after": 0},
-                        headers={"X-Run-Token": run_token},
                     ) as stream_res:
                         self.assertEqual(stream_res.status_code, 200)
                         buffer_lines: list[str] = []
@@ -510,11 +522,10 @@ class E2EDemoSmokeTests(unittest.TestCase):
                     self.assertIsNotNone(last_seq)
                     assert last_seq is not None
 
-                    # 3. after=last_seq로 재구독해 누락·중복 없이 완료까지 수신
+                    # 3. after=last_seq로 쿠키 단독 재구독해 누락·중복 없이 완료까지 수신
                     resume_res = client.get(
                         f"/api/v1/chat/runs/{run_id}/stream",
                         params={"after": last_seq},
-                        headers={"X-Run-Token": run_token},
                     )
                     self.assertEqual(resume_res.status_code, 200)
                     part2_frames = _parse_sse_frames_with_id(resume_res.text)
@@ -530,7 +541,12 @@ class E2EDemoSmokeTests(unittest.TestCase):
                     self.assertEqual(done_payload["status"], "sufficient")
                     self.assertIn("10,147,727", done_payload["answer"])
 
-                    # 4. SQLite 스레드에 완료 턴이 정확히 영속화되었는지 확인
+                    # 4. SQLite 스레드 목록·상세에 완료 턴이 정확히 영속화되었는지 확인
+                    list_res = client.get("/api/v1/threads")
+                    self.assertEqual(list_res.status_code, 200)
+                    listed_ids = [item["thread_id"] for item in list_res.json()["threads"]]
+                    self.assertIn(thread_id, listed_ids)
+
                     thread_res = client.get(f"/api/v1/threads/{thread_id}")
                     self.assertEqual(thread_res.status_code, 200)
                     thread_body = thread_res.json()
@@ -538,7 +554,7 @@ class E2EDemoSmokeTests(unittest.TestCase):
                     self.assertEqual(thread_body["turns"][0]["trace_id"], done_trace_id)
                     self.assertIn("10,147,727", thread_body["turns"][0]["answer"])
 
-                    # 5. 명시적 취소 엔드포인트 및 cancelled 터미널 이벤트 검증 (게이트로 타이밍 레이스 제거)
+                    # 5. 명시적 취소 엔드포인트 및 cancelled 터미널 이벤트 검증 (X-Run-Token 하위 호환 병행 확인)
                     cancel_gate = threading.Event()
                     mock_tutor.hold_event = cancel_gate
                     try:
@@ -546,7 +562,6 @@ class E2EDemoSmokeTests(unittest.TestCase):
                             "/api/v1/chat/runs",
                             json={
                                 "question": "HMM의 합계 매출액은 얼마인가요?",
-                                "thread_id": "e2e-cancel-thread",
                             },
                         )
                         self.assertEqual(cancel_start.status_code, 202)
@@ -574,15 +589,50 @@ class E2EDemoSmokeTests(unittest.TestCase):
                 server.should_exit = True
                 server_thread.join(timeout=5.0)
 
-            # 6. 서버 재기동(인메모리 버퍼 만료) 후 404 → SQLite 스레드 폴백 복구 검증
+            # 6. 서버 재기동(인메모리 버퍼 만료) 후 무쿠키·타 세션 404 격리 및 동일 쿠키 SQLite 복구 검증
             restarted_app = self._build_app(tmp_dir, mock_tutor.base_url)
             with TestClient(restarted_app) as restarted_client:
+                # 6-1. 무쿠키 요청은 빈 목록 및 404 fail-closed 격리
+                self.assertEqual(restarted_client.get("/api/v1/threads").json()["threads"], [])
+                self.assertEqual(
+                    restarted_client.get(f"/api/v1/threads/{thread_id}").status_code, 404
+                )
+                self.assertEqual(
+                    restarted_client.delete(f"/api/v1/threads/{thread_id}").status_code, 404
+                )
+
+                # 6-2. 타 세션 쿠키 발급 후 원 소유자 스레드 조회·삭제 404 격리
+                other_chat = restarted_client.post(
+                    "/api/v1/chat",
+                    json={"question": "기아의 2024년 글로벌 총 생산실적은 얼마인가요?"},
+                )
+                self.assertEqual(other_chat.status_code, 200)
+                self.assertNotEqual(
+                    restarted_client.cookies.get(session_cookie_name), session_cookie_value
+                )
+                self.assertEqual(
+                    restarted_client.get(f"/api/v1/threads/{thread_id}").status_code, 404
+                )
+                self.assertEqual(
+                    restarted_client.delete(f"/api/v1/threads/{thread_id}").status_code, 404
+                )
+
+                # 6-3. 동일 세션 쿠키로 전환 시 만료 Run 404 → SQLite 스레드 목록·상세 정상 복구
+                restarted_client.cookies.clear()
+                restarted_client.cookies.set(session_cookie_name, session_cookie_value)
                 expired_res = restarted_client.get(
                     f"/api/v1/chat/runs/{run_id}/stream",
                     params={"after": 0},
                     headers={"X-Run-Token": run_token},
                 )
                 self.assertEqual(expired_res.status_code, 404)
+
+                owner_list = restarted_client.get("/api/v1/threads")
+                self.assertEqual(owner_list.status_code, 200)
+                self.assertIn(
+                    thread_id,
+                    [item["thread_id"] for item in owner_list.json()["threads"]],
+                )
 
                 fallback_thread = restarted_client.get(f"/api/v1/threads/{thread_id}")
                 self.assertEqual(fallback_thread.status_code, 200)
@@ -628,27 +678,101 @@ class E2EDemoSmokeTests(unittest.TestCase):
                             ),
                         )
                         page.on("pageerror", lambda err: page_errors.append(str(err)))
+                        # 구 localStorage 키가 남아 있어도 부팅 시 자동 정리되는지 함께 검증한다.
                         page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
+                        page.evaluate(
+                            """() => {
+                                window.localStorage.setItem('findart:chat:threads:v1', '[{"id":"legacy"}]');
+                                window.localStorage.setItem('findart:chat:active-thread:v1', 'legacy');
+                            }"""
+                        )
+                        page.reload(wait_until="networkidle")
+                        self.assertIsNone(
+                            page.evaluate(
+                                "() => window.localStorage.getItem('findart:chat:threads:v1')"
+                            )
+                        )
+                        self.assertIsNone(
+                            page.evaluate(
+                                "() => window.localStorage.getItem('findart:chat:active-thread:v1')"
+                            )
+                        )
 
+                        question = "HMM의 당기 컨테이너 매출액은 얼마인가요?"
                         textarea = page.locator("textarea").first
-                        textarea.fill("HMM의 당기 컨테이너 매출액은 얼마인가요?")
+                        textarea.fill(question)
                         textarea.press("Enter")
 
-                        # runId/runToken이 localStorage에 기록된 직후 페이지를 새로고침한다.
+                        # 서버 발급 thread_id가 URL ?thread=<id>에 반영될 때까지 대기한다.
                         page.wait_for_function(
                             """() => {
-                                const raw = window.localStorage.getItem('findart:chat:threads:v1');
-                                if (!raw) return false;
-                                const threads = JSON.parse(raw);
-                                return threads.some((t) => t.turns.some((turn) => turn.runId && turn.runToken));
+                                const tid = new URLSearchParams(window.location.search).get('thread');
+                                return Boolean(tid && !tid.startsWith('pending-thread-'));
                             }""",
                             timeout=5000,
                         )
+                        active_thread_id = page.evaluate(
+                            "() => new URLSearchParams(window.location.search).get('thread')"
+                        )
+                        self.assertTrue(bool(active_thread_id))
+
+                        # localStorage에 대화·runToken이 0건임을 확인한다.
+                        storage_dump = page.evaluate(
+                            """() => Object.fromEntries(
+                                Object.keys(window.localStorage).map((k) => [k, window.localStorage.getItem(k)])
+                            )"""
+                        )
+                        self.assertNotIn("findart:chat:threads:v1", storage_dump)
+                        self.assertNotIn("findart:chat:active-thread:v1", storage_dump)
+                        serialized_storage = json.dumps(storage_dump, ensure_ascii=False)
+                        self.assertNotIn("runToken", serialized_storage)
+                        self.assertNotIn("run_token", serialized_storage)
+                        self.assertNotIn(question, serialized_storage)
+
+                        # 스트리밍 도중 페이지를 새로고침하고 쿠키 단독 자동 재개로 답변 완료를 확인한다.
                         page.reload(wait_until="domcontentloaded")
                         page.wait_for_function(
                             "() => document.body.innerText.includes('10,147,727')",
                             timeout=10000,
                         )
+                        self.assertEqual(
+                            page.evaluate(
+                                "() => new URLSearchParams(window.location.search).get('thread')"
+                            ),
+                            active_thread_id,
+                        )
+
+                        # 피드백 기록 후 새로고침해도 목록·답변·피드백 상태가 DB에서 유지되어야 한다.
+                        page.get_by_role("button", name="도움됨").first.click()
+                        page.wait_for_function(
+                            "() => document.body.innerText.includes('도움됨 기록됨')",
+                            timeout=5000,
+                        )
+                        page.reload(wait_until="networkidle")
+                        page.wait_for_function(
+                            """() => {
+                                const text = document.body.innerText;
+                                return text.includes('10,147,727') && text.includes('도움됨 기록됨');
+                            }""",
+                            timeout=10000,
+                        )
+                        sidebar_items = page.locator("ul[aria-label='이전 대화 목록'] li")
+                        self.assertGreaterEqual(sidebar_items.count(), 1)
+
+                        # 사이드바에서 대화를 삭제하면 URL과 목록에 즉시 반영되고 새로고침 후에도 유지된다.
+                        page.get_by_role("button", name=re.compile(r"대화 삭제$")).first.click()
+                        page.wait_for_function(
+                            """() => {
+                                const tid = new URLSearchParams(window.location.search).get('thread');
+                                return !tid && document.querySelectorAll("ul[aria-label='이전 대화 목록'] li").length === 0;
+                            }""",
+                            timeout=5000,
+                        )
+                        page.reload(wait_until="networkidle")
+                        self.assertEqual(
+                            page.locator("ul[aria-label='이전 대화 목록'] li").count(), 0
+                        )
+
                         self.assertEqual(console_errors, [], f"콘솔 오류 발생: {console_errors}")
                         self.assertEqual(page_errors, [], f"페이지 예외 발생: {page_errors}")
                         page.close()

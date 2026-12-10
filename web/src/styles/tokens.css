@@ -16,6 +16,12 @@
   --kit-radius-badge: 6px;
   --kit-control-h: 40px;
   --kit-shell-top: 0px;
+  --rag-accent: var(--kit-primary);
+  --rag-accent-fill: var(--kit-primary-fill);
+  --rag-accent-hover: var(--kit-primary-hover);
+  --rag-accent-soft: var(--kit-primary-tint);
+  --rag-user-bubble: #edf3f7;
+  --rag-canvas: var(--kit-canvas);
 }
 
 [data-kit-theme="findart"] {
@@ -35,6 +41,12 @@
   --kit-radius-badge: 6px;
   --kit-control-h: 40px;
   --kit-shell-top: 0px;
+  --rag-accent: var(--kit-primary);
+  --rag-accent-fill: var(--kit-primary-fill);
+  --rag-accent-hover: var(--kit-primary-hover);
+  --rag-accent-soft: var(--kit-primary-tint);
+  --rag-user-bubble: #edf3f7;
+  --rag-canvas: var(--kit-canvas);
 }
 
 /* FinDart QA 딥 슬레이트-네이비 다크 팔레트 */
@@ -52,4 +64,30 @@
   --kit-border-strong: #334457;
   --kit-ink: #e6edf3;
   --kit-ink-muted: #94a3b8;
+  --rag-accent: var(--kit-primary);
+  --rag-accent-fill: var(--kit-primary-fill);
+  --rag-accent-hover: var(--kit-primary-hover);
+  --rag-accent-soft: var(--kit-primary-tint);
+  --rag-user-bubble: #182838;
+  --rag-canvas: var(--kit-canvas);
+}
+
+/* RagChatWorkspace / RagDocumentStudio / RagSourcePanel 프리셋 스코프 변수 */
+[data-rag-theme-scope] {
+  --rag-accent: var(--rag-light-accent, var(--kit-primary));
+  --rag-accent-fill: var(--rag-light-accent-fill, var(--kit-primary-fill));
+  --rag-accent-hover: var(--rag-light-accent-hover, var(--kit-primary-hover));
+  --rag-accent-soft: var(--rag-light-accent-soft, var(--kit-primary-tint));
+  --rag-user-bubble: var(--rag-light-user-bubble, #edf3f7);
+  --rag-canvas: var(--rag-light-canvas, var(--kit-canvas));
+}
+
+.dark [data-rag-theme-scope],
+[data-rag-theme-scope].dark {
+  --rag-accent: var(--rag-dark-accent, var(--kit-primary));
+  --rag-accent-fill: var(--rag-dark-accent-fill, var(--kit-primary-fill));
+  --rag-accent-hover: var(--rag-dark-accent-hover, var(--kit-primary-hover));
+  --rag-accent-soft: var(--rag-dark-accent-soft, var(--kit-primary-tint));
+  --rag-user-bubble: var(--rag-dark-user-bubble, #182838);
+  --rag-canvas: var(--rag-dark-canvas, var(--kit-canvas));
 }

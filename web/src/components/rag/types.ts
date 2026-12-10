@@ -354,31 +354,78 @@ export interface RagExamplePrompt {
   question: string;
 }
 
-export interface RagThemeConfig {
-  /** 기본 브랜드 강조 색상 (FinDart Navy: "#1d4354") */
+export interface RagThemePalette {
+  /** 기본 브랜드 강조 색상 (FinDart Navy: "#1d4354", 다크: "#56a8c8") */
   accent: string;
+  /** 주 버튼 채움 색상 (생략 시 accent 사용; 다크 모드에서 고대비 텍스트 accent와 분리) */
+  accentFill?: string;
   accentHover: string;
   accentSoft: string;
   userBubbleBg: string;
   canvasBg: string;
 }
 
+export interface RagThemeConfig extends RagThemePalette {
+  /** 다크 모드(.dark) 오버라이드 팔레트 */
+  dark?: Partial<RagThemePalette>;
+}
+
 export const RAG_THEME_PRESETS: Record<"navy" | "forest", RagThemeConfig> = {
   navy: {
     accent: "#1d4354",
+    accentFill: "#1d4354",
     accentHover: "#14303d",
     accentSoft: "#e9f2f6",
     userBubbleBg: "#edf3f7",
     canvasBg: "#f6f8fa",
+    dark: {
+      accent: "#56a8c8",
+      accentFill: "#21536a",
+      accentHover: "#296580",
+      accentSoft: "rgba(86, 168, 200, 0.14)",
+      userBubbleBg: "#182838",
+      canvasBg: "#0b1117",
+    },
   },
   forest: {
     accent: "#146b50",
+    accentFill: "#146b50",
     accentHover: "#10593f",
     accentSoft: "#e7f3ec",
     userBubbleBg: "#e9efeb",
     canvasBg: "#f7f9f8",
+    dark: {
+      accent: "#4cc9a0",
+      accentFill: "#146b50",
+      accentHover: "#198060",
+      accentSoft: "rgba(76, 201, 160, 0.14)",
+      userBubbleBg: "#162b24",
+      canvasBg: "#0c1411",
+    },
   },
 };
+
+/** RagThemeConfig를 [data-rag-theme-scope]용 라이트/다크 CSS 변수 맵으로 변환한다. */
+export function buildRagThemeScopeVars(theme: RagThemeConfig): Record<string, string> {
+  const lightAccentFill = theme.accentFill ?? theme.accent;
+  const darkAccent = theme.dark?.accent ?? theme.accent;
+  const darkAccentFill =
+    theme.dark?.accentFill ?? theme.accentFill ?? darkAccent;
+  return {
+    "--rag-light-accent": theme.accent,
+    "--rag-light-accent-fill": lightAccentFill,
+    "--rag-light-accent-hover": theme.accentHover,
+    "--rag-light-accent-soft": theme.accentSoft,
+    "--rag-light-user-bubble": theme.userBubbleBg,
+    "--rag-light-canvas": theme.canvasBg,
+    "--rag-dark-accent": darkAccent,
+    "--rag-dark-accent-fill": darkAccentFill,
+    "--rag-dark-accent-hover": theme.dark?.accentHover ?? theme.accentHover,
+    "--rag-dark-accent-soft": theme.dark?.accentSoft ?? theme.accentSoft,
+    "--rag-dark-user-bubble": theme.dark?.userBubbleBg ?? theme.userBubbleBg,
+    "--rag-dark-canvas": theme.dark?.canvasBg ?? theme.canvasBg,
+  };
+}
 
 export interface RagDocSavePayload {
   action: "update_doc" | "add_doc" | "toggle_status" | "delete_doc" | "reset";

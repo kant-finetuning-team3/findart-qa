@@ -13,6 +13,38 @@ export { RagMarkdown, type RagMarkdownProps } from "./RagMarkdown";
 export { RagSourcePanel, type RagSourcePanelProps } from "./RagSourcePanel";
 export { RagUsageGuideDialog } from "./RagUsageGuideDialog";
 export {
+  THEME_MENU_OPTIONS,
+  ThemeToggle,
+  ThemeToggleMenu,
+  ThemeToggleView,
+  getNextThemeMenuIndex,
+  type ThemeMenuOption,
+  type ThemeToggleMenuProps,
+  type ThemeToggleProps,
+  type ThemeToggleViewProps,
+} from "./ThemeToggle";
+export {
+  DARK_MEDIA_QUERY,
+  DEFAULT_THEME_MODE,
+  THEME_STORAGE_KEY,
+  applyThemeToDocument,
+  getResolvedThemeLabel,
+  getSystemTheme,
+  getThemeModeLabel,
+  isThemeMode,
+  normalizeThemeMode,
+  readStoredThemeMode,
+  resolveTheme,
+  useThemeMode,
+  writeStoredThemeMode,
+  type ResolvedTheme,
+  type ThemeDocumentElementLike,
+  type ThemeMediaQueryListLike,
+  type ThemeMode,
+  type ThemeStorageLike,
+  type UseThemeModeResult,
+} from "./themeMode";
+export {
   AUTO_SCROLL_NEAR_BOTTOM_PX,
   AUTO_SCROLL_REATTACH_PX,
   AUTO_SCROLL_UPWARD_DELTA_PX,

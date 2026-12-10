@@ -2,17 +2,22 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_THEME_MODE,
+  RAG_THEME_PRESETS,
   THEME_STORAGE_KEY,
+  ThemeToggle,
   applyThemeToDocument,
+  buildRagThemeScopeVars,
   getSystemTheme,
   isThemeMode,
   normalizeThemeMode,
   readStoredThemeMode,
   resolveTheme,
+  useThemeMode,
   writeStoredThemeMode,
+  type RagThemeConfig,
   type ThemeDocumentElementLike,
   type ThemeStorageLike,
-} from "@/components/rag/themeMode";
+} from "@/components/rag";
 
 function createMemoryStorage(initial: Record<string, string> = {}): ThemeStorageLike & {
   store: Map<string, string>;
@@ -132,4 +137,49 @@ test("applyThemeToDocument는 html .dark 클래스, data 속성, color-scheme을
   assert.equal(root.dataset.themeMode, "light");
   assert.equal(root.dataset.resolvedTheme, "light");
   assert.equal(root.style.colorScheme, "light");
+});
+
+test("RAG_THEME_PRESETS와 rag 배럴은 navy·forest 다크 쌍 및 테마 심볼을 공개한다", () => {
+  assert.equal(typeof ThemeToggle, "function");
+  assert.equal(typeof useThemeMode, "function");
+
+  assert.equal(RAG_THEME_PRESETS.navy.accentFill, "#1d4354");
+  assert.deepEqual(RAG_THEME_PRESETS.navy.dark, {
+    accent: "#56a8c8",
+    accentFill: "#21536a",
+    accentHover: "#296580",
+    accentSoft: "rgba(86, 168, 200, 0.14)",
+    userBubbleBg: "#182838",
+    canvasBg: "#0b1117",
+  });
+
+  assert.ok(RAG_THEME_PRESETS.forest.accentFill);
+  assert.ok(RAG_THEME_PRESETS.forest.dark?.accent);
+  assert.ok(RAG_THEME_PRESETS.forest.dark?.accentFill);
+  assert.ok(RAG_THEME_PRESETS.forest.dark?.canvasBg);
+});
+
+test("buildRagThemeScopeVars는 라이트·다크 CSS 변수 스코프와 accentFill 폴백을 생성한다", () => {
+  const navyVars = buildRagThemeScopeVars(RAG_THEME_PRESETS.navy);
+  assert.equal(navyVars["--rag-light-accent"], "#1d4354");
+  assert.equal(navyVars["--rag-light-accent-fill"], "#1d4354");
+  assert.equal(navyVars["--rag-light-canvas"], "#f6f8fa");
+  assert.equal(navyVars["--rag-dark-accent"], "#56a8c8");
+  assert.equal(navyVars["--rag-dark-accent-fill"], "#21536a");
+  assert.equal(navyVars["--rag-dark-accent-hover"], "#296580");
+  assert.equal(navyVars["--rag-dark-accent-soft"], "rgba(86, 168, 200, 0.14)");
+  assert.equal(navyVars["--rag-dark-user-bubble"], "#182838");
+  assert.equal(navyVars["--rag-dark-canvas"], "#0b1117");
+
+  const customTheme: RagThemeConfig = {
+    accent: "#224466",
+    accentHover: "#1a334d",
+    accentSoft: "#e6eef5",
+    userBubbleBg: "#edf3f7",
+    canvasBg: "#f6f8fa",
+  };
+  const customVars = buildRagThemeScopeVars(customTheme);
+  assert.equal(customVars["--rag-light-accent-fill"], "#224466");
+  assert.equal(customVars["--rag-dark-accent"], "#224466");
+  assert.equal(customVars["--rag-dark-accent-fill"], "#224466");
 });

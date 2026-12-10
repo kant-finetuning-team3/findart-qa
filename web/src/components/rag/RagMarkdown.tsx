@@ -22,6 +22,7 @@ export interface RagMarkdownProps {
   highlightEdgeBleed?: boolean;
   baseTextSize?: string;
   accentColor?: string;
+  accentFillColor?: string;
   accentSoftColor?: string;
 }
 
@@ -30,6 +31,7 @@ interface InlineRenderContext {
   activeSectionId?: string | null;
   onOpenCitation?: RagMarkdownProps["onOpenCitation"];
   accentColor: string;
+  accentFillColor: string;
   accentSoftColor: string;
 }
 
@@ -47,13 +49,13 @@ function renderInlineTokens(
         return <br key={key} />;
       case "strong":
         return (
-          <strong key={key} className="font-semibold text-slate-950">
+          <strong key={key} className="font-semibold text-slate-950 dark:text-[#f1f5f9]">
             {renderInlineTokens(token.children, ctx, `${key}-b`)}
           </strong>
         );
       case "em":
         return (
-          <em key={key} className="italic text-slate-800">
+          <em key={key} className="italic text-slate-800 dark:text-[#e6edf3]">
             {renderInlineTokens(token.children, ctx, `${key}-e`)}
           </em>
         );
@@ -61,7 +63,7 @@ function renderInlineTokens(
         return (
           <code
             key={key}
-            className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[0.88em] text-slate-800"
+            className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[0.88em] text-slate-800 dark:bg-[#16202b] dark:text-[#cbd5e1]"
           >
             {token.value}
           </code>
@@ -74,7 +76,7 @@ function renderInlineTokens(
             target="_blank"
             rel="noopener noreferrer"
             style={{ color: ctx.accentColor }}
-            className="cursor-pointer underline decoration-slate-300 underline-offset-2 transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2"
+            className="cursor-pointer underline decoration-slate-300 underline-offset-2 transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 dark:decoration-[#334457]"
           >
             {renderInlineTokens(token.children, ctx, `${key}-l`)}
           </a>
@@ -145,18 +147,18 @@ function alignClass(alignment: "left" | "center" | "right" | undefined): string 
 function headingClassName(level: 1 | 2 | 3 | 4 | 5 | 6): string {
   switch (level) {
     case 1:
-      return "mt-1.5 text-[18px] font-bold leading-snug tracking-tight text-slate-950";
+      return "mt-1.5 text-[18px] font-bold leading-snug tracking-tight text-slate-950 dark:text-[#f1f5f9]";
     case 2:
-      return "mt-3 text-[16px] font-bold leading-snug tracking-tight text-slate-950";
+      return "mt-3 text-[16px] font-bold leading-snug tracking-tight text-slate-950 dark:text-[#f1f5f9]";
     case 3:
-      return "mt-2.5 text-[15px] font-bold leading-snug text-slate-900";
+      return "mt-2.5 text-[15px] font-bold leading-snug text-slate-900 dark:text-[#e6edf3]";
     case 4:
-      return "mt-2 text-[14px] font-semibold leading-snug text-slate-900";
+      return "mt-2 text-[14px] font-semibold leading-snug text-slate-900 dark:text-[#e6edf3]";
     case 5:
-      return "mt-1.5 text-[13.5px] font-semibold leading-snug text-slate-800";
+      return "mt-1.5 text-[13.5px] font-semibold leading-snug text-slate-800 dark:text-[#dbe4ee]";
     case 6:
     default:
-      return "mt-1.5 text-[13px] font-semibold leading-snug text-slate-700";
+      return "mt-1.5 text-[13px] font-semibold leading-snug text-slate-700 dark:text-[#cbd5e1]";
   }
 }
 
@@ -210,7 +212,7 @@ function ScrollableMarkdownTable({
     <div className="max-w-full">
       {scrollState.canScroll && scrollState.hasMoreRight ? (
         <div className="mb-1 flex items-center justify-end">
-          <span className="pointer-events-none inline-flex items-center gap-1 rounded-md bg-slate-100/90 px-1.5 py-0.5 text-[10.5px] font-medium text-slate-500">
+          <span className="pointer-events-none inline-flex items-center gap-1 rounded-md border border-transparent bg-slate-100/90 px-1.5 py-0.5 text-[10.5px] font-medium text-slate-500 dark:border-[#243242] dark:bg-[#16202b] dark:text-[#94a3b8]">
             ↔ 좌우 스크롤
           </span>
         </div>
@@ -218,8 +220,8 @@ function ScrollableMarkdownTable({
       <div
         className={
           highlighted
-            ? "relative max-w-full overflow-hidden rounded-lg border border-slate-200/90 bg-white"
-            : "relative max-w-full overflow-hidden rounded-xl border border-slate-200 bg-white"
+            ? "relative max-w-full overflow-hidden rounded-lg border border-slate-200/90 bg-white dark:border-[#334457] dark:bg-[#111922]"
+            : "relative max-w-full overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-[#243242] dark:bg-[#111922]"
         }
       >
         <div
@@ -232,7 +234,7 @@ function ScrollableMarkdownTable({
         {scrollState.canScroll && scrollState.hasMoreRight ? (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-white via-white/80 to-transparent"
+            className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-white via-white/80 to-transparent dark:from-[#111922] dark:via-[#111922]/85 dark:to-transparent"
           />
         ) : null}
       </div>
@@ -291,7 +293,7 @@ function renderMarkdownBlock(
         <ScrollableMarkdownTable key={key} highlighted={Boolean(highlightTarget)}>
           <table className="w-full min-w-[360px] border-collapse text-left text-[13px] [overflow-wrap:break-word]">
             {isEmpty ? (
-              <caption className="caption-bottom px-3 py-2 text-left text-xs text-slate-600">
+              <caption className="caption-bottom px-3 py-2 text-left text-xs text-slate-600 dark:text-[#94a3b8]">
                 표시할 데이터 행이 없습니다.
               </caption>
             ) : null}
@@ -305,8 +307,8 @@ function renderMarkdownBlock(
                   }
                   className={
                     headerRowHighlighted && !isActiveTarget
-                      ? "border-b border-slate-200 bg-slate-100/90 text-xs font-bold text-slate-800"
-                      : "border-b border-slate-200 bg-slate-50/90 text-xs font-bold text-slate-700"
+                      ? "border-b border-slate-200 bg-slate-100/90 text-xs font-bold text-slate-800 dark:border-[#243242] dark:bg-[#1c2938] dark:text-[#e6edf3]"
+                      : "border-b border-slate-200 bg-slate-50/90 text-xs font-bold text-slate-700 dark:border-[#243242] dark:bg-[#16202b] dark:text-[#cbd5e1]"
                   }
                 >
                   {block.headers.map((h, hIdx) => (
@@ -338,14 +340,14 @@ function renderMarkdownBlock(
                     }
                     className={
                       rowHighlighted && !isActiveTarget
-                        ? "border-b border-slate-100 bg-slate-100/80 last:border-b-0"
-                        : "border-b border-slate-100 last:border-b-0"
+                        ? "border-b border-slate-100 bg-slate-100/80 last:border-b-0 dark:border-[#1e2a38] dark:bg-[#1a2634]"
+                        : "border-b border-slate-100 last:border-b-0 dark:border-[#1e2a38]"
                     }
                   >
                     {colIndexes.map((cIdx) => (
                       <td
                         key={cIdx}
-                        className={`px-3 py-2 align-top leading-relaxed tabular-nums text-slate-700 [word-break:keep-all] ${cIdx === 0 ? "min-w-[84px]" : ""} ${alignClass(block.alignments[cIdx])}`}
+                        className={`px-3 py-2 align-top leading-relaxed tabular-nums text-slate-700 [word-break:keep-all] dark:text-[#dbe4ee] ${cIdx === 0 ? "min-w-[84px]" : ""} ${alignClass(block.alignments[cIdx])}`}
                       >
                         {renderInline(
                           row.cells[cIdx] ?? "",
@@ -369,7 +371,7 @@ function renderMarkdownBlock(
       return (
         <ListTag
           key={key}
-          className={`${baseListClass} space-y-1.5 pl-5 leading-[1.7] text-slate-800 ${baseTextSize}`}
+          className={`${baseListClass} space-y-1.5 pl-5 leading-[1.7] text-slate-800 dark:text-[#e6edf3] ${baseTextSize}`}
         >
           {block.items.map((item, idx) => {
             const nestedDepth = Math.min(item.depth, 5);
@@ -402,7 +404,7 @@ function renderMarkdownBlock(
         <blockquote
           key={key}
           style={{ borderColor: ctx.accentColor }}
-          className="border-l-[3px] pl-3.5 text-[13.5px] leading-relaxed text-slate-600"
+          className="border-l-[3px] pl-3.5 text-[13.5px] leading-relaxed text-slate-600 dark:text-[#94a3b8]"
         >
           {renderInline(block.lines.join(" "), ctx, `${key}-bq`)}
         </blockquote>
@@ -410,7 +412,10 @@ function renderMarkdownBlock(
 
     case "paragraph":
       return (
-        <p key={key} className={`leading-[1.75] text-slate-800 ${baseTextSize}`}>
+        <p
+          key={key}
+          className={`leading-[1.75] text-slate-800 dark:text-[#e6edf3] ${baseTextSize}`}
+        >
           {renderInline(block.text, ctx, `${key}-p`)}
         </p>
       );
@@ -430,14 +435,16 @@ export function RagMarkdown({
   highlightTargets,
   highlightEdgeBleed = false,
   baseTextSize,
-  accentColor = "#1d4354",
-  accentSoftColor = "#e9f2f6",
+  accentColor = "var(--rag-accent, var(--kit-primary, #1d4354))",
+  accentFillColor = "var(--rag-accent-fill, var(--kit-primary-fill, #1d4354))",
+  accentSoftColor = "var(--rag-accent-soft, var(--kit-primary-tint, #e9f2f6))",
 }: RagMarkdownProps) {
   const ctx: InlineRenderContext = {
     citations,
     activeSectionId,
     onOpenCitation,
     accentColor,
+    accentFillColor,
     accentSoftColor,
   };
 
@@ -501,8 +508,8 @@ export function RagMarkdown({
             ? "-mx-4 border-l-[3px] py-2.5 pl-[13px] pr-4"
             : "-mx-3 rounded-r-lg border-l-[3px] py-2.5 pl-[9px] pr-3";
           const inactiveBandPadding = highlightEdgeBleed
-            ? "-mx-4 border-l-2 border-slate-300 bg-slate-50/85 py-2.5 pl-[14px] pr-4"
-            : "-mx-3 rounded-r-lg border-l-2 border-slate-300 bg-slate-50/85 py-2.5 pl-[10px] pr-3";
+            ? "-mx-4 border-l-2 border-slate-300 bg-slate-50/85 py-2.5 pl-[14px] pr-4 dark:border-[#334457] dark:bg-[#16202b]/85"
+            : "-mx-3 rounded-r-lg border-l-2 border-slate-300 bg-slate-50/85 py-2.5 pl-[10px] pr-3 dark:border-[#334457] dark:bg-[#16202b]/85";
 
           return (
             <div
@@ -525,19 +532,19 @@ export function RagMarkdown({
                 <span
                   style={
                     isActive
-                      ? { backgroundColor: accentColor, color: "#ffffff" }
+                      ? { backgroundColor: accentFillColor, color: "#ffffff" }
                       : undefined
                   }
                   className={
                     isActive
                       ? "inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-bold leading-none tabular-nums"
-                      : "inline-flex items-center rounded bg-slate-200 px-1.5 py-0.5 text-[11px] font-bold leading-none tabular-nums text-slate-700"
+                      : "inline-flex items-center rounded bg-slate-200 px-1.5 py-0.5 text-[11px] font-bold leading-none tabular-nums text-slate-700 dark:bg-[#243242] dark:text-[#cbd5e1]"
                   }
                 >
                   {bandLabel}
                 </span>
                 {spanLabel ? (
-                  <span className="text-[11px] font-medium tabular-nums text-slate-500">
+                  <span className="text-[11px] font-medium tabular-nums text-slate-500 dark:text-[#94a3b8]">
                     {spanLabel}
                   </span>
                 ) : null}
@@ -636,16 +643,16 @@ export function RagMarkdown({
               className={
                 isHighlighted
                   ? "min-w-0 scroll-mt-6 rounded-xl border p-4 transition-colors"
-                  : "min-w-0 rounded-xl border border-slate-200/80 bg-white p-4"
+                  : "min-w-0 rounded-xl border border-slate-200/80 bg-white p-4 dark:border-[#243242] dark:bg-[#111922]"
               }
             >
               <h3
                 style={isHighlighted ? { color: accentColor } : undefined}
-                className="text-[14px] font-bold leading-snug text-slate-900"
+                className="text-[14px] font-bold leading-snug text-slate-900 dark:text-[#e6edf3]"
               >
                 {renderInline(sec.heading, ctx, `sec-${idx}-h`)}
               </h3>
-              <div className="mt-2.5 min-w-0 space-y-2.5 text-slate-700">
+              <div className="mt-2.5 min-w-0 space-y-2.5 text-slate-700 dark:text-[#dbe4ee]">
                 {secBlocks.map((block, bIdx) =>
                   renderMarkdownBlock(
                     block,

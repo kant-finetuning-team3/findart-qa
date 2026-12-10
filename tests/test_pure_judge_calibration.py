@@ -364,12 +364,13 @@ class SharedPureJudgeCalibrationTest(unittest.TestCase):
             score_out = self.root / "pure.score.json"
             cal_out = self.root / "cal.report.json"
 
+            # 깨진 HTTP_PROXY 환경에서도 루프백 pure_llm Judge 요청이 프록시를 우회하는지 함께 검증한다.
             with (
                 patch.dict(
                     os.environ,
                     {
-                        "NO_PROXY": "127.0.0.1,localhost",
-                        "no_proxy": "127.0.0.1,localhost",
+                        "HTTP_PROXY": "http://127.0.0.1:1",
+                        "http_proxy": "http://127.0.0.1:1",
                     },
                 ),
                 redirect_stdout(io.StringIO()),
@@ -440,16 +441,7 @@ class SharedPureJudgeCalibrationTest(unittest.TestCase):
             self.assertIn("86.73%", seen_prompts[4])  # 기본 6-앵커(qid=38 포함) 자동 로드 확인
             self.assertNotIn("Calibration Anchors", seen_prompts[8])
 
-            with (
-                patch.dict(
-                    os.environ,
-                    {
-                        "NO_PROXY": "127.0.0.1,localhost",
-                        "no_proxy": "127.0.0.1,localhost",
-                    },
-                ),
-                redirect_stdout(io.StringIO()),
-            ):
+            with redirect_stdout(io.StringIO()):
                 evaluate_main(
                     [
                         "score",

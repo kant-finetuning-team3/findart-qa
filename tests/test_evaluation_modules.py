@@ -607,5 +607,140 @@ class RagBreakdownAndCleanSubsetTest(unittest.TestCase):
                 )
 
 
+class RunMetadataAndLoopbackTest(unittest.TestCase):
+    """공용 루프백 판별, Git 커밋 조회, 실행 메타데이터 빌더 및 패킷 메타 검증 테스트."""
+
+    def test_is_loopback_url_handles_ipv4_ipv6_localhost_and_remote(self):
+        """is_loopback_url이 로컬 루프백 주소와 원격·잘못된 URL을 정확히 구분한다."""
+        for url in (
+            "http://127.0.0.1:8000/v1/chat/completions",
+            "http://127.0.1.1:8080/health",
+            "http://localhost:8000/api",
+            "https://LOCALHOST/v1",
+            "http://[::1]:8000/v1/chat/completions",
+        ):
+            self.assertTrue(evaluation_pkg.is_loopback_url(url), url)
+
+        for url in (
+            "https://api.openai.com/v1/chat/completions",
+            "http://10.0.0.5:8000/v1",
+            "https://example.com",
+            "",
+            "not-a-url",
+        ):
+            self.assertFalse(evaluation_pkg.is_loopback_url(url), url)
+
+    def test_current_git_commit_returns_hash_or_none_outside_repo(self):
+        """current_git_commit이 Git 저장소에서는 해시를, 비저장소에서는 예외 없이 None을 반환한다."""
+        commit = evaluation_pkg.current_git_commit(evaluation_pkg.ROOT)
+        self.assertIsInstance(commit, str)
+        self.assertGreaterEqual(len(commit), 7)
+
+        with TemporaryDirectory() as tmp:
+            self.assertIsNone(evaluation_pkg.current_git_commit(Path(tmp)))
+            self.assertIsNone(evaluation_pkg.current_git_commit(Path(tmp) / "missing-dir"))
+
+    def test_build_run_metadata_computes_ids_sha256_and_preserves_fields(self):
+        """build_run_metadata가 ids_sha256·code_commit·model_meta·extra를 표준 구조로 기록한다."""
+        meta = evaluation_pkg.build_run_metadata(
+            run_id="exp-001",
+            split="dev",
+            ids=[3, 1, 2],
+            code_commit="abc1234",
+            model_meta={"model": "qwen3-14b", "revision": "r1"},
+            config={"k1": 1.2, "b": 0.9},
+            extra={"prompt_version": "P0"},
+        )
+        self.assertEqual(meta["run_id"], "exp-001")
+        self.assertEqual(meta["split"], "dev")
+        self.assertEqual(meta["code_commit"], "abc1234")
+        self.assertEqual(meta["ids_sha256"], io.digest([3, 1, 2]))
+        self.assertEqual(meta["model_meta"], {"model": "qwen3-14b", "revision": "r1"})
+        self.assertEqual(meta["config"], {"k1": 1.2, "b": 0.9})
+        self.assertEqual(meta["prompt_version"], "P0")
+        self.assertIn("created_at", meta)
+
+    def test_packet_records_run_metadata_and_pure_judge_prompt_hash(self):
+        """packet()이 선택적 run_metadata와 pure_judge_prompt 해시를 기록하고 verify_packet이 검증한다."""
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prepared = root / "prepared"
+            prepared.mkdir()
+            doc_text = "매출액 100억원"
+            doc_id = text_hash(doc_text)
+            (prepared / "rag_documents.jsonl").write_text(
+                json.dumps({"document_id": doc_id, "text": doc_text}, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+            (prepared / "qa_train_dev_candidates.jsonl").write_text(
+                json.dumps(
+                    {
+                        "question_id": 1,
+                        "question": "매출액은?",
+                        "expected_document_ids": [doc_id],
+                    },
+                    ensure_ascii=False,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            preds_path = root / "preds.jsonl"
+            preds_path.write_text(
+                json.dumps(
+                    {
+                        "question_id": 1,
+                        "status": "ok",
+                        "answer": "100억원",
+                        "contexts": [{"document_id": doc_id, "text": doc_text}],
+                    },
+                    ensure_ascii=False,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            key = {
+                "version": "v-meta",
+                "split": "dev",
+                "items": [
+                    {
+                        "question_id": 1,
+                        "document_id": doc_id,
+                        "reviewed_by": "tester",
+                        "facts": [{"id": "f1", "expect": "매출액 100억원"}],
+                        "evidence_lines": [1],
+                    }
+                ],
+            }
+            pack = packet(
+                key,
+                prepared,
+                preds_path,
+                "oracle",
+                run_id="run-meta-1",
+                code_commit="deadbeef",
+                model_meta={"model": "base-model", "revision": "rev1"},
+            )
+            evaluation_pkg.verify_packet(pack)
+            self.assertEqual(pack["run_metadata"]["run_id"], "run-meta-1")
+            self.assertEqual(pack["run_metadata"]["code_commit"], "deadbeef")
+            self.assertEqual(pack["run_metadata"]["ids_sha256"], io.digest([1]))
+            self.assertEqual(
+                pack["run_metadata"]["model_meta"],
+                {"model": "base-model", "revision": "rev1"},
+            )
+            self.assertEqual(
+                pack["protocol"]["pure_judge_prompt"],
+                text_hash(evaluation_pkg.load_pure_judge_prompt(evaluation_pkg.get_config_dir())),
+            )
+
+            # pure_judge_prompt 해시가 변조되면 verify_packet이 거부해야 한다.
+            tampered = {
+                **pack,
+                "protocol": {**pack["protocol"], "pure_judge_prompt": "0" * 64},
+            }
+            with self.assertRaises(ValueError):
+                evaluation_pkg.verify_packet(tampered)
+
+
 if __name__ == "__main__":
     unittest.main()

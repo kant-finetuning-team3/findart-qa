@@ -699,9 +699,10 @@ class EvaluationTest(unittest.TestCase):
                 "--cache",
                 str(self.root / "cache"),
             ]
+            # 깨진 HTTP_PROXY 환경변수가 있어도 루프백 Judge 호출은 ProxyHandler({})로 우회되어야 한다.
             with patch.dict(
                 os.environ,
-                {"NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"},
+                {"HTTP_PROXY": "http://127.0.0.1:1", "http_proxy": "http://127.0.0.1:1"},
             ):
                 for i in (1, 2):
                     main([*args, "--out", str(self.root / f"r{i}.json")])

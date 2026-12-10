@@ -68,7 +68,19 @@ from .constants import (
     VALUE_PATTERN as VALUE,
 )
 from .grading import check_evidence, grade, grade_pure_llm
-from .io import decimal, digest, load, require, rows, save_new, text_hash, unique
+from .io import (
+    build_run_metadata,
+    current_git_commit,
+    decimal,
+    digest,
+    is_loopback_url,
+    load,
+    require,
+    rows,
+    save_new,
+    text_hash,
+    unique,
+)
 from .numeric import ParsedAmount, normalize_unit, number_verdict, parse_amount
 from .packet import generation_meta, input_contexts, packet, verify_packet
 from .reporting import (
@@ -125,6 +137,7 @@ __all__ = [
     "VALUE",
     "ParsedAmount",
     "agreement",
+    "build_run_metadata",
     "candidate_questions",
     "check_catalog",
     "check_evidence",
@@ -136,6 +149,7 @@ __all__ = [
     "compare_calibration_reports",
     "corpus",
     "counts",
+    "current_git_commit",
     "decimal",
     "default_ids",
     "diagnostics",
@@ -148,6 +162,7 @@ __all__ = [
     "human_decision",
     "human_sheet",
     "input_contexts",
+    "is_loopback_url",
     "is_stripped_header_artifact",
     "load",
     "load_calibration_anchors",

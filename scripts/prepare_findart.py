@@ -25,6 +25,7 @@ COMMON_TEST_IDS_SHA256 = "2da09ef4112f5fc1b593041d1baa1378c089a6fe6ec49ef669a82b
 
 
 def verify_raw_data(path: Path) -> None:
+    """다운로드한 FinDartBench 원본 파일의 SHA-256 해시가 고정 릴리스와 일치하는지 검증한다."""
     checksum = sha256()
     with path.open("rb") as raw_data:
         for chunk in iter(lambda: raw_data.read(1024 * 1024), b""):
@@ -34,6 +35,7 @@ def verify_raw_data(path: Path) -> None:
 
 
 def prepare_raw_data(path: Path) -> None:
+    """원본 data.jsonl이 없으면 고정 릴리스를 내려받고 무결성 검증 후 지정 경로에 배치한다."""
     if path.is_file():
         verify_raw_data(path)
         return
@@ -57,6 +59,7 @@ def prepare_raw_data(path: Path) -> None:
 
 
 def course_test_ids(source_doc_ids: set[int]) -> set[int]:
+    """수업 평가 규약(Random(0) 10% 분할)으로 129개 Test 공시 문서 ID를 결정론적으로 추출한다."""
     shuffled_ids = sorted(source_doc_ids)
     Random(0).shuffle(shuffled_ids)
     test_ids = sorted(shuffled_ids[: len(shuffled_ids) // 10])
@@ -76,12 +79,14 @@ def common_test_question_ids(question_ids):
 
 
 def write_jsonl(path, records):
+    """레코드 이터러블을 UTF-8 JSONL 형식으로 지정 경로에 기록한다."""
     with path.open("w", encoding="utf-8", newline="\n") as output:
         for record in records:
             output.write(json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n")
 
 
 def prepare() -> None:
+    """원본 FinDartBench를 중복 지문 격리된 RAG 문서 및 Train/Dev·Test QA JSONL로 분할 저장한다."""
     raw_path = DATA_DIR / "raw" / "data.jsonl"
     prepare_raw_data(raw_path)
 

@@ -338,6 +338,20 @@ class RagEvalCliTests(unittest.TestCase):
                 self.assertTrue(inputs_path.is_file())
                 self.assertTrue(manifest_path.is_file())
 
+                manifest = load(manifest_path)
+                expected_corpus_sha = (
+                    __import__("hashlib")
+                    .sha256((prepared / "rag_documents.jsonl").read_bytes())
+                    .hexdigest()
+                )
+                self.assertEqual(manifest["corpus_sha256"], expected_corpus_sha)
+                self.assertEqual(manifest["bm25_k1"], 1.2)
+                self.assertEqual(manifest["bm25_b"], 0.9)
+                self.assertIn("code_commit", manifest)
+                self.assertIn("created_at", manifest)
+                self.assertIsInstance(manifest["prompt_version"], str)
+                self.assertTrue(manifest["prompt_version"])
+
                 records = [
                     json.loads(line)
                     for line in inputs_path.read_text(encoding="utf-8").splitlines()

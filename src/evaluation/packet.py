@@ -8,12 +8,14 @@ from typing import Any
 from .catalog import check_key, corpus
 from .constants import (
     ID_FILES,
+    ROOT,
     SCORING_VERSION,
     get_config_dir,
     load_judge_prompt,
     load_policy,
+    load_pure_judge_prompt,
 )
-from .io import digest, require, rows, text_hash, unique
+from .io import build_run_metadata, digest, require, rows, text_hash, unique
 
 _LIMIT_FINISH_REASONS = frozenset({"length", "max_new_tokens", "max_tokens"})
 _SCOPE_FIELDS = ("company", "doc_type", "source_doc_id")
@@ -147,6 +149,10 @@ def packet(
     predictions: str | Path,
     mode: str,
     run: str | None = None,
+    *,
+    run_id: str | None = None,
+    code_commit: str | None = None,
+    model_meta: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """고정된 채점표·코퍼스에 저장된 모델 예측을 결합해 채점 패킷을 생성한다."""
     require(mode in {"oracle", "rag"}, "Invalid mode")
@@ -172,7 +178,7 @@ def packet(
 
     key_checked = summary["human_reviewed"] == len(items)
     cfg_dir = get_config_dir()
-    protocol = {
+    protocol: dict[str, Any] = {
         "key": summary["key_hash"],
         "policy": digest(load_policy(cfg_dir)),
         "judge_prompt": text_hash(load_judge_prompt(cfg_dir)),
@@ -181,6 +187,9 @@ def packet(
         "split": key["split"],
         "key_checked": key_checked,
     }
+    # pure_llm 채점 프롬프트가 존재하는 설정 디렉터리에서는 프롬프트 해시도 프로토콜에 고정한다.
+    if (cfg_dir / "pure_judge.md").is_file():
+        protocol["pure_judge_prompt"] = text_hash(load_pure_judge_prompt(cfg_dir))
 
     cases: list[dict[str, Any]] = []
     for qid, item in items.items():
@@ -243,10 +252,19 @@ def packet(
             }
         )
 
+    run_metadata = build_run_metadata(
+        run_id=run_id if run_id is not None else run,
+        split=key["split"],
+        ids=sorted(items),
+        code_commit=code_commit,
+        git_root=ROOT,
+        model_meta=model_meta,
+    )
     return {
         "protocol": protocol,
         "key_version": key["version"],
         "key_checked": key_checked,
+        "run_metadata": run_metadata,
         "cases": cases,
     }
 
@@ -255,9 +273,14 @@ def verify_packet(pack: dict[str, Any]) -> None:
     """패킷의 프로토콜 해시와 문항별 request_id가 현재 채점 규칙과 일치하는지 검증한다."""
     protocol = pack["protocol"]
     cfg_dir = get_config_dir()
+    pure_prompt_ok = "pure_judge_prompt" not in protocol or (
+        (cfg_dir / "pure_judge.md").is_file()
+        and protocol["pure_judge_prompt"] == text_hash(load_pure_judge_prompt(cfg_dir))
+    )
     require(
         protocol["policy"] == digest(load_policy(cfg_dir))
         and protocol["judge_prompt"] == text_hash(load_judge_prompt(cfg_dir))
+        and pure_prompt_ok
         and protocol["scoring_version"] == SCORING_VERSION
         and pack["key_checked"] == protocol["key_checked"],
         "Regenerate packet for current grading version",

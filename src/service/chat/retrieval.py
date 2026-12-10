@@ -303,6 +303,7 @@ def _apply_gatekeeper_decision(
     decision: GatekeeperDecision,
     l1_plan: dict[str, Any],
     catalog: StructureCatalog | OverlayCatalogView,
+    pending_question: str | None = None,
 ) -> tuple[
     dict[str, Any],
     str,
@@ -310,10 +311,33 @@ def _apply_gatekeeper_decision(
     list[ClarificationOption],
     dict[str, Any] | None,
 ]:
-    """전단 Gatekeeper 6종 판정을 서비스 라우팅 계획·정규화 질의·안내·단락 페이로드로 변환한다."""
+    """전단 Gatekeeper 7종 판정을 서비스 라우팅 계획·정규화 질의·안내·단락 페이로드로 변환한다."""
     available_companies = [c for c in catalog.companies if isinstance(c, str) and c.strip()]
     doc_type = l1_plan.get("doc_type")
     needs_history_check = bool(l1_plan.get("needs_history_check"))
+    preserved_pq = (pending_question or "").strip() or None
+
+    if decision.decision == "resume_pending" and decision.company:
+        company = decision.company
+        effective_pq = (decision.pending_question or "").strip() or preserved_pq
+        effective_q = (decision.normalized_query or "").strip() or (
+            f"{company} {effective_pq}" if effective_pq else f"{company} {question}"
+        )
+        plan = {
+            "action": "search",
+            "company": company,
+            "raw": (decision.matched_span or "").strip() or None,
+            "origin": "gatekeeper_resume",
+            "doc_type": doc_type,
+            "user_confirmed": True,
+            "resumed_from_pending": True,
+            "pending_question": effective_pq,
+            "normalized_query": effective_q,
+            "needs_history_check": needs_history_check,
+            "reason": decision.reason,
+        }
+        notice = _build_resumed_query_notice(company, effective_pq)
+        return plan, effective_q, notice, [], None
 
     if decision.decision == "resolve" and decision.company:
         company = decision.company
@@ -396,7 +420,9 @@ def _apply_gatekeeper_decision(
             "user_confirmed": False,
             "candidates": pending_cands,
             "pending_candidates": pending_cands,
-            "pending_question": (decision.pending_question or "").strip() or question,
+            "pending_question": (decision.pending_question or "").strip()
+            or preserved_pq
+            or question,
             "suggestion": pending_cands[0] if len(pending_cands) == 1 else None,
             "reason": msg,
         }
@@ -437,7 +463,7 @@ def _apply_gatekeeper_decision(
             "user_confirmed": False,
             "candidates": pending_cands,
             "pending_candidates": pending_cands,
-            "pending_question": (decision.pending_question or "").strip() or None,
+            "pending_question": (decision.pending_question or "").strip() or preserved_pq or None,
             "reason": msg,
         }
         short_out = {
@@ -506,7 +532,8 @@ def run_hybrid_no_luna(
     action = str(plan.get("action") or "search")
     if action in _SHORT_CIRCUIT_ACTIONS:
         if action == "clarify" and _extract_company_candidates(plan.get("candidates")):
-            plan.setdefault("pending_question", question)
+            prev_pq = (slot_in.get("pending_question") or "").strip() or None
+            plan.setdefault("pending_question", prev_pq or question)
         sr: dict[str, Any] = {}
         gen_mode = "p0lock"
         status_out = action
@@ -640,6 +667,27 @@ def run_workflow_profile(
                     if isinstance(active_plan, dict) and active_plan.get("company")
                     else None
                 )
+                pending_confirmation = (
+                    str(slot_in.get("pending_confirmation")).strip()
+                    if slot_in.get("pending_confirmation")
+                    else None
+                )
+                raw_pending_cands = slot_in.get("pending_candidates")
+                pending_candidates = (
+                    [str(c).strip() for c in raw_pending_cands if isinstance(c, str) and c.strip()]
+                    if isinstance(raw_pending_cands, list)
+                    else None
+                )
+                pending_question = (
+                    str(slot_in.get("pending_question")).strip()
+                    if slot_in.get("pending_question")
+                    else None
+                )
+                last_clarify_message = (
+                    str(slot_in.get("last_clarify_message")).strip()
+                    if slot_in.get("last_clarify_message")
+                    else None
+                )
                 corpus_rev = (
                     snapshot.corpus_rev
                     if snapshot is not None
@@ -664,6 +712,10 @@ def run_workflow_profile(
                             available_companies=list(catalog.companies),
                             active_company=active_company,
                             recent_turn_summaries=sum_in[-6:],
+                            pending_confirmation=pending_confirmation,
+                            pending_candidates=pending_candidates,
+                            pending_question=pending_question,
+                            last_clarify_message=last_clarify_message,
                             corpus_rev=corpus_rev,
                             reasoning_effort=settings.rag_gatekeeper_effort,
                         )
@@ -682,6 +734,7 @@ def run_workflow_profile(
                                 "decision": gk_decision.decision,
                                 "confidence": gk_decision.confidence,
                                 "company": gk_decision.company,
+                                "resumed_from_pending": gk_decision.decision == "resume_pending",
                                 "input_tokens": int(gk_meta.get("input_tokens") or 0),
                                 "output_tokens": int(gk_meta.get("output_tokens") or 0),
                                 "reasoning_tokens": int(gk_meta.get("reasoning_tokens") or 0),
@@ -698,6 +751,7 @@ def run_workflow_profile(
                             decision=gk_decision,
                             l1_plan=l1_plan,
                             catalog=catalog,
+                            pending_question=pending_question,
                         )
                     except Exception as exc:
                         routing_ms = round((time.perf_counter() - t_gk) * 1000.0, 2)
@@ -718,12 +772,18 @@ def run_workflow_profile(
                         )
             else:
                 precomputed_plan = l1_plan
-                if l1_plan.get("normalized_query"):
-                    effective_question = str(l1_plan["normalized_query"])
-                if l1_plan.get("resumed_from_pending") and l1_plan.get("company"):
+
+            if precomputed_plan is not None and short_circuit_out is None:
+                if effective_question == question and precomputed_plan.get("normalized_query"):
+                    effective_question = str(precomputed_plan["normalized_query"])
+                if (
+                    query_notice is None
+                    and precomputed_plan.get("resumed_from_pending")
+                    and precomputed_plan.get("company")
+                ):
                     query_notice = _build_resumed_query_notice(
-                        str(l1_plan["company"]),
-                        l1_plan.get("pending_question"),
+                        str(precomputed_plan["company"]),
+                        precomputed_plan.get("pending_question"),
                     )
 
             if (
@@ -736,7 +796,8 @@ def run_workflow_profile(
                     clarification_options = _build_clarification_options(
                         rule_cands, catalog, fallback_to_catalog=False
                     )
-                    precomputed_plan.setdefault("pending_question", question)
+                    prev_pq = (slot_in.get("pending_question") or "").strip() or None
+                    precomputed_plan.setdefault("pending_question", prev_pq or question)
 
             if short_circuit_out is not None:
                 out = short_circuit_out
@@ -787,6 +848,24 @@ def run_workflow_profile(
     plan = dict(out.get("routing_plan") or {})
     raw_status = str(out.get("status", "ok"))
     payload = dict(out.get("final_payload") or {})
+    committed = out.get("committed") if isinstance(out.get("committed"), dict) else None
+    if (
+        raw_status == "clarify"
+        and committed is not None
+        and committed.get("sufficiency") == "ambiguous_clarify"
+        and not plan.get("company")
+        and not str(plan.get("pending_question") or "").strip()
+    ):
+        plan["pending_question"] = question
+
+    resolved_clarify_message: str | None = None
+    if raw_status in {"clarify", "clarify_metric", "confirm"}:
+        resolved_clarify_message = format_clarify_message(plan, payload.get("clarify_message"))
+    elif raw_status == "unsupported_company":
+        resolved_clarify_message = str(
+            payload.get("clarify_message") or plan.get("reason") or EVIDENCE_INSUFFICIENT_MSG
+        )
+
     contexts = list(payload.get("contexts") or [])
     messages = list(payload.get("messages") or [])
     if raw_status == "redisplay" and not contexts and slot_in.get("last_contexts"):
@@ -814,6 +893,7 @@ def run_workflow_profile(
         contexts=contexts,
         retrieved_ids=retrieved_ids,
         corpus_rev=(snapshot.corpus_rev if snapshot is not None else None),
+        clarify_message=resolved_clarify_message,
     )
 
     tools_used = [str(t) for t in (telem.get("tools_used") or [])]
@@ -894,7 +974,7 @@ def run_workflow_profile(
             clarification_options=[],
         )
     if raw_status == "unsupported_company":
-        msg = str(payload.get("clarify_message") or plan.get("reason") or EVIDENCE_INSUFFICIENT_MSG)
+        msg = resolved_clarify_message or EVIDENCE_INSUFFICIENT_MSG
         return _finish(
             "evidence_insufficient",
             candidates=unselected,
@@ -913,7 +993,7 @@ def run_workflow_profile(
                 )
         return _finish(
             "clarify",
-            short_circuit_message=format_clarify_message(plan, payload.get("clarify_message")),
+            short_circuit_message=resolved_clarify_message,
             query_notice=None,
             clarification_options=resolved_options if raw_status == "clarify" else [],
         )
@@ -962,7 +1042,9 @@ def run_bm25_top3(
         question,
         catalog,  # type: ignore[arg-type]
         has_pending_confirmation=bool(
-            slot_state.get("pending_confirmation") or slot_state.get("pending_question")
+            slot_state.get("pending_confirmation")
+            or slot_state.get("pending_question")
+            or slot_state.get("last_clarify_message")
         ),
     )
     if general is not None:

@@ -23,8 +23,8 @@
 - **[Minor][quality] `src/service/app.py:34`** — 내장 PermissionError가 앱 전체에서 '대화 스레드를 찾을 수 없습니다.' 404로 바뀌어, 스레드와 무관한 오류도 같은 응답으로 가려집니다. -> 스레드 전용 예외 타입으로 매핑 범위를 좁힙니다.
 
 ## AGENTS.md Promotion Candidates
-- [ ] `src/service/infra/__init__.py`는 도메인 리포지토리를 조합하는 `ServiceStorage`를 eager import하지 않고 `__getattr__`로 지연 위임한다(`threads/repository.py` 등이 `infra.sqlite`를 독립 import할 때 순환 초기화를 방지).
-- [ ] `src/service/infra/sqlite.py`의 `SQLiteDatabase`가 단일 WAL 연결(`conn`)·`RLock`(`lock`)·`clock`·스키마 마이그레이션을 소유하고, 각 도메인 리포지토리(`ThreadRepository`, `FeedbackRepository`, `RateLimitAndBudgetStore`)가 이를 주입받아 공유한다.
-- [ ] git worktree에서 `test_e2e_demo_smoke.py`와 `npm --prefix web run typecheck`를 실행하려면 `web/node_modules` 링크와 `web/dist` 빌드가 필요하다(둘 다 `.gitignore` 대상).
-- [ ] `DocumentService`는 `engine_provider`/`catalog_provider` 콜백과 `on_snapshot_updated` 동기화 콜백을 수용하므로 오케스트레이터 초기화 전(`ServiceContainer.build()` 시점)에도 안전하게 조립할 수 있다.
-- [ ] `src/service/__init__.py`도 `src/service/chat/__init__.py`와 동일하게 `_LAZY_EXPORTS` + `__getattr__`로 지연 재노출해야 `import src.service.chat.events` 같은 리프 모듈 독립 import 시 상위 `app`/`container`/`orchestrator`가 `sys.modules`에 로드되지 않는다.
+- [x] `src/service/infra/__init__.py`는 도메인 리포지토리를 조합하는 `ServiceStorage`를 eager import하지 않고 `__getattr__`로 지연 위임한다(`threads/repository.py` 등이 `infra.sqlite`를 독립 import할 때 순환 초기화를 방지).
+- [x] `src/service/infra/sqlite.py`의 `SQLiteDatabase`가 단일 WAL 연결(`conn`)·`RLock`(`lock`)·`clock`·스키마 마이그레이션을 소유하고, 각 도메인 리포지토리(`ThreadRepository`, `FeedbackRepository`, `RateLimitAndBudgetStore`)가 이를 주입받아 공유한다.
+- [x] git worktree에서 `test_e2e_demo_smoke.py`와 `npm --prefix web run typecheck`를 실행하려면 `web/node_modules` 링크와 `web/dist` 빌드가 필요하다(둘 다 `.gitignore` 대상).
+- [x] `DocumentService`는 `engine_provider`/`catalog_provider` 콜백과 `on_snapshot_updated` 동기화 콜백을 수용하므로 오케스트레이터 초기화 전(`ServiceContainer.build()` 시점)에도 안전하게 조립할 수 있다.
+- [x] `src/service/__init__.py`도 `src/service/chat/__init__.py`와 동일하게 `_LAZY_EXPORTS` + `__getattr__`로 지연 재노출해야 `import src.service.chat.events` 같은 리프 모듈 독립 import 시 상위 `app`/`container`/`orchestrator`가 `sys.modules`에 로드되지 않는다.

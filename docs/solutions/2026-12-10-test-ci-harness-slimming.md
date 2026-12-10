@@ -19,5 +19,5 @@
 - **[Minor][spec] `tests_service/test_live_hf_verifier.py, tests_service/test_prepare_semantic_catalog.py`** — PRD는 '중복' dry-run 단언 제거를 요청했지만 두 파일의 deploy_my_cloud.sh --dry-run 테스트가 모두 삭제됐다. 실행 권한, rsync 제외 목록, --sync-semantic-db 동작을 검증하는 테스트가 하나도 남지 않았다. CI의 deploy-verify는 bash -n만 한다. -> 핵심 행위(exit 0, 원격 semantic DB 경로 출력)만 보는 dry-run 스모크를 한 곳에 남기거나, 뺀 이유를 PRD나 리뷰에 명시한다.
 
 ## AGENTS.md Promotion Candidates
-- [ ] 테스트용 로컬 `ThreadingHTTPServer.serve_forever`는 기본 `poll_interval=0.5`로 `shutdown()`마다 0.5초씩 대기하므로 `kwargs={"poll_interval": 0.02}`를 전달해 테스트 병목을 방지한다.
-- [ ] **[Minor][security] `tests_service/test_h5_precision_crag.py:444`** — PRD가 '중복'으로 지목한 OPENAI_BASE_URL 케이스를 지웠는데, PrecisionToolClient가 base_url 없이 주변 OPENAI_BASE_URL을 무시한다는 검증은 이것뿐이었다. test_config_separation.py:530은 OpenAIDenseEncoder와 LunaClient만 본다. -> test_config_separation.py:530의 기존 테스트에 PrecisionToolClient(api_key만 지정) 케이스를 한 줄 추가해 방어를 되살린다.
+- [x] 테스트용 로컬 `ThreadingHTTPServer.serve_forever`는 기본 `poll_interval=0.5`로 `shutdown()`마다 0.5초씩 대기하므로 `kwargs={"poll_interval": 0.02}`를 전달해 테스트 병목을 방지한다.
+- [x] **[Minor][security] `tests_service/test_h5_precision_crag.py:444`** — PRD가 '중복'으로 지목한 OPENAI_BASE_URL 케이스를 지웠는데, PrecisionToolClient가 base_url 없이 주변 OPENAI_BASE_URL을 무시한다는 검증은 이것뿐이었다. test_config_separation.py:530은 OpenAIDenseEncoder와 LunaClient만 본다. -> test_config_separation.py:530의 기존 테스트에 PrecisionToolClient(api_key만 지정) 케이스를 한 줄 추가해 방어를 되살린다.

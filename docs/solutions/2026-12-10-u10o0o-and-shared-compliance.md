@@ -23,8 +23,8 @@
 - **[Minor][quality] `scripts/prepare_rag_eval.py:298`** — BM25RetrieverAssembler의 private 속성 `assembler._baseline`에 직접 접근합니다. 현재 private-import 가드 테스트는 이 패턴을 잡지 못합니다. -> src.baseline.load_baseline()['prompt_id']를 사용하거나, 공개 접근자를 통해 prompt_id를 얻어야 합니다.
 
 ## AGENTS.md Promotion Candidates
-- [ ] `reporting.compare(base, candidate)` checks `base["protocol"] == candidate["protocol"]`, so per-run metadata (`run_id`, `code_commit`, `model_meta`, `ids_sha256`) must live in top-level `run_metadata`, not inside `protocol`.
-- [ ] `packet()` / `verify_packet()` should only include/validate `protocol["pure_judge_prompt"]` when `(cfg_dir / "pure_judge.md").is_file()` so custom test config dirs without `pure_judge.md` remain backward-compatible.
-- [ ] Fresh git worktrees lack `web/node_modules` and `data/prepared/`; run `npm --prefix web ci --offline` and symlink `data/prepared` to the main repo's `data/prepared` before `make check`.
-- [ ] `sft/pipeline/tests/test_pipeline.py` also reads `data/experiments/u_10o0o/u_10o0o_sft_v5_clean/.../predictions.jsonl`; symlink that directory from the main repo in fresh worktrees.
-- [ ] `tests/` suite is strictly stdlib-only (no third-party imports like `yaml`), so keep convention checks in `tests/test_repo_conventions.py` stdlib-only.
+- [x] `reporting.compare(base, candidate)` checks `base["protocol"] == candidate["protocol"]`, so per-run metadata (`run_id`, `code_commit`, `model_meta`, `ids_sha256`) must live in top-level `run_metadata`, not inside `protocol`.
+- [x] `packet()` / `verify_packet()` should only include/validate `protocol["pure_judge_prompt"]` when `(cfg_dir / "pure_judge.md").is_file()` so custom test config dirs without `pure_judge.md` remain backward-compatible.
+- [x] Fresh git worktrees lack `web/node_modules` and `data/prepared/`; run `npm --prefix web ci --offline` and symlink `data/prepared` to the main repo's `data/prepared` before `make check`.
+- [x] `sft/pipeline/tests/test_pipeline.py` also reads `data/experiments/u_10o0o/u_10o0o_sft_v5_clean/.../predictions.jsonl`; symlink that directory from the main repo in fresh worktrees.
+- [x] `tests/` suite is strictly stdlib-only (no third-party imports like `yaml`), so keep convention checks in `tests/test_repo_conventions.py` stdlib-only.

@@ -22,9 +22,9 @@
 - **[Minor][spec] `scripts/ralph/prd.json (US-004 acceptanceCriteria[5])`** — 인수 기준 명령 `uv run python -m unittest tests_service/test_web_e2e_smoke.py -v`가 존재하지 않는 파일을 가리켜 exit 1로 끝난다. US-004 notes에는 'E2E 스모크 통과'라고 적혀 있지만, 구현 환경에서는 Playwright가 없어 브라우저 E2E 3건이 skip되었다(progress.txt:30). -> PRD 명령을 `make test-e2e`(또는 FINDART_REQUIRE_E2E=1 tests_service/test_e2e_demo_smoke.py)로 바로잡고, notes에 Playwright 환경에서 실제로 실행했는지 여부를 정확히 남긴다.
 
 ## AGENTS.md Promotion Candidates
-- [ ] `src/rag/crag/` 내부 모듈은 `src.rag` 루트 대신 `src.rag.parsing`을 직접 import해야 `test_src_rag_internal_layering_preserves_stdlib_core`를 통과한다.
-- [ ] `TableInfo.inherited_unit_line`은 기존 `unit_line`을 덮어쓰지 않고 별도 필드로 유지해 `chunking.py` 문맥 헤더 및 벡터 캐시 해시 호환성을 보존한다.
-- [ ] `PrecisionToolClient`·`SemanticTagger` 등 공용 OpenAI 클라이언트는 비허용 `OPENAI_BASE_URL` 환경변수를 읽지 않고 명시 인자 `base_url`과 `src.evaluation.is_loopback_url` 기반 `httpx.Client(trust_env=False)`만 사용한다.
-- [ ] `HybridContextualRetriever`는 벡터 캐시 해시 호환성을 위해 `sem_db`를 주입하지 않고, `SemanticStructureDB`는 `PrecisionSpanWorkflow`에만 전달한다.
-- [ ] git worktree에서 `tests_service/test_e2e_demo_smoke.py`를 통과하려면 `web/node_modules` 심볼릭 링크 후 `web/dist`를 빌드해야 한다.
-- [ ] `web/scripts/run-tests.mjs` esbuild 옵션에 `jsx: "automatic"`을 설정해야 `.test.tsx` 컴포넌트 테스트가 React 19 automatic JSX 런타임으로 실행된다.
+- [x] `src/rag/crag/` 내부 모듈은 `src.rag` 루트 대신 `src.rag.parsing`을 직접 import해야 `test_src_rag_internal_layering_preserves_stdlib_core`를 통과한다.
+- [x] `TableInfo.inherited_unit_line`은 기존 `unit_line`을 덮어쓰지 않고 별도 필드로 유지해 `chunking.py` 문맥 헤더 및 벡터 캐시 해시 호환성을 보존한다.
+- [x] `PrecisionToolClient`·`SemanticTagger` 등 공용 OpenAI 클라이언트는 비허용 `OPENAI_BASE_URL` 환경변수를 읽지 않고 명시 인자 `base_url`과 `src.evaluation.is_loopback_url` 기반 `httpx.Client(trust_env=False)`만 사용한다.
+- [x] `HybridContextualRetriever`는 벡터 캐시 해시 호환성을 위해 `sem_db`를 주입하지 않고, `SemanticStructureDB`는 `PrecisionSpanWorkflow`에만 전달한다.
+- [x] git worktree에서 `tests_service/test_e2e_demo_smoke.py`를 통과하려면 `web/node_modules` 심볼릭 링크 후 `web/dist`를 빌드해야 한다.
+- [x] `web/scripts/run-tests.mjs` esbuild 옵션에 `jsx: "automatic"`을 설정해야 `.test.tsx` 컴포넌트 테스트가 React 19 automatic JSX 런타임으로 실행된다.

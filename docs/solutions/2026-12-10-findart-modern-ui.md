@@ -17,4 +17,4 @@
 - **[Minor][quality] `scripts/ralph/.gitignore:9`** — 커밋되지 않은 범위 밖 working-tree 변경이 남아 있습니다. -> 별도 커밋으로 분리하거나 되돌리는 것이 좋습니다.
 
 ## AGENTS.md Promotion Candidates
-- [ ] `web/scripts/run-tests.mjs`의 esbuild ESM 번들(`platform: "node"`)에서 `react-dom/server` 등 CJS 패키지가 Node 내장 모듈을 동적 `require`할 수 있도록 `createRequire` 배너를 유지한다.
+- [x] `web/scripts/run-tests.mjs`의 esbuild ESM 번들(`platform: "node"`)에서 `react-dom/server` 등 CJS 패키지가 Node 내장 모듈을 동적 `require`할 수 있도록 `createRequire` 배너를 유지한다.

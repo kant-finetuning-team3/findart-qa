@@ -16,4 +16,4 @@
 - **[Minor][quality] `web/src/lib/markdown-parser.test.ts:342`** — PRD가 요구한 className 소스 정규식 검사라서 동적 className 표현식은 잡지 못합니다. -> 장기적으로 렌더링된 화면 기준 검사(E2E에서 계산된 display 값 확인)로 옮기는 것을 검토합니다.
 
 ## AGENTS.md Promotion Candidates
-- [ ] `web/scripts/run-tests.mjs`는 테스트를 `/tmp/findart-web-tests-*`에 번들 실행하므로, 테스트에서 저장소 소스 파일을 읽을 때는 `import.meta.url` 대신 `process.cwd()`(`web/`) 기준으로 경로를 해석한다.
+- [x] `web/scripts/run-tests.mjs`는 테스트를 `/tmp/findart-web-tests-*`에 번들 실행하므로, 테스트에서 저장소 소스 파일을 읽을 때는 `import.meta.url` 대신 `process.cwd()`(`web/`) 기준으로 경로를 해석한다.

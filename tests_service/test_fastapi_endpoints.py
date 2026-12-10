@@ -1516,6 +1516,232 @@ class FastAPIEndpointsTests(unittest.TestCase):
                 self.assertEqual(b6["query_notice"]["kind"], "info")
                 self.assertEqual(b6["query_notice"]["resolved_label"], "HMM")
 
+    def test_multiturn_context_rewrite_chat_runs_and_threads_roundtrip(self) -> None:
+        """/api/v1/chat 및 /api/v1/chat/runs + GET /api/v1/threads/{id} 3턴 연쇄 문맥 재작성·영속화·diagnostics 비노출을 검증한다."""
+        from src.rag.crag.precision_graph import PrecisionToolClient
+        from src.rag.crag.query_gatekeeper import QueryGatekeeperClient
+
+        docs = [
+            *_sample_docs(),
+            {
+                "document_id": "doc_lge_rewrite_3",
+                "text": (
+                    "## 1. 연결 손익 요약\n"
+                    "LG전자의 2024년 연결 매출액은 87조 7,282억원이며, 2023년 연결 매출액은 84조 2,278억원이다.\n"
+                ),
+                "source_references": [
+                    {"source_doc_id": 4001, "company": "LG전자", "doc_type": "사업보고서"}
+                ],
+            },
+        ]
+
+        with TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            gk_payloads: list[dict[str, Any]] = []
+            h5_queries: list[str] = []
+
+            def _gk_transport(**kwargs: Any) -> tuple[str, dict[str, int]]:
+                payload = json.loads(kwargs["input_text"])
+                gk_payloads.append(payload)
+                q = payload["question"]
+                if q == "전년도는?":
+                    out = {
+                        "decision": "inherit_active",
+                        "confidence": "high",
+                        "company": "HMM",
+                        "candidates": ["HMM"],
+                        "matched_span": None,
+                        "unsupported_company_name": None,
+                        "normalized_query": "HMM 2023년 매출액은?",
+                        "pending_question": None,
+                        "user_message": None,
+                        "reason": "직전 HMM 2024년 매출액 주제와 기준 연도(2023년) 복원",
+                    }
+                elif q == "그럼 LG전자는?":
+                    out = {
+                        "decision": "inherit_active",
+                        "confidence": "high",
+                        "company": "LG전자",
+                        "candidates": ["LG전자"],
+                        "matched_span": "LG전자",
+                        "unsupported_company_name": None,
+                        "normalized_query": "LG전자 2023년 매출액은?",
+                        "pending_question": None,
+                        "user_message": None,
+                        "reason": "타사 전환 후속으로 직전 2023년 매출액 주제 결합",
+                    }
+                else:
+                    raise AssertionError(f"예상치 못한 Gatekeeper 호출: {q}")
+                return json.dumps(out, ensure_ascii=False), {
+                    "input_tokens": 70,
+                    "output_tokens": 30,
+                    "reasoning_tokens": 0,
+                }
+
+            def _h5_transport(**kwargs: Any) -> tuple[list[dict[str, Any]], dict[str, int]]:
+                payload = json.loads(kwargs["history"][0]["content"])
+                h5_queries.append(str(payload.get("question", "")))
+                doc_id = payload["initial_candidates"][0]["doc_id"]
+                return (
+                    [
+                        {
+                            "type": "function_call",
+                            "call_id": "call_1",
+                            "name": "commit_evidence",
+                            "arguments": json.dumps(
+                                {
+                                    "evidences": [
+                                        {
+                                            "doc_id": doc_id,
+                                            "line_ranges": [{"start_line": 1, "end_line": 6}],
+                                            "reason": "근거",
+                                        }
+                                    ],
+                                    "confidence": "high",
+                                    "sufficiency": "sufficient",
+                                    "generation_mode": "p0lock",
+                                    "clarify_message": None,
+                                },
+                                ensure_ascii=False,
+                            ),
+                        }
+                    ],
+                    {"input_tokens": 70, "output_tokens": 20, "reasoning_tokens": 0},
+                )
+
+            settings = self._build_settings(tmp_path, rag_gatekeeper_enabled=True)
+            orch = FinDartChatOrchestrator(
+                settings,
+                docs=docs,
+                tool_client=PrecisionToolClient(model="gpt-6-luna", transport=_h5_transport),
+                gatekeeper_client=QueryGatekeeperClient(
+                    model="gpt-6-luna",
+                    cache_dir=tmp_path / "gk_cache",
+                    transport=_gk_transport,
+                ),
+                llm_client=DeterministicMockTutorLLM(model_version="mock-rewrite-v1"),
+                use_dense=False,
+            )
+            orch.initialize()
+            app = create_app(settings=settings, orchestrator=orch, auto_initialize=True)
+
+            with TestClient(app) as client:
+                # 1턴(/api/v1/chat): 명시 회사+연도+지표 -> Layer 1 Fast-Path(Gatekeeper 미호출)
+                r1 = client.post(
+                    "/api/v1/chat",
+                    json={"question": "HMM 2024년 매출액은?", "profile": "adaptive_crag"},
+                )
+                self.assertEqual(r1.status_code, 200)
+                b1 = r1.json()
+                tid = b1["thread_id"]
+                self.assertEqual(b1["status"], "sufficient")
+                self.assertIsNone(b1["query_notice"])
+                self.assertIsNone(b1["diagnostics"])
+                self.assertEqual(len(gk_payloads), 0)
+                self.assertEqual(h5_queries[-1], "HMM 2024년 매출액은?")
+
+                # 2턴(/api/v1/chat): 동일 회사 상대 시점 후속 -> standalone_query·answer_preview 전달 및 inherited 안내
+                r2 = client.post(
+                    "/api/v1/chat",
+                    json={
+                        "question": "전년도는?",
+                        "thread_id": tid,
+                        "profile": "adaptive_crag",
+                    },
+                )
+                self.assertEqual(r2.status_code, 200)
+                b2 = r2.json()
+                self.assertEqual(b2["status"], "sufficient")
+                self.assertIsNone(b2["diagnostics"])
+                self.assertIsNotNone(b2["query_notice"])
+                self.assertEqual(b2["query_notice"]["kind"], "inherited")
+                self.assertEqual(b2["query_notice"]["resolved_label"], "HMM")
+                self.assertEqual(b2["query_notice"]["original_text"], "전년도는?")
+                self.assertIn("HMM 2023년 매출액은?", b2["query_notice"]["text"])
+                self.assertEqual(h5_queries[-1], "HMM 2023년 매출액은?")
+
+                self.assertEqual(len(gk_payloads), 1)
+                turn1_summary = gk_payloads[0]["recent_turn_summaries"][-1]
+                self.assertEqual(turn1_summary["standalone_query"], "HMM 2024년 매출액은?")
+                self.assertTrue(turn1_summary.get("answer_preview"))
+
+                # 3턴(/api/v1/chat/runs + stream): 타사 짧은 전환 후속 -> 3턴 연쇄 문맥 반영 및 Runs SSE 검증
+                r3_start = client.post(
+                    "/api/v1/chat/runs",
+                    json={
+                        "question": "그럼 LG전자는?",
+                        "thread_id": tid,
+                        "profile": "adaptive_crag",
+                    },
+                )
+                self.assertEqual(r3_start.status_code, 202)
+                run_meta = r3_start.json()
+                self.assertEqual(run_meta["thread_id"], tid)
+
+                r3_stream = client.get(
+                    f"/api/v1/chat/runs/{run_meta['run_id']}/stream",
+                    headers={"X-Run-Token": run_meta["run_token"]},
+                )
+                self.assertEqual(r3_stream.status_code, 200)
+                events = _parse_sse_events(r3_stream.text)
+                event_names = [name for name, _ in events]
+                self.assertIn("done", event_names)
+                self.assertNotIn("diagnostics", event_names)
+                done_payload = next(data for name, data in reversed(events) if name == "done")
+                self.assertEqual(done_payload["status"], "sufficient")
+                self.assertIsNotNone(done_payload["query_notice"])
+                self.assertEqual(done_payload["query_notice"]["kind"], "inherited")
+                self.assertEqual(done_payload["query_notice"]["resolved_label"], "LG전자")
+                self.assertIn("LG전자 2023년 매출액은?", done_payload["query_notice"]["text"])
+                self.assertEqual(h5_queries[-1], "LG전자 2023년 매출액은?")
+
+                self.assertEqual(len(gk_payloads), 2)
+                gk3_summaries = gk_payloads[1]["recent_turn_summaries"]
+                self.assertEqual(
+                    [item["standalone_query"] for item in gk3_summaries],
+                    ["HMM 2024년 매출액은?", "HMM 2023년 매출액은?"],
+                )
+                self.assertTrue(all(item.get("answer_preview") for item in gk3_summaries))
+
+                # 최종 GET /api/v1/threads/{thread_id}: query_notice·turn_summaries 영속화 및 diagnostics 비노출
+                thread_resp = client.get(f"/api/v1/threads/{tid}")
+                self.assertEqual(thread_resp.status_code, 200)
+                detail = thread_resp.json()
+                self.assertNotIn("diagnostics_by_trace", detail)
+                self.assertNotIn("turn_diagnostics", detail)
+                self.assertEqual(len(detail["turns"]), 3)
+                for turn in detail["turns"]:
+                    self.assertNotIn("diagnostics", turn)
+
+                self.assertIsNone(detail["turns"][0]["query_notice"])
+                self.assertEqual(detail["turns"][1]["query_notice"]["kind"], "inherited")
+                self.assertEqual(detail["turns"][1]["query_notice"]["resolved_label"], "HMM")
+                self.assertIn("HMM 2023년 매출액은?", detail["turns"][1]["query_notice"]["text"])
+                self.assertEqual(detail["turns"][2]["query_notice"]["kind"], "inherited")
+                self.assertEqual(detail["turns"][2]["query_notice"]["resolved_label"], "LG전자")
+                self.assertIn("LG전자 2023년 매출액은?", detail["turns"][2]["query_notice"]["text"])
+
+                slot_state = detail["slot_state"]
+                self.assertEqual(slot_state["plan"]["company"], "LG전자")
+
+                owner_hash = orch.storage._conn.execute(
+                    "SELECT owner_token_hash FROM threads WHERE thread_id = ?",
+                    (tid,),
+                ).fetchone()["owner_token_hash"]
+                persisted_state = orch.storage.get_thread(tid, owner_token_hash=owner_hash)
+                self.assertIsNotNone(persisted_state)
+                assert persisted_state is not None
+                saved_summaries = persisted_state["turn_summaries"]
+                self.assertEqual(
+                    [item["standalone_query"] for item in saved_summaries],
+                    [
+                        "HMM 2024년 매출액은?",
+                        "HMM 2023년 매출액은?",
+                        "LG전자 2023년 매출액은?",
+                    ],
+                )
+                self.assertTrue(all(item.get("answer_preview") for item in saved_summaries))
+
 
 if __name__ == "__main__":
     unittest.main()

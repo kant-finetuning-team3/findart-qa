@@ -135,7 +135,19 @@ class _LocalMockTutorServer:
 
                 messages = body.get("messages") or []
                 user_text = str(messages[-1].get("content", "")) if messages else ""
-                if "합계 매출액" in user_text:
+                if "오래테크" in user_text and "8,888" in user_text:
+                    if "1,234" in user_text:
+                        chunks = [
+                            "<think>오래테크 공시 영업이익 및 신규 수주 확인</think>",
+                            "오래테크의 2025년 연결 영업이익은 8,888억원이며, ",
+                            "신규 수주액은 1,234억원입니다.",
+                        ]
+                    else:
+                        chunks = [
+                            "<think>오래테크 공시 영업이익 확인</think>",
+                            "오래테크의 2025년 연결 영업이익은 8,888억원입니다.",
+                        ]
+                elif "합계 매출액" in user_text:
                     chunks = [
                         "<thi",
                         "nk>HMM 합계 행 확인</think>",
@@ -259,6 +271,8 @@ class E2EDemoSmokeTests(unittest.TestCase):
         tutor_base_url: str,
         *,
         static_dir: Path | None = None,
+        require_debug_pin: bool = False,
+        debug_pin: str | None = "2026",
     ) -> Any:
         """로컬 모의 튜터 서버와 정적 SPA 디렉터리에 연결된 FastAPI 앱을 생성한다."""
         settings = ServiceSettings.load("test", env={}).model_copy(
@@ -271,7 +285,8 @@ class E2EDemoSmokeTests(unittest.TestCase):
                 "tutor_llm_model_version": "qwen3-14b-e2e-mock",
                 "dense_backend": "none",
                 "langfuse_enabled": False,
-                "debug_pin": "2026",
+                "require_debug_pin": require_debug_pin,
+                "debug_pin": debug_pin,
                 "runtime_dir": tmp_dir / "runtime",
                 "static_dir": static_dir if static_dir is not None else WEB_DIST_DIR,
                 "docs_enabled": False,
@@ -861,6 +876,276 @@ class E2EDemoSmokeTests(unittest.TestCase):
                             timeout=10000,
                         )
                         self.assertEqual(console_errors, [], f"콘솔 오류 발생: {console_errors}")
+                        self.assertEqual(page_errors, [], f"페이지 예외 발생: {page_errors}")
+                        page.close()
+                    finally:
+                        browser.close()
+            finally:
+                server.should_exit = True
+                server_thread.join(timeout=5.0)
+
+    def test_playwright_document_studio_public_and_debug_manage_e2e(self) -> None:
+        """Playwright로 공개 공시 탐색·reload 복원·DEBUG_PIN 잠금 해제·등록/편집·채팅 반영·원복·뷰포트 오버플로를 검증한다."""
+        _ensure_playwright_or_skip(
+            self,
+            "Playwright 파이썬 패키지가 설치되지 않아 공시 문서 스튜디오 브라우저 E2E를 건너뜁니다.",
+        )
+        from playwright.sync_api import sync_playwright  # type: ignore[import-not-found]
+
+        with TemporaryDirectory() as tmp_raw, _LocalMockTutorServer() as mock_tutor:
+            # configs/service/test.yaml 기본(require_debug_pin=false)과 별도로 PIN 강제 픽스처를 구성한다.
+            app = self._build_app(
+                Path(tmp_raw),
+                mock_tutor.base_url,
+                require_debug_pin=True,
+                debug_pin="2026",
+            )
+            port = _pick_free_port()
+            config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
+            server = uvicorn.Server(config)
+            server_thread = threading.Thread(target=server.run, daemon=True)
+            server_thread.start()
+            try:
+                deadline = time.time() + 10.0
+                while not server.started and time.time() < deadline:
+                    time.sleep(0.05)
+                self.assertTrue(server.started, "uvicorn 테스트 서버 기동 시간 초과")
+
+                with sync_playwright() as p:
+                    browser = p.chromium.launch(headless=True)
+                    try:
+                        page = browser.new_page(viewport={"width": 1440, "height": 900})
+                        console_errors: list[str] = []
+                        page_errors: list[str] = []
+                        page.on(
+                            "console",
+                            lambda msg: (
+                                console_errors.append(msg.text) if msg.type == "error" else None
+                            ),
+                        )
+                        page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+                        # 1. 공개 모드: 공시 문서 탭 이동, ?view=docs 반영 및 편집 버튼 비노출 확인
+                        page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
+                        page.get_by_role("button", name="공시 문서").click()
+                        page.wait_for_function(
+                            """() => {
+                                const view = new URLSearchParams(window.location.search).get('view');
+                                return view === 'docs' && document.body.innerText.includes('수록 공시 문서');
+                            }""",
+                            timeout=10000,
+                        )
+                        page.wait_for_function(
+                            "() => document.body.innerText.includes('HMM') && document.body.innerText.includes('기아')",
+                            timeout=10000,
+                        )
+                        self.assertEqual(page.get_by_role("button", name="새 공시 등록").count(), 0)
+                        self.assertEqual(
+                            page.get_by_role("button", name="편집", exact=True).count(), 0
+                        )
+                        self.assertEqual(
+                            page.get_by_role("button", name="기본 공시 복원").count(), 0
+                        )
+                        self.assertEqual(
+                            page.get_by_role("button", name="편집 잠금 해제").count(), 1
+                        )
+
+                        # 2. 발행사 필터 및 키워드 검색 필터 검증
+                        company_select = page.get_by_label("발행사 필터")
+                        company_select.select_option("기아")
+                        page.wait_for_function(
+                            """() => {
+                                const rows = document.querySelectorAll('tbody tr');
+                                return rows.length === 1 && rows[0].innerText.includes('기아');
+                            }""",
+                            timeout=10000,
+                        )
+                        company_select.select_option("전체")
+                        page.wait_for_function(
+                            "() => document.querySelectorAll('tbody tr').length === 2",
+                            timeout=10000,
+                        )
+
+                        search_input = page.get_by_label("등록 문서 검색")
+                        search_input.fill("HMM")
+                        page.wait_for_function(
+                            """() => {
+                                const rows = document.querySelectorAll('tbody tr');
+                                return rows.length === 1 && rows[0].innerText.includes('HMM');
+                            }""",
+                            timeout=10000,
+                        )
+                        search_input.fill("")
+                        page.wait_for_function(
+                            "() => document.querySelectorAll('tbody tr').length === 2",
+                            timeout=10000,
+                        )
+
+                        # 3. 원문 열람 → ?view=docs&doc=<id> reload 복원 → '이 공시로 질문하기' 전환
+                        page.locator("tbody th button", has_text="HMM").first.click()
+                        page.wait_for_function(
+                            """() => {
+                                const params = new URLSearchParams(window.location.search);
+                                return params.get('view') === 'docs'
+                                    && params.get('doc') === 'doc_hmm_e2e_1'
+                                    && document.body.innerText.includes('10,147,727');
+                            }""",
+                            timeout=10000,
+                        )
+                        page.reload(wait_until="networkidle")
+                        page.wait_for_function(
+                            """() => {
+                                const params = new URLSearchParams(window.location.search);
+                                return params.get('view') === 'docs'
+                                    && params.get('doc') === 'doc_hmm_e2e_1'
+                                    && document.body.innerText.includes('10,147,727');
+                            }""",
+                            timeout=10000,
+                        )
+                        page.get_by_role("button", name="이 공시로 질문하기").click()
+                        page.wait_for_function(
+                            """() => {
+                                const params = new URLSearchParams(window.location.search);
+                                return params.get('view') !== 'docs'
+                                    && document.body.innerText.includes('10,147,727');
+                            }""",
+                            timeout=10000,
+                        )
+
+                        # 4. 점검 모드 DebugPinDialog 잠금 해제 → 신규 공시 등록 → 편집
+                        page.get_by_role("button", name="공시 문서").click()
+                        page.wait_for_function(
+                            "() => document.body.innerText.includes('수록 공시 문서')",
+                            timeout=10000,
+                        )
+                        page.get_by_role("button", name="편집 잠금 해제").click()
+                        page.locator("#findart-debug-pin").fill("9999")
+                        page.get_by_role("button", name="활성화").click()
+                        page.wait_for_function(
+                            "() => document.body.innerText.includes('PIN') || document.body.innerText.includes('일치')",
+                            timeout=5000,
+                        )
+                        page.locator("#findart-debug-pin").fill("2026")
+                        page.get_by_role("button", name="활성화").click()
+                        page.get_by_role("button", name="새 공시 등록").wait_for(
+                            state="visible", timeout=10000
+                        )
+
+                        # 4-1. 신규 공시 등록
+                        page.get_by_role("button", name="새 공시 등록").click()
+                        page.get_by_label("공시 제목").fill("오래테크 2025년 사업보고서")
+                        page.get_by_label(re.compile(r"^발행사")).fill("오래테크")
+                        page.locator("#rag-md-editor").fill(
+                            "## 1. 영업실적\n오래테크의 2025년 연결 영업이익은 8,888억원입니다."
+                        )
+                        page.get_by_role("button", name="저장 및 반영").click()
+                        page.wait_for_function(
+                            "() => document.body.innerText.includes('8,888억원')",
+                            timeout=10000,
+                        )
+
+                        # 4-2. 등록된 신규 공시 편집 후 반영 확인
+                        page.get_by_role("button", name="본문 편집").click()
+                        page.locator("#rag-md-editor").fill(
+                            "## 1. 영업실적\n"
+                            "오래테크의 2025년 연결 영업이익은 8,888억원입니다.\n"
+                            "2025년 신규 수주액은 1,234억원입니다."
+                        )
+                        page.get_by_role("button", name="저장 및 반영").click()
+                        page.wait_for_function(
+                            "() => document.body.innerText.includes('1,234억원')",
+                            timeout=10000,
+                        )
+
+                        # 5. 채팅 화면 전환 후 신규·편집 공시 즉시 검색 및 출처 확인
+                        page.get_by_role("button", name="질문 화면으로").click()
+                        page.wait_for_function(
+                            "() => new URLSearchParams(window.location.search).get('view') !== 'docs'",
+                            timeout=5000,
+                        )
+                        textarea = page.locator("textarea").first
+                        textarea.fill("오래테크의 2025년 연결 영업이익과 신규 수주액은 얼마인가요?")
+                        textarea.press("Enter")
+                        page.wait_for_function(
+                            """() => {
+                                const text = document.body.innerText;
+                                return text.includes('8,888억원')
+                                    && text.includes('1,234억원')
+                                    && text.includes('오래테크');
+                            }""",
+                            timeout=10000,
+                        )
+                        # 출처 영역에 등록된 오래테크 공시 제목이 연결되었는지 확인한다.
+                        self.assertGreaterEqual(
+                            page.get_by_role("button", name=re.compile("오래테크")).count(),
+                            1,
+                            "신규 공시 출처 버튼이 채팅 응답에 표시되어야 합니다.",
+                        )
+
+                        # 6. 기본 공시 복원 실행 및 원복 확인
+                        page.get_by_role("button", name="공시 문서").click()
+                        page.wait_for_function(
+                            "() => document.body.innerText.includes('오래테크 2025년 사업보고서')",
+                            timeout=10000,
+                        )
+                        page.get_by_role("button", name="기본 공시 복원").click()
+                        page.get_by_role("button", name="복원 실행").click()
+                        page.wait_for_function(
+                            """() => {
+                                const rows = document.querySelectorAll('tbody tr');
+                                const text = document.body.innerText;
+                                return rows.length === 2
+                                    && !text.includes('오래테크 2025년 사업보고서')
+                                    && text.includes('HMM')
+                                    && text.includes('기아');
+                            }""",
+                            timeout=10000,
+                        )
+
+                        # 7. 데스크톱 및 모바일 뷰포트에서 문서 목록·상세 가로 오버플로 0건 검증
+                        for width, height in [(1440, 900), (390, 844)]:
+                            vp_page = browser.new_page(viewport={"width": width, "height": height})
+                            vp_console_errors: list[str] = []
+                            vp_page_errors: list[str] = []
+                            vp_page.on(
+                                "console",
+                                lambda msg, errs=vp_console_errors: (
+                                    errs.append(msg.text) if msg.type == "error" else None
+                                ),
+                            )
+                            vp_page.on(
+                                "pageerror",
+                                lambda err, errs=vp_page_errors: errs.append(str(err)),
+                            )
+                            for target_url in [
+                                f"http://127.0.0.1:{port}/?view=docs",
+                                f"http://127.0.0.1:{port}/?view=docs&doc=doc_hmm_e2e_1",
+                            ]:
+                                vp_page.goto(target_url, wait_until="networkidle")
+                                overflow = vp_page.evaluate(
+                                    "() => document.documentElement.scrollWidth > window.innerWidth"
+                                )
+                                self.assertFalse(
+                                    overflow,
+                                    f"뷰포트 {width}x{height} ({target_url})에서 가로 오버플로 발생",
+                                )
+                            self.assertEqual(
+                                vp_console_errors, [], f"콘솔 오류 발생: {vp_console_errors}"
+                            )
+                            self.assertEqual(
+                                vp_page_errors, [], f"페이지 예외 발생: {vp_page_errors}"
+                            )
+                            vp_page.close()
+
+                        # 오답 PIN 테스트 시 발생한 403 네트워크 콘솔 오류를 제외하고 치명 오류가 없는지 확인한다.
+                        unexpected_console = [
+                            msg
+                            for msg in console_errors
+                            if "403" not in msg and "Forbidden" not in msg
+                        ]
+                        self.assertEqual(
+                            unexpected_console, [], f"콘솔 오류 발생: {unexpected_console}"
+                        )
                         self.assertEqual(page_errors, [], f"페이지 예외 발생: {page_errors}")
                         page.close()
                     finally:

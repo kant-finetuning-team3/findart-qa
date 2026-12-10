@@ -5,6 +5,7 @@ services:
       dockerfile: deployment/Dockerfile.api
       args:
         INSTALL_DENSE_LOCAL: ${INSTALL_DENSE_LOCAL:-true}
+        PYTORCH_CPU_ONLY: ${PYTORCH_CPU_ONLY:-true}
     image: findart-api:latest
     container_name: findart-api
     restart: unless-stopped

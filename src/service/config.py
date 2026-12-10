@@ -23,6 +23,7 @@ EnvNameLiteral = Literal["local", "production", "test"]
 RagProfileLiteral = Literal["adaptive_crag", "hybrid_no_luna", "bm25_top3"]
 TutorProviderLiteral = Literal["openai_compat", "mock"]
 DenseBackendLiteral = Literal["kure", "openai", "none"]
+DenseDtypeLiteral = Literal["auto", "float32", "bfloat16"]
 H5EffortLiteral = Literal["none", "low", "medium", "high", "tiered"]
 ThinkingModeLiteral = Literal[
     "postthink_b512g",
@@ -202,6 +203,7 @@ class RAGFileConfig(BaseModel):
     luna_model: str = "gpt-6-luna"
     dense_backend: DenseBackendLiteral = "kure"
     dense_model: str = "nlpai-lab/KURE-v3"
+    dense_dtype: DenseDtypeLiteral = "auto"
     h5_effort: H5EffortLiteral = "low"
 
 
@@ -530,6 +532,7 @@ class ServiceSettings(BaseModel):
     luna_model: str = "gpt-6-luna"
     dense_backend: DenseBackendLiteral = "kure"
     dense_model: str = "nlpai-lab/KURE-v3"
+    dense_dtype: DenseDtypeLiteral = "auto"
     dense_cache_dir: Path | None = None
     rag_h5_effort: H5EffortLiteral = "low"
     semantic_db_path: Path = Field(default_factory=lambda: Path("runtime/catalog_v2.sqlite3"))
@@ -743,6 +746,7 @@ class ServiceSettings(BaseModel):
             luna_model=file_cfg.rag.luna_model,
             dense_backend=file_cfg.rag.dense_backend,
             dense_model=file_cfg.rag.dense_model,
+            dense_dtype=file_cfg.rag.dense_dtype,
             dense_cache_dir=file_cfg.paths.dense_cache_dir,
             rag_h5_effort=file_cfg.rag.h5_effort,
             semantic_db_path=file_cfg.paths.semantic_db_path,

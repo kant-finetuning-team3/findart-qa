@@ -58,6 +58,8 @@ rag:
   dense_backend: "kure"
   # 밀집 임베딩 모델 식별자
   dense_model: "nlpai-lab/KURE-v3"
+  # 밀집 임베딩 가중치 dtype 정책: auto (CUDA=bfloat16, CPU=float32) | float32 | bfloat16
+  dense_dtype: "auto"
   # H5 Precision-Span 도구 호출 reasoning effort 정책: none | low | medium | high | tiered
   h5_effort: "low"
 

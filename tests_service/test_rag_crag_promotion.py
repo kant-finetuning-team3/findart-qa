@@ -368,6 +368,59 @@ class RagCragPromotionTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_dense_encoder({"backend": "unknown_backend", "model": "x", "dimensions": 4})
 
+    def test_kure_encoder_respects_explicit_cpu_dtype_and_rejects_invalid(self):
+        """KureEncoder는 CPU에서도 명시적 dtype(bfloat16)을 존중하고 미지원 dtype은 거부해야 한다."""
+        fake_st_cls = MagicMock()
+        fake_model = MagicMock()
+        fake_model.get_embedding_dimension.return_value = 4
+        fake_st_cls.return_value = fake_model
+
+        fake_torch = SimpleNamespace(
+            cuda=SimpleNamespace(is_available=lambda: False),
+            float32="torch.float32",
+            bfloat16="torch.bfloat16",
+        )
+        fake_st_mod = SimpleNamespace(SentenceTransformer=fake_st_cls)
+
+        with patch.dict(
+            sys.modules,
+            {"torch": fake_torch, "sentence_transformers": fake_st_mod},
+        ):
+            enc_bf16 = build_dense_encoder(
+                {
+                    "backend": "kure",
+                    "model": "nlpai-lab/KURE-v3",
+                    "dimensions": 4,
+                    "dtype": "bfloat16",
+                },
+                device="cpu",
+            )
+            self.assertEqual(enc_bf16.dtype, "bfloat16")
+            _, kwargs = fake_st_cls.call_args
+            self.assertEqual(kwargs["model_kwargs"], {"dtype": "torch.bfloat16"})
+
+            enc_auto = build_dense_encoder(
+                {
+                    "backend": "kure",
+                    "model": "nlpai-lab/KURE-v3",
+                    "dimensions": 4,
+                    "dtype": "auto",
+                },
+                device="cpu",
+            )
+            self.assertEqual(enc_auto.dtype, "float32")
+
+            with self.assertRaises(ValueError):
+                build_dense_encoder(
+                    {
+                        "backend": "kure",
+                        "model": "nlpai-lab/KURE-v3",
+                        "dimensions": 4,
+                        "dtype": "fp8",
+                    },
+                    device="cpu",
+                )
+
     def test_explicit_dense_api_key_forwarding_without_ambient_env(self):
         """환경변수 OPENAI_API_KEY가 없어도 오케스트레이터와 검색기가 명시적 dense_api_key를 전달해야 한다."""
         docs = _sample_docs()

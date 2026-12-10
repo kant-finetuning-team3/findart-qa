@@ -95,6 +95,7 @@ def build_default_rag_cfg(settings: ServiceSettings) -> dict[str, Any]:
         "dense": {
             "backend": settings.dense_backend,
             "model": settings.dense_model,
+            "dtype": settings.dense_dtype,
             "revision": "73d5e710bc0b1f324a60746922cbad6d38f480d4" if is_kure else None,
             "dimensions": dense_dim,
             "max_tokens": 512,

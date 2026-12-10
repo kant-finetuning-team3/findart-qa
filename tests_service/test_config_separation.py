@@ -127,6 +127,27 @@ class ServiceConfigSeparationTest(unittest.TestCase):
                 ServiceSettings.load("test", config_dir=cfg_dir, env={})
             self.assertIn("h5_effort", str(ctx_effort.exception))
 
+            (cfg_dir / "test.yaml").write_text(
+                "llm:\n  provider: mock\n  model: mock-grounded-v1\n"
+                "rag:\n  default_profile: bm25_top3\n  dense_backend: none\n  dense_dtype: fp8\n"
+                "observability:\n  langfuse_enabled: false\n"
+                "security:\n  require_debug_pin: false\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(ConfigValidationError) as ctx_dtype:
+                ServiceSettings.load("test", config_dir=cfg_dir, env={})
+            self.assertIn("dense_dtype", str(ctx_dtype.exception))
+
+            (cfg_dir / "test.yaml").write_text(
+                "llm:\n  provider: mock\n  model: mock-grounded-v1\n"
+                "rag:\n  default_profile: bm25_top3\n  dense_backend: none\n  dense_dtype: bfloat16\n"
+                "observability:\n  langfuse_enabled: false\n"
+                "security:\n  require_debug_pin: false\n",
+                encoding="utf-8",
+            )
+            bf16_settings = ServiceSettings.load("test", config_dir=cfg_dir, env={})
+            self.assertEqual(bf16_settings.dense_dtype, "bfloat16")
+
         invalid_security_overrides = [
             ("thread_ttl_hours: 8761", "thread_ttl_hours"),
             ("max_threads_per_session: 0", "max_threads_per_session"),

@@ -4,6 +4,10 @@ service:
   docs_enabled: false
   serve_static: true
 
+rag:
+  # ARM64 CPU 메모리 절감(~5.3GB -> ~2.7GB) 및 사전 빌드된 bfloat16 벡터 캐시 재사용
+  dense_dtype: "bfloat16"
+
 observability:
   langfuse_enabled: true
   langfuse_environment: "production"

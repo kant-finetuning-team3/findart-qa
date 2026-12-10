@@ -47,7 +47,13 @@ class KureEncoder:
         self.cfg = dict(dense_cfg)
         self.model_name = str(self.cfg.get("model", "nlpai-lab/KURE-v3"))
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        self.dtype = "bfloat16" if self.device == "cuda" else "float32"
+        raw_dtype = str(self.cfg.get("dtype") or "auto").strip().lower()
+        if raw_dtype == "auto":
+            self.dtype = "bfloat16" if self.device == "cuda" else "float32"
+        elif raw_dtype in {"float32", "bfloat16"}:
+            self.dtype = raw_dtype
+        else:
+            raise ValueError(f"지원하지 않는 밀집 인코더 dtype입니다: {raw_dtype}")
 
         st_kwargs: dict[str, Any] = {
             "device": self.device,

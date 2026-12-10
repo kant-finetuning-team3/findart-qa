@@ -14,6 +14,7 @@ RUN npm run build
 FROM python:3.12-slim AS runtime
 
 ARG INSTALL_DENSE_LOCAL=true
+ARG PYTORCH_CPU_ONLY=true
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -37,26 +38,37 @@ RUN apt-get update \
     && useradd --uid 10001 --gid 10001 --home-dir /tmp --shell /usr/sbin/nologin findart
 
 COPY pyproject.toml uv.lock README.md ./
-RUN if [ "$INSTALL_DENSE_LOCAL" = "true" ]; then \
+RUN if [ "$INSTALL_DENSE_LOCAL" = "true" ] && [ "$PYTORCH_CPU_ONLY" = "true" ]; then \
+        uv venv /app/.venv \
+        && uv export --locked --no-dev --no-emit-project --no-hashes --no-annotate \
+            --extra service --extra dense-local -o /tmp/reqs.all.txt \
+        && TORCH_VER="$(awk -F'==' '/^torch==/ {split($2, a, /[ ;]/); print a[1]; exit}' /tmp/reqs.all.txt)" \
+        && test -n "$TORCH_VER" \
+        && grep -Ev '^(torch|triton)==|^(nvidia|cuda)-' /tmp/reqs.all.txt > /tmp/reqs.nocuda.txt \
+        && uv pip install --python /app/.venv/bin/python --no-deps -r /tmp/reqs.nocuda.txt \
+        && uv pip install --python /app/.venv/bin/python --no-deps \
+            --index-url https://download.pytorch.org/whl/cpu "torch==${TORCH_VER}+cpu" \
+        && rm -f /tmp/reqs.all.txt /tmp/reqs.nocuda.txt; \
+    elif [ "$INSTALL_DENSE_LOCAL" = "true" ]; then \
         uv sync --locked --no-dev --no-install-project --extra service --extra dense-local; \
     else \
         uv sync --locked --no-dev --no-install-project --extra service; \
     fi
 
-COPY src/ ./src/
-COPY configs/service/ ./configs/service/
-COPY configs/sft-baseline/ ./configs/sft-baseline/
-COPY configs/sft-postthink/ ./configs/sft-postthink/
+COPY --chown=10001:10001 src/ ./src/
+COPY --chown=10001:10001 configs/service/ ./configs/service/
+COPY --chown=10001:10001 configs/sft-baseline/ ./configs/sft-baseline/
+COPY --chown=10001:10001 configs/sft-postthink/ ./configs/sft-postthink/
 
-RUN if [ "$INSTALL_DENSE_LOCAL" = "true" ]; then \
+RUN if [ "$INSTALL_DENSE_LOCAL" = "true" ] && [ "$PYTORCH_CPU_ONLY" = "true" ]; then \
+        uv pip install --python /app/.venv/bin/python --no-deps --no-build-isolation .; \
+    elif [ "$INSTALL_DENSE_LOCAL" = "true" ]; then \
         uv sync --locked --no-dev --extra service --extra dense-local; \
     else \
         uv sync --locked --no-dev --extra service; \
     fi
 
-COPY --from=frontend-builder /build/web/dist /app/web/dist
-
-RUN chown -R 10001:10001 /app
+COPY --chown=10001:10001 --from=frontend-builder /build/web/dist /app/web/dist
 
 USER 10001:10001
 

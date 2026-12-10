@@ -1,7 +1,9 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup dev dev-mock server server-dev server-mock web-dev web-build lint format test test-e2e check-key check verify-hf verify-hf-mock
+.PHONY: help setup dev dev-mock server server-dev server-mock web-dev web-build lint format test test-e2e check-key check verify-hf verify-hf-mock deploy deploy-fast deploy-dry deploy-rollback
 
 API_PORT ?= 8001
+DEPLOY_HOST ?= my-cloud
+DEPLOY_ARGS ?=
 UVICORN_RELOAD_ARGS := --reload --reload-dir src --reload-dir configs/service --reload-include "*.py" --reload-include "*.yaml"
 
 help: ## 사용 가능한 Make 타깃 목록 출력
@@ -93,3 +95,15 @@ verify-hf-mock: ## HF vLLM 4대 검증 CLI (로컬 모의 서버)
 
 verify-hf: ## HF vLLM 4대 검증 CLI (실엔드포인트, .env 사용)
 	uv run python scripts/verify_live_hf_endpoint.py --env-file .env
+
+deploy: check ## 전체 검증(make check) 통과 후 my-cloud 프로덕션 배포 (자동 롤백·외부 스모크)
+	./deployment/deploy_my_cloud.sh --host $(DEPLOY_HOST) $(DEPLOY_ARGS)
+
+deploy-fast: ## 사전 make check 생략하고 my-cloud 즉시 배포
+	./deployment/deploy_my_cloud.sh --host $(DEPLOY_HOST) $(DEPLOY_ARGS)
+
+deploy-dry: ## my-cloud 배포 예정 명령 사전 확인 (--dry-run)
+	./deployment/deploy_my_cloud.sh --host $(DEPLOY_HOST) $(DEPLOY_ARGS) --dry-run
+
+deploy-rollback: ## my-cloud 직전 백업 이미지(findart-api:prev)로 즉시 롤백
+	./deployment/deploy_my_cloud.sh --host $(DEPLOY_HOST) --rollback

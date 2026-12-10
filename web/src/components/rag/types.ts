@@ -249,6 +249,13 @@ export interface RagThreadSummary {
   expires_at: string;
 }
 
+export interface RagThreadQueryNoticeRecord {
+  kind: RagQueryNoticeKind;
+  text: string;
+  original_text?: string | null;
+  resolved_label?: string | null;
+}
+
 export interface RagThreadTurnRecord {
   turn_id: string;
   turn_index: number;
@@ -266,6 +273,8 @@ export interface RagThreadTurnRecord {
   error_code: string | null;
   error_message: string | null;
   feedback_rating: string | null;
+  query_notice?: RagThreadQueryNoticeRecord | null;
+  clarification_options?: RagClarificationOption[];
   created_at: string;
 }
 

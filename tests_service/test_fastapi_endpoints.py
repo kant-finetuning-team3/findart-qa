@@ -1281,6 +1281,241 @@ class FastAPIEndpointsTests(unittest.TestCase):
                 self.assertIsNone(after_cancel["turns"][2]["query_notice"])
                 self.assertEqual(after_cancel["turns"][2]["clarification_options"], [])
 
+    def test_multiturn_resume_pending_sqlite_roundtrip_and_fallback(self) -> None:
+        """FastAPI 엔드포인트에서 clarify -> '어 맞아'/'아니 LG전자로' resume_pending SQLite 영속화·취소 비오염·장애 폴백을 검증한다."""
+        from src.rag.crag.precision_graph import PrecisionToolClient
+        from src.rag.crag.query_gatekeeper import QueryGatekeeperClient
+
+        docs = [
+            *_sample_docs(),
+            {
+                "document_id": "doc_lge_3",
+                "text": "## 1. 가전 실적\nLG전자의 2024년 연결 영업이익은 3조 4,197억원이다.\n",
+                "source_references": [
+                    {"source_doc_id": 4001, "company": "LG전자", "doc_type": "사업보고서"}
+                ],
+            },
+        ]
+
+        with TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            fail_flag = {"raise": False}
+            gk_payloads: list[dict[str, Any]] = []
+
+            def _gk_transport(**kwargs: Any) -> tuple[str, dict[str, int]]:
+                if fail_flag["raise"]:
+                    raise RuntimeError("gatekeeper unavailable")
+                payload = json.loads(kwargs["input_text"])
+                gk_payloads.append(payload)
+                q = payload["question"]
+                pq = payload.get("pending_question")
+                if q == "매출 알려줘":
+                    out = {
+                        "decision": "clarify",
+                        "confidence": "medium",
+                        "company": None,
+                        "candidates": ["HMM"],
+                        "matched_span": None,
+                        "unsupported_company_name": None,
+                        "normalized_query": None,
+                        "pending_question": "매출 알려줘",
+                        "user_message": "'HMM' 매출을 조회할까요?",
+                        "reason": "확인 필요",
+                    }
+                elif q == "어 맞아":
+                    out = {
+                        "decision": "resume_pending",
+                        "confidence": "high",
+                        "company": "HMM",
+                        "candidates": ["HMM"],
+                        "matched_span": None,
+                        "unsupported_company_name": None,
+                        "normalized_query": f"HMM {pq}",
+                        "pending_question": pq,
+                        "user_message": None,
+                        "reason": "자연어 긍정 확인",
+                    }
+                elif q == "아니 LG전자로":
+                    out = {
+                        "decision": "resume_pending",
+                        "confidence": "high",
+                        "company": "LG전자",
+                        "candidates": ["LG전자"],
+                        "matched_span": "LG전자",
+                        "unsupported_company_name": None,
+                        "normalized_query": f"LG전자 {pq}",
+                        "pending_question": pq,
+                        "user_message": None,
+                        "reason": "대상 정정",
+                    }
+                else:
+                    out = {
+                        "decision": "clarify",
+                        "confidence": "low",
+                        "company": None,
+                        "candidates": ["HMM", "기아", "LG전자"],
+                        "matched_span": None,
+                        "unsupported_company_name": None,
+                        "normalized_query": None,
+                        "pending_question": q,
+                        "user_message": "조회할 기업을 선택해 주세요.",
+                        "reason": "모호함",
+                    }
+                return json.dumps(out, ensure_ascii=False), {
+                    "input_tokens": 60,
+                    "output_tokens": 25,
+                    "reasoning_tokens": 0,
+                }
+
+            def _h5_transport(**kwargs: Any) -> tuple[list[dict[str, Any]], dict[str, int]]:
+                payload = json.loads(kwargs["history"][0]["content"])
+                doc_id = payload["initial_candidates"][0]["doc_id"]
+                return (
+                    [
+                        {
+                            "type": "function_call",
+                            "call_id": "call_1",
+                            "name": "commit_evidence",
+                            "arguments": json.dumps(
+                                {
+                                    "evidences": [
+                                        {
+                                            "doc_id": doc_id,
+                                            "line_ranges": [{"start_line": 1, "end_line": 6}],
+                                            "reason": "근거",
+                                        }
+                                    ],
+                                    "confidence": "high",
+                                    "sufficiency": "sufficient",
+                                    "generation_mode": "p0lock",
+                                    "clarify_message": None,
+                                },
+                                ensure_ascii=False,
+                            ),
+                        }
+                    ],
+                    {"input_tokens": 70, "output_tokens": 20, "reasoning_tokens": 0},
+                )
+
+            settings = self._build_settings(tmp_path, rag_gatekeeper_enabled=True)
+            orch = FinDartChatOrchestrator(
+                settings,
+                docs=docs,
+                tool_client=PrecisionToolClient(model="gpt-6-luna", transport=_h5_transport),
+                gatekeeper_client=QueryGatekeeperClient(
+                    model="gpt-6-luna",
+                    cache_dir=tmp_path / "gk_cache",
+                    transport=_gk_transport,
+                ),
+                llm_client=DeterministicMockTutorLLM(model_version="mock-ep-v2"),
+                use_dense=False,
+            )
+            orch.initialize()
+            app = create_app(settings=settings, orchestrator=orch, auto_initialize=True)
+
+            with TestClient(app) as client:
+                # 1) clarify -> SQLite slot_state에 last_clarify_message·pending_* 영속화
+                r1 = client.post(
+                    "/api/v1/chat",
+                    json={"question": "매출 알려줘", "profile": "adaptive_crag"},
+                )
+                self.assertEqual(r1.status_code, 200)
+                b1 = r1.json()
+                tid1 = b1["thread_id"]
+                self.assertEqual(b1["status"], "clarify")
+
+                t1_detail = client.get(f"/api/v1/threads/{tid1}").json()
+                self.assertEqual(
+                    t1_detail["slot_state"].get("last_clarify_message"),
+                    "'HMM' 매출을 조회할까요?",
+                )
+                self.assertEqual(t1_detail["slot_state"].get("pending_question"), "매출 알려줘")
+
+                # 2) "어 맞아" -> resume_pending -> query_notice(info) + GET /threads/{id} 복원 및 슬롯 정리
+                r2 = client.post(
+                    "/api/v1/chat",
+                    json={"question": "어 맞아", "thread_id": tid1, "profile": "adaptive_crag"},
+                )
+                self.assertEqual(r2.status_code, 200)
+                b2 = r2.json()
+                self.assertEqual(b2["status"], "sufficient")
+                self.assertEqual(b2["query_notice"]["kind"], "info")
+                self.assertEqual(b2["query_notice"]["resolved_label"], "HMM")
+                self.assertEqual(
+                    gk_payloads[-1]["last_clarify_message"], "'HMM' 매출을 조회할까요?"
+                )
+
+                t1_after = client.get(f"/api/v1/threads/{tid1}").json()
+                self.assertNotIn("last_clarify_message", t1_after["slot_state"])
+                self.assertNotIn("pending_question", t1_after["slot_state"])
+                self.assertEqual(t1_after["turns"][1]["query_notice"]["kind"], "info")
+
+                # 3) 새 스레드에서 clarify -> 취소 턴 비오염 -> "아니 LG전자로" 정정 재개
+                r3 = client.post(
+                    "/api/v1/chat",
+                    json={"question": "매출 알려줘", "profile": "adaptive_crag"},
+                )
+                tid2 = r3.json()["thread_id"]
+                slot_before_cancel = client.get(f"/api/v1/threads/{tid2}").json()["slot_state"]
+                owner_hash = orch.storage._conn.execute(
+                    "SELECT owner_token_hash FROM threads WHERE thread_id = ?",
+                    (tid2,),
+                ).fetchone()["owner_token_hash"]
+                started = orch.storage.start_turn(
+                    tid2,
+                    owner_token_hash=owner_hash,
+                    question="중단 요청",
+                    profile="adaptive_crag",
+                    is_running=True,
+                )
+                orch.storage.finalize_turn(
+                    tid2,
+                    started["turn_id"],
+                    owner_token_hash=owner_hash,
+                    answer="",
+                    status="sufficient",
+                    cancelled=True,
+                )
+                self.assertEqual(
+                    client.get(f"/api/v1/threads/{tid2}").json()["slot_state"],
+                    slot_before_cancel,
+                )
+
+                r4 = client.post(
+                    "/api/v1/chat",
+                    json={
+                        "question": "아니 LG전자로",
+                        "thread_id": tid2,
+                        "profile": "adaptive_crag",
+                    },
+                )
+                self.assertEqual(r4.status_code, 200)
+                b4 = r4.json()
+                self.assertEqual(b4["status"], "sufficient")
+                self.assertEqual(b4["query_notice"]["kind"], "info")
+                self.assertEqual(b4["query_notice"]["resolved_label"], "LG전자")
+
+                # 4) Gatekeeper 장애 시 defer_unresolved=False 규칙 폴백 무손실
+                r5 = client.post(
+                    "/api/v1/chat",
+                    json={"question": "매출 알려줘", "profile": "adaptive_crag"},
+                )
+                tid3 = r5.json()["thread_id"]
+                fail_flag["raise"] = True
+                r6 = client.post(
+                    "/api/v1/chat",
+                    json={
+                        "question": "네",
+                        "thread_id": tid3,
+                        "profile": "adaptive_crag",
+                    },
+                )
+                self.assertEqual(r6.status_code, 200)
+                b6 = r6.json()
+                self.assertEqual(b6["status"], "sufficient")
+                self.assertEqual(b6["query_notice"]["kind"], "info")
+                self.assertEqual(b6["query_notice"]["resolved_label"], "HMM")
+
 
 if __name__ == "__main__":
     unittest.main()

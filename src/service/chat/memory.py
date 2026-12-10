@@ -62,6 +62,8 @@ def tracked_slots_snapshot(slot_state: dict[str, Any], plan: dict[str, Any]) -> 
         snapshot["pending_question"] = slot_state["pending_question"]
     if slot_state.get("pending_candidates"):
         snapshot["pending_candidates"] = list(slot_state["pending_candidates"])
+    if slot_state.get("last_clarify_message"):
+        snapshot["last_clarify_message"] = slot_state["last_clarify_message"]
     if slot_state.get("awaiting_metric"):
         snapshot["awaiting_metric"] = True
     return snapshot
@@ -79,12 +81,14 @@ def update_multiturn_memory(
     contexts: list[dict[str, Any]],
     retrieved_ids: list[str],
     corpus_rev: int | None = None,
+    clarify_message: str | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
     """단일 턴 라우팅·검색 결과를 SQLite 저장용 멀티턴 슬롯·이력·요약으로 갱신한다."""
     slot_state = dict(slot_in)
     turn_history = list(hist_in)
     turn_summaries = list(sum_in)
     action = str(plan.get("action") or raw_status)
+    clean_clarify = (clarify_message or "").strip()[:300] or None
 
     if raw_status == "general":
         # 일상 대화·비공시 잡담 턴은 기존 멀티턴 활성 발행사·대기 슬롯·직전 발췌를 오염시키지 않는다.
@@ -116,8 +120,13 @@ def update_multiturn_memory(
         slot_state.pop("pending_confirmation", None)
         slot_state.pop("pending_question", None)
         slot_state.pop("pending_candidates", None)
+        if clean_clarify:
+            slot_state["last_clarify_message"] = clean_clarify
+        else:
+            slot_state.pop("last_clarify_message", None)
     elif raw_status in {"clarify", "unsupported_company"}:
-        pending_q = (plan.get("pending_question") or "").strip() or None
+        prev_pending_q = (slot_in.get("pending_question") or "").strip() or None
+        pending_q = (plan.get("pending_question") or "").strip() or prev_pending_q
         pending_cands = _extract_candidate_names(
             plan.get("pending_candidates") or plan.get("candidates")
         )
@@ -136,12 +145,17 @@ def update_multiturn_memory(
             slot_state["pending_confirmation"] = pending_cands[0]
         else:
             slot_state.pop("pending_confirmation", None)
+        if clean_clarify:
+            slot_state["last_clarify_message"] = clean_clarify
+        else:
+            slot_state.pop("last_clarify_message", None)
         slot_state["awaiting_metric"] = False
     else:
         slot_state["awaiting_metric"] = False
         slot_state.pop("pending_confirmation", None)
         slot_state.pop("pending_question", None)
         slot_state.pop("pending_candidates", None)
+        slot_state.pop("last_clarify_message", None)
 
     slot_state["last_query"] = question
     if corpus_rev is not None:
@@ -221,6 +235,7 @@ def sanitize_slot_state_for_snapshot(
             slot_state.pop("plan", None)
             slot_state.pop("awaiting_metric", None)
             slot_state.pop("pending_confirmation", None)
+            slot_state.pop("last_clarify_message", None)
         else:
             if (plan_doc_type and str(plan_doc_type) not in active_doc_types) or (
                 plan_company
@@ -231,10 +246,12 @@ def sanitize_slot_state_for_snapshot(
             slot_state["plan"] = plan_copy
 
     pending = slot_state.get("pending_confirmation")
+    raw_pending_cands = slot_state.get("pending_candidates")
     if pending and str(pending) not in active_companies:
         slot_state.pop("pending_confirmation", None)
+        if not isinstance(raw_pending_cands, list):
+            slot_state.pop("last_clarify_message", None)
 
-    raw_pending_cands = slot_state.get("pending_candidates")
     if isinstance(raw_pending_cands, list):
         filtered_cands = [
             str(cand)
@@ -247,10 +264,12 @@ def sanitize_slot_state_for_snapshot(
             slot_state.pop("pending_candidates", None)
             slot_state.pop("pending_question", None)
             slot_state.pop("pending_confirmation", None)
+            slot_state.pop("last_clarify_message", None)
     elif not active_companies:
         slot_state.pop("pending_candidates", None)
         slot_state.pop("pending_question", None)
         slot_state.pop("pending_confirmation", None)
+        slot_state.pop("last_clarify_message", None)
 
     return slot_state
 
@@ -277,6 +296,7 @@ def record_bm25_turn_memory(
     slot_state.pop("pending_confirmation", None)
     slot_state.pop("pending_question", None)
     slot_state.pop("pending_candidates", None)
+    slot_state.pop("last_clarify_message", None)
     slot_state["last_query"] = question
     if corpus_rev is not None:
         slot_state["corpus_rev"] = int(corpus_rev)

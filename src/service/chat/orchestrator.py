@@ -408,9 +408,9 @@ class FinDartChatOrchestrator:
             error_code=error_code,
             error_message=error_message,
             cancelled=False,
-            slot_state=stage.updated_slot_state,
-            turn_history=stage.updated_turn_history,
-            turn_summaries=stage.updated_turn_summaries,
+            slot_state=stage.updated_slot_state if error_code is None else None,
+            turn_history=stage.updated_turn_history if error_code is None else None,
+            turn_summaries=stage.updated_turn_summaries if error_code is None else None,
             diagnostics=diagnostics.model_dump(),
             query_notice=(
                 stage.query_notice.model_dump()

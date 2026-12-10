@@ -2601,6 +2601,574 @@ class OrchestratorQueryGatekeeperIntegrationTest(unittest.TestCase):
             finally:
                 asyncio.run(orch_nokey.shutdown())
 
+    def test_gatekeeper_multiturn_resume_pending_h5_ambiguous_and_memory_lifecycle(self) -> None:
+        """자연어 확인·선택·정정 resume_pending, H5 ambiguous_clarify 연결, last_clarify_message 수명주기 및 취소·오류 비오염을 검증한다."""
+        from src.rag.crag.query_gatekeeper import QueryGatekeeperClient
+        from src.service.chat.memory import (
+            record_bm25_turn_memory,
+            sanitize_slot_state_for_snapshot,
+            update_multiturn_memory,
+        )
+
+        docs = [
+            *_sample_docs(),
+            {
+                "document_id": "doc_lge_5",
+                "text": "## 1. 생활가전 실적\nLG전자의 2024년 연결 영업이익은 3조 4,197억원이다.",
+                "source_references": [
+                    {"source_doc_id": 6001, "company": "LG전자", "doc_type": "사업보고서"}
+                ],
+            },
+        ]
+
+        with TemporaryDirectory() as tmp:
+            h5_calls: list[dict[str, Any]] = []
+            gk_calls: list[dict[str, Any]] = []
+            recorded_stages: list[dict[str, Any]] = []
+            h5_ambiguous_once = {"trigger": True}
+            spy_llm = _CountingMockLLM()
+
+            class _SpyTraceHandle:
+                def __init__(self, trace_id: str) -> None:
+                    self.trace_id = trace_id
+                    self.langfuse_trace_url = None
+
+                def record_stage(self, name: str, **kwargs: Any) -> None:
+                    recorded_stages.append({"name": name, **kwargs})
+
+                def span(self, name: str, **kwargs: Any) -> Any:
+                    class _NoopSpan:
+                        def __enter__(self_inner) -> _NoopSpan:
+                            return self_inner
+
+                        def __exit__(self_inner, *exc: Any) -> None:
+                            return None
+
+                        def update(self_inner, **u_kwargs: Any) -> None:
+                            return None
+
+                    return _NoopSpan()
+
+                def finish(self, **kwargs: Any) -> None:
+                    return None
+
+            class _SpyTracer:
+                def start_turn_trace(self, **kwargs: Any) -> _SpyTraceHandle:
+                    return _SpyTraceHandle(f"{len(recorded_stages) + 1:032x}")
+
+                def shutdown(self) -> None:
+                    return None
+
+            long_clarify = "'SK하이닉스' 공시의 HBM 매출 비중을 조회할까요? " + ("안내" * 170)
+
+            def _gk_transport(**kwargs: Any) -> tuple[str, dict[str, int]]:
+                payload = json.loads(kwargs["input_text"])
+                gk_calls.append(payload)
+                q = payload["question"]
+                pq = payload.get("pending_question")
+                pcands = payload.get("pending_candidates") or []
+                pconf = payload.get("pending_confirmation")
+                last_cm = payload.get("last_clarify_message") or ""
+
+                if q == "HBM 비중 알려줘":
+                    out = {
+                        "decision": "clarify",
+                        "confidence": "medium",
+                        "company": None,
+                        "candidates": ["SK하이닉스"],
+                        "matched_span": None,
+                        "unsupported_company_name": None,
+                        "normalized_query": None,
+                        "pending_question": "HBM 비중 알려줘",
+                        "user_message": long_clarify,
+                        "reason": "단일 후보 확인 필요",
+                    }
+                elif q == "매출 알려줘":
+                    out = {
+                        "decision": "clarify",
+                        "confidence": "high",
+                        "company": None,
+                        "candidates": ["HMM", "SK하이닉스", "LG전자"],
+                        "matched_span": None,
+                        "unsupported_company_name": None,
+                        "normalized_query": None,
+                        "pending_question": "매출 알려줘",
+                        "user_message": "어느 기업의 매출을 조회할까요?",
+                        "reason": "회사 누락",
+                    }
+                elif q == "2024년 실적 알려줘":
+                    out = {
+                        "decision": "clarify",
+                        "confidence": "high",
+                        "company": None,
+                        "candidates": ["SK하이닉스", "LG전자"],
+                        "matched_span": None,
+                        "unsupported_company_name": None,
+                        "normalized_query": None,
+                        "pending_question": "2024년 실적 알려줘",
+                        "user_message": "SK하이닉스와 LG전자 중 어느 기업을 조회할까요?",
+                        "reason": "복수 후보",
+                    }
+                elif q == "아니 그거 말고":
+                    out = {
+                        "decision": "clarify",
+                        "confidence": "medium",
+                        "company": None,
+                        "candidates": ["SK하이닉스", "LG전자"],
+                        "matched_span": None,
+                        "unsupported_company_name": None,
+                        "normalized_query": None,
+                        "pending_question": None,
+                        "user_message": "조회할 기업명을 다시 알려주세요.",
+                        "reason": "부정 응답으로 재확인 필요",
+                    }
+                elif q == "어 맞아" and pconf == "SK하이닉스":
+                    out = {
+                        "decision": "resume_pending",
+                        "confidence": "high",
+                        "company": "SK하이닉스",
+                        "candidates": ["SK하이닉스"],
+                        "matched_span": None,
+                        "unsupported_company_name": None,
+                        "normalized_query": f"SK하이닉스 {pq}",
+                        "pending_question": pq,
+                        "user_message": None,
+                        "reason": "단일 후보 긍정 확인",
+                    }
+                elif q == "첫 번째 걸로" and pcands:
+                    first = pcands[0]
+                    out = {
+                        "decision": "resume_pending",
+                        "confidence": "high",
+                        "company": first,
+                        "candidates": [first],
+                        "matched_span": None,
+                        "unsupported_company_name": None,
+                        "normalized_query": f"{first} {pq}",
+                        "pending_question": pq,
+                        "user_message": None,
+                        "reason": "첫 번째 후보 선택",
+                    }
+                elif q == "아니 LG전자로":
+                    out = {
+                        "decision": "resume_pending",
+                        "confidence": "high",
+                        "company": "LG전자",
+                        "candidates": ["LG전자"],
+                        "matched_span": "LG전자",
+                        "unsupported_company_name": None,
+                        "normalized_query": f"LG전자 {pq}",
+                        "pending_question": pq,
+                        "user_message": None,
+                        "reason": "대상 기업 LG전자 정정",
+                    }
+                elif q == "반도체 실적 요약해줘":
+                    out = {
+                        "decision": "search_all",
+                        "confidence": "high",
+                        "company": None,
+                        "candidates": [],
+                        "matched_span": None,
+                        "unsupported_company_name": None,
+                        "normalized_query": None,
+                        "pending_question": None,
+                        "user_message": None,
+                        "reason": "H5 전체 검색 위임",
+                    }
+                elif q == "어 맞아" and "SK하이닉스" in last_cm:
+                    out = {
+                        "decision": "resume_pending",
+                        "confidence": "high",
+                        "company": "SK하이닉스",
+                        "candidates": ["SK하이닉스"],
+                        "matched_span": None,
+                        "unsupported_company_name": None,
+                        "normalized_query": f"SK하이닉스 {pq}",
+                        "pending_question": pq,
+                        "user_message": None,
+                        "reason": "H5 되묻기 긍정 확인 재개",
+                    }
+                else:
+                    raise AssertionError(f"예상하지 못한 Gatekeeper payload: {payload}")
+                return json.dumps(out, ensure_ascii=False), {
+                    "input_tokens": 95,
+                    "output_tokens": 30,
+                    "reasoning_tokens": 0,
+                }
+
+            def _h5_transport(**kwargs: Any) -> tuple[list[dict[str, Any]], dict[str, int]]:
+                h5_calls.append(kwargs)
+                payload = json.loads(kwargs["history"][0]["content"])
+                q_in = payload["question"]
+                if q_in == "반도체 실적 요약해줘" and h5_ambiguous_once["trigger"]:
+                    h5_ambiguous_once["trigger"] = False
+                    return (
+                        [
+                            {
+                                "type": "function_call",
+                                "call_id": "call_ambig",
+                                "name": "commit_evidence",
+                                "arguments": json.dumps(
+                                    {
+                                        "evidences": [],
+                                        "confidence": "low",
+                                        "sufficiency": "ambiguous_clarify",
+                                        "generation_mode": "p0lock",
+                                        "clarify_message": "SK하이닉스 공시를 말씀하신 건가요?",
+                                    },
+                                    ensure_ascii=False,
+                                ),
+                            }
+                        ],
+                        {"input_tokens": 80, "output_tokens": 25, "reasoning_tokens": 0},
+                    )
+                doc_id = payload["initial_candidates"][0]["doc_id"]
+                return (
+                    [
+                        {
+                            "type": "function_call",
+                            "call_id": "call_1",
+                            "name": "commit_evidence",
+                            "arguments": json.dumps(
+                                {
+                                    "evidences": [
+                                        {
+                                            "doc_id": doc_id,
+                                            "line_ranges": [{"start_line": 1, "end_line": 6}],
+                                            "reason": "테스트 근거",
+                                        }
+                                    ],
+                                    "confidence": "high",
+                                    "sufficiency": "sufficient",
+                                    "generation_mode": "p0lock",
+                                    "clarify_message": None,
+                                },
+                                ensure_ascii=False,
+                            ),
+                        }
+                    ],
+                    {"input_tokens": 90, "output_tokens": 25, "reasoning_tokens": 0},
+                )
+
+            gk_client = QueryGatekeeperClient(
+                model="gpt-6-luna",
+                cache_dir=Path(tmp) / "gk_cache",
+                transport=_gk_transport,
+            )
+            settings = ServiceSettings.load("test", env={}).model_copy(
+                update={
+                    "default_profile": "adaptive_crag",
+                    "tutor_llm_provider": "mock",
+                    "dense_backend": "kure",
+                    "langfuse_enabled": False,
+                    "runtime_dir": Path(tmp) / "runtime",
+                    "rag_gatekeeper_enabled": True,
+                }
+            )
+            orch = FinDartChatOrchestrator(
+                settings,
+                docs=docs,
+                tool_client=PrecisionToolClient(model="gpt-6-luna", transport=_h5_transport),
+                gatekeeper_client=gk_client,
+                llm_client=spy_llm,
+                tracer=_SpyTracer(),
+                dense_encoder=_MockDenseEncoder(),
+                rag_cfg=_test_rag_cfg(),
+            )
+            orch.initialize()
+            try:
+                # 1) clarify -> last_clarify_message(최대 300자) 영속화 & tracked_slots 노출 -> general 비오염 -> "어 맞아" resume_pending
+                r1 = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="HBM 비중 알려줘",
+                            thread_id="thr-mt-1",
+                            profile="adaptive_crag",
+                            include_diagnostics=True,
+                        )
+                    )
+                )
+                self.assertEqual(r1.status, "clarify")
+                thr1 = orch.storage.get_thread("thr-mt-1")
+                assert thr1 is not None and r1.diagnostics is not None
+                saved_cm = thr1["slot_state"].get("last_clarify_message")
+                self.assertIsNotNone(saved_cm)
+                self.assertLessEqual(len(saved_cm), 300)
+                self.assertEqual(r1.diagnostics.tracked_slots.get("last_clarify_message"), saved_cm)
+
+                # 일상 잡담은 보류 슬롯과 last_clarify_message를 오염시키지 않아야 한다.
+                r_gen = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="안녕하세요",
+                            thread_id="thr-mt-1",
+                            profile="adaptive_crag",
+                        )
+                    )
+                )
+                self.assertEqual(r_gen.status, "general")
+                thr1_after_gen = orch.storage.get_thread("thr-mt-1")
+                assert thr1_after_gen is not None
+                self.assertEqual(thr1_after_gen["slot_state"].get("last_clarify_message"), saved_cm)
+                self.assertEqual(
+                    thr1_after_gen["slot_state"].get("pending_question"), "HBM 비중 알려줘"
+                )
+
+                gk_before_confirm = len(gk_calls)
+                r2 = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="어 맞아",
+                            thread_id="thr-mt-1",
+                            profile="adaptive_crag",
+                            include_diagnostics=True,
+                        )
+                    )
+                )
+                self.assertEqual(len(gk_calls), gk_before_confirm + 1)
+                self.assertEqual(gk_calls[-1]["pending_confirmation"], "SK하이닉스")
+                self.assertEqual(gk_calls[-1]["pending_candidates"], ["SK하이닉스"])
+                self.assertEqual(gk_calls[-1]["pending_question"], "HBM 비중 알려줘")
+                self.assertEqual(gk_calls[-1]["last_clarify_message"], saved_cm)
+                self.assertEqual(r2.status, "sufficient")
+                self.assertIsNotNone(r2.query_notice)
+                assert r2.query_notice is not None
+                self.assertEqual(r2.query_notice.kind, "info")
+                self.assertEqual(r2.query_notice.resolved_label, "SK하이닉스")
+                self.assertEqual(r2.sources[0].document_id, "doc_skh_3")
+                # Langfuse luna_stage_a 스팬 메타 기록 검증
+                stage_a = [s for s in recorded_stages if s["name"] == "luna_stage_a"]
+                self.assertEqual(stage_a[-1]["output"]["decision"], "resume_pending")
+                self.assertTrue(stage_a[-1]["metadata"].get("resumed_from_pending"))
+                # 완료 후 보류 슬롯 및 last_clarify_message 정리 검증
+                thr1_done = orch.storage.get_thread("thr-mt-1")
+                assert thr1_done is not None
+                for key in (
+                    "pending_confirmation",
+                    "pending_candidates",
+                    "pending_question",
+                    "last_clarify_message",
+                ):
+                    self.assertNotIn(key, thr1_done["slot_state"])
+
+                # 2) clarify(복수 후보) -> "첫 번째 걸로" -> resume_pending(HMM)
+                asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="매출 알려줘",
+                            thread_id="thr-mt-2",
+                            profile="adaptive_crag",
+                        )
+                    )
+                )
+                r_first = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="첫 번째 걸로",
+                            thread_id="thr-mt-2",
+                            profile="adaptive_crag",
+                        )
+                    )
+                )
+                self.assertEqual(r_first.status, "sufficient")
+                self.assertIsNotNone(r_first.query_notice)
+                assert r_first.query_notice is not None
+                self.assertEqual(r_first.query_notice.kind, "info")
+                self.assertEqual(r_first.query_notice.resolved_label, "HMM")
+                self.assertEqual(r_first.sources[0].document_id, "doc_hmm_1")
+
+                # 3) 연쇄 clarify pending_question 보존 + 부정 정정("아니 LG전자로") Gatekeeper 1콜 vs 칩 클릭 0콜
+                asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="2024년 실적 알려줘",
+                            thread_id="thr-mt-3",
+                            profile="adaptive_crag",
+                        )
+                    )
+                )
+                r_chain = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="아니 그거 말고",
+                            thread_id="thr-mt-3",
+                            profile="adaptive_crag",
+                        )
+                    )
+                )
+                self.assertEqual(r_chain.status, "clarify")
+                thr3_chain = orch.storage.get_thread("thr-mt-3")
+                assert thr3_chain is not None
+                self.assertEqual(
+                    thr3_chain["slot_state"].get("pending_question"), "2024년 실적 알려줘"
+                )
+
+                gk_before_corr = len(gk_calls)
+                r_corr = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="아니 LG전자로",
+                            thread_id="thr-mt-3",
+                            profile="adaptive_crag",
+                        )
+                    )
+                )
+                self.assertEqual(len(gk_calls), gk_before_corr + 1)
+                self.assertEqual(r_corr.status, "sufficient")
+                self.assertIsNotNone(r_corr.query_notice)
+                assert r_corr.query_notice is not None
+                self.assertEqual(r_corr.query_notice.kind, "info")
+                self.assertEqual(r_corr.query_notice.resolved_label, "LG전자")
+                self.assertEqual(r_corr.sources[0].document_id, "doc_lge_5")
+
+                # 대조: 칩 클릭(단독 회사명)은 Gatekeeper 0콜
+                asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="2024년 실적 알려줘",
+                            thread_id="thr-mt-chip",
+                            profile="adaptive_crag",
+                        )
+                    )
+                )
+                gk_before_chip = len(gk_calls)
+                r_chip = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="LG전자",
+                            thread_id="thr-mt-chip",
+                            profile="adaptive_crag",
+                        )
+                    )
+                )
+                self.assertEqual(len(gk_calls), gk_before_chip)
+                self.assertEqual(r_chip.status, "sufficient")
+                self.assertEqual(r_chip.sources[0].document_id, "doc_lge_5")
+
+                # 4) 후단 H5 ambiguous_clarify -> pending_question 보강 + last_clarify_message 저장 -> 다음 턴 "어 맞아" 재현
+                r_h5_clarify = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="반도체 실적 요약해줘",
+                            thread_id="thr-mt-h5",
+                            profile="adaptive_crag",
+                        )
+                    )
+                )
+                self.assertEqual(r_h5_clarify.status, "clarify")
+                self.assertIn("SK하이닉스", r_h5_clarify.answer)
+                thr_h5 = orch.storage.get_thread("thr-mt-h5")
+                assert thr_h5 is not None
+                self.assertEqual(
+                    thr_h5["slot_state"].get("pending_question"), "반도체 실적 요약해줘"
+                )
+                self.assertEqual(
+                    thr_h5["slot_state"].get("last_clarify_message"),
+                    "SK하이닉스 공시를 말씀하신 건가요?",
+                )
+
+                gk_before_h5_yes = len(gk_calls)
+                r_h5_yes = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="어 맞아",
+                            thread_id="thr-mt-h5",
+                            profile="adaptive_crag",
+                        )
+                    )
+                )
+                self.assertEqual(len(gk_calls), gk_before_h5_yes + 1)
+                self.assertEqual(gk_calls[-1]["pending_question"], "반도체 실적 요약해줘")
+                self.assertEqual(
+                    gk_calls[-1]["last_clarify_message"], "SK하이닉스 공시를 말씀하신 건가요?"
+                )
+                self.assertEqual(r_h5_yes.status, "sufficient")
+                self.assertIsNotNone(r_h5_yes.query_notice)
+                assert r_h5_yes.query_notice is not None
+                self.assertEqual(r_h5_yes.query_notice.kind, "info")
+                self.assertEqual(r_h5_yes.sources[0].document_id, "doc_skh_3")
+
+                # 5) sanitize_slot_state_for_snapshot / record_bm25_turn_memory / update_multiturn_memory 정화 검증
+                assert orch.overlay_engine is not None
+                snap = orch.overlay_engine.snapshot
+                sanitized_dead = sanitize_slot_state_for_snapshot(
+                    {
+                        "corpus_rev": snap.corpus_rev,
+                        "pending_question": "매출 알려줘",
+                        "pending_candidates": ["삭제기업A"],
+                        "pending_confirmation": "삭제기업A",
+                        "last_clarify_message": "삭제기업A를 말씀하신 건가요?",
+                    },
+                    snap,
+                )
+                self.assertNotIn("last_clarify_message", sanitized_dead)
+                bm25_slot, _, _ = record_bm25_turn_memory(
+                    slot_in={"last_clarify_message": "이전 되묻기", "pending_question": "매출"},
+                    hist_in=[],
+                    sum_in=[],
+                    question="HMM 매출",
+                    plan={"action": "search", "company": "HMM"},
+                    contexts=[],
+                    retrieved_ids=[],
+                )
+                self.assertNotIn("last_clarify_message", bm25_slot)
+                chained_slot, _, _ = update_multiturn_memory(
+                    slot_in={"pending_question": "2024년 매출 알려줘"},
+                    hist_in=[],
+                    sum_in=[],
+                    question="아니 다른 거",
+                    standalone_query="아니 다른 거",
+                    plan={"action": "clarify", "candidates": ["HMM"]},
+                    raw_status="clarify",
+                    contexts=[],
+                    retrieved_ids=[],
+                    clarify_message="어느 기업을 조회할까요?",
+                )
+                self.assertEqual(chained_slot.get("pending_question"), "2024년 매출 알려줘")
+                self.assertEqual(
+                    chained_slot.get("last_clarify_message"), "어느 기업을 조회할까요?"
+                )
+
+                # 6) LLM 오류(ModelCallError) 턴은 직전 보류 슬롯을 오염시키지 않아야 한다.
+                asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="매출 알려줘",
+                            thread_id="thr-mt-err",
+                            profile="adaptive_crag",
+                        )
+                    )
+                )
+                before_err_thread = orch.storage.get_thread("thr-mt-err")
+                assert before_err_thread is not None
+                before_err_slot = dict(before_err_thread["slot_state"])
+
+                class _FailingLLM(DeterministicMockTutorLLM):
+                    async def stream_chat(self, *args: Any, **kwargs: Any) -> Any:
+                        raise ModelCallError("서버 오류", code="model_call_failed", status_code=500)
+                        yield  # pragma: no cover
+
+                orig_llm = orch.llm_client
+                orch.llm_client = _FailingLLM()
+                try:
+                    r_err = asyncio.run(
+                        orch.chat(
+                            ChatRequest(
+                                question="첫 번째 걸로",
+                                thread_id="thr-mt-err",
+                                profile="adaptive_crag",
+                            )
+                        )
+                    )
+                    self.assertEqual(r_err.status, "model_call_failed")
+                finally:
+                    orch.llm_client = orig_llm
+                after_err_thread = orch.storage.get_thread("thr-mt-err")
+                assert after_err_thread is not None
+                self.assertEqual(after_err_thread["slot_state"], before_err_slot)
+            finally:
+                asyncio.run(orch.shutdown())
+
 
 if __name__ == "__main__":
     unittest.main()

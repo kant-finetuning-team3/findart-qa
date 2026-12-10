@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from src.evaluation import is_loopback_url
 
 GatekeeperDecisionType = Literal[
+    "resume_pending",
     "resolve",
     "inherit_active",
     "search_all",
@@ -32,6 +33,126 @@ GatekeeperConfidenceType = Literal["high", "medium", "low"]
 _VALID_RESPONSES_EFFORTS: frozenset[str] = frozenset({"none", "low", "medium", "high"})
 logger = logging.getLogger(__name__)
 _NUMBER_TOKEN_RE = re.compile(r"\d+(?:[.,]\d+)*")
+_ORDINAL_CHOICE_RE = re.compile(r"(?<!\d)\d+\s*번(?:째)?")
+_STOCK_CODE_RE = re.compile(r"(?<!\d)\d{6}(?!\d)")
+_TOKEN_SPLIT_RE = re.compile(r"[\s,.:;·•\-~?!()\"']+")
+_ORDINAL_TOKEN_RE = re.compile(r"^(?:\d+번(?:째)?|(?:첫|두|세|네|다섯|여섯)번째|[ㅇㅋㅎ]+)$")
+_FILLER_TOKENS: frozenset[str] = frozenset(
+    {
+        "응",
+        "네",
+        "예",
+        "어",
+        "그래",
+        "맞아",
+        "맞아요",
+        "맞습니다",
+        "좋아",
+        "좋아요",
+        "오케이",
+        "ok",
+        "yes",
+        "아니",
+        "아니야",
+        "아니요",
+        "아니에요",
+        "아니예요",
+        "아니라",
+        "아니고",
+        "아니면",
+        "아닌데",
+        "아닌데요",
+        "아닌가",
+        "아닌가요",
+        "아냐",
+        "아뇨",
+        "말고",
+        "제외",
+        "제외하고",
+        "제외해",
+        "빼고",
+        "첫",
+        "두",
+        "세",
+        "다섯",
+        "번째",
+        "번",
+        "마지막",
+        "앞",
+        "앞에",
+        "뒤",
+        "뒤에",
+        "그",
+        "그게",
+        "그걸",
+        "그거",
+        "그걸로",
+        "걸",
+        "걸로",
+        "거",
+        "거로",
+        "것",
+        "것으로",
+        "회사",
+        "기업",
+        "발행사",
+        "종목",
+        "쪽",
+        "해줘",
+        "해주세요",
+        "할게",
+        "할게요",
+        "알려줘",
+        "알려주세요",
+        "보여줘",
+        "보여주세요",
+        "조회해줘",
+        "조회해주세요",
+        "찾아줘",
+        "찾아주세요",
+        "부탁해",
+        "부탁해요",
+        "부탁합니다",
+        "말한",
+        "게",
+        "으로",
+        "로",
+        "이요",
+        "예요",
+        "이에요",
+        "이야",
+        "야",
+        "요",
+        "은",
+        "는",
+        "이",
+        "가",
+        "을",
+        "를",
+        "도",
+    }
+)
+_TRAILING_FILLER_PARTICLES = (
+    "으로는",
+    "에서는",
+    "으로",
+    "에서",
+    "이요",
+    "이에요",
+    "예요",
+    "이야",
+    "로",
+    "요",
+    "야",
+    "은",
+    "는",
+    "이",
+    "가",
+    "을",
+    "를",
+    "도",
+    "에",
+)
 _POST_COMPANY_PARTICLES = (
     "에서는",
     "에서의",
@@ -60,23 +181,24 @@ _MULTI_SPACE_RE = re.compile(r"\s{2,}")
 
 
 class GatekeeperDecision(BaseModel):
-    """전단 Luna Gatekeeper의 6종 구조화 판정 스키마(OpenAI strict JSON Schema 호환)."""
+    """전단 Luna Gatekeeper의 7종 구조화 판정 스키마(OpenAI strict JSON Schema 호환)."""
 
     decision: GatekeeperDecisionType = Field(
         description=(
-            "질의 가드레일 판정: resolve(명백한 오타·별칭 자동 교정), "
+            "질의 가드레일 판정: resume_pending(보류·되묻기 문맥에서 긍정 확인·순번 선택·대상 정정으로 보류 질문 재개), "
+            "resolve(명백한 오타·별칭 자동 교정), "
             "inherit_active(직전 활성 회사 상속), search_all(고유 키워드 전체 코퍼스 검색), "
-            "clarify(회사 누락·복수 경합·애매한 오타 되묻기), "
+            "clarify(회사 누락·복수 경합·애매한 오타·부정 재확인 되묻기), "
             "unsupported_company(카탈로그 미보유 실존 기업 안내), "
-            "out_of_scope(기업 공시·재무와 무관한 일반 잡담)"
+            "out_of_scope(기업 공시·재무와 무관한 일반 잡담 또는 명시적 질의 취소)"
         )
     )
     confidence: GatekeeperConfidenceType = Field(
-        description="판정 확신도(high/medium/low). resolve는 명백할 때만 high로 지정"
+        description="판정 확신도(high/medium/low). resume_pending과 resolve는 명백할 때만 high로 지정"
     )
     company: str | None = Field(
         default=None,
-        description="resolve 또는 inherit_active 시 available_companies 중 정확히 일치하는 정식 회사명",
+        description="resume_pending·resolve·inherit_active 시 available_companies 중 정확히 일치하는 정식 회사명",
     )
     candidates: list[str] = Field(
         default_factory=list,
@@ -93,15 +215,15 @@ class GatekeeperDecision(BaseModel):
     normalized_query: str | None = Field(
         default=None,
         description=(
-            "resolve·inherit_active 시 검색·H5·14B에 전달할 최소 정규화 질의문. "
-            "오타 기업명만 정식명으로 치환하거나 회사명을 접두 결합하되 연도·기수·숫자·지표를 절대 생략·의역하지 말 것"
+            "resume_pending·resolve·inherit_active 시 검색·H5·14B에 전달할 최소 정규화 질의문. "
+            "보류 질문이나 원문의 연도·기수·숫자·지표를 절대 생략·의역하지 말 것(사용자가 현재 턴에서 기간·지표를 명시 정정한 경우 정정 값 우선 반영)"
         ),
     )
     pending_question: str | None = Field(
         default=None,
         description=(
             "clarify·unsupported_company 시 다음 턴에서 회사 선택 후 자동 재개할 보류 질문. "
-            "unsupported_company에서는 미보유 기업명과 직후 조사를 제거한 정제 질의를 작성"
+            "연쇄 clarify 시 기존 pending_question을 유지하고, unsupported_company에서는 미보유 기업명과 직후 조사를 제거한 정제 질의를 작성"
         ),
     )
     user_message: str | None = Field(
@@ -114,12 +236,29 @@ class GatekeeperDecision(BaseModel):
 _GATEKEEPER_INSTRUCTIONS = (
     "당신은 한국 기업공시(DART) QA 서비스 FinDart의 전단 질의 가드레일(Query Gatekeeper)입니다.\n"
     "입력 JSON의 question, available_companies(현재 보유 공시 발행사 정식명 목록), active_company(직전 대화 활성 회사), "
-    "recent_turn_summaries를 읽고 반드시 지정된 JSON 스키마로 6종 판정 중 하나를 반환하세요.\n\n"
+    "recent_turn_summaries, 그리고 직전 되묻기 보류 문맥 4종(pending_confirmation, pending_candidates, pending_question, last_clarify_message)을 읽고 "
+    "반드시 지정된 JSON 스키마로 7종 판정 중 하나를 반환하세요.\n\n"
     "[절대 규칙]\n"
     "1. company와 candidates에는 반드시 입력 available_companies에 존재하는 정식 회사명만 그대로 넣으세요.\n"
     "2. 별개의 실존 기업(예: 네이버, 삼성SDI, LG화학, 현대모비스, 카카오뱅크, 애플, 테슬라 등이 available_companies에 없을 때)은 "
     "절대 비슷한 이름의 카탈로그 기업으로 오교정하지 말고 반드시 decision='unsupported_company'로 판정하세요.\n"
-    "3. decision 기준:\n"
+    "3. 보류 문맥(pending_confirmation·pending_candidates·pending_question·last_clarify_message) 처리 기준:\n"
+    "   - 긍정 확인('응', '네', '어 맞아', 'ㅇㅇ', '맞아요', '그걸로 해줘' 등): pending_confirmation(또는 단일 후보 pending_candidates[0])과 "
+    "조회할 보류 질문(pending_question 또는 last_clarify_message의 구체 대상)이 있으면 decision='resume_pending', confidence='high', "
+    "company=해당 정식 회사명, normalized_query='{company} {pending_question}' 형태로 보류 질문의 모든 연도·기수·숫자·지표를 100% 보존하세요.\n"
+    "   - 순번·지시 선택('첫 번째 걸로', '2번', '두 번째 회사', '앞에 거' 등): pending_candidates의 1-based 순번에 해당하는 정식 회사명을 선택해 "
+    "decision='resume_pending', confidence='high'로 반환하세요. 순번이 후보 범위를 벗어나거나 애매하면 clarify.\n"
+    "   - 대상 정정·제외('아니 LG전자로', '아니 삼성전자 말고 하이닉스로', '삼성전자 빼고 기아로' 등): 부정·제외된 회사는 절대 선택하지 말고 "
+    "사용자가 지정한 새 회사가 available_companies에 있으면 decision='resume_pending', confidence='high', company=새 정식 회사명으로 보류 질문을 재개하세요. "
+    "현재 턴에서 기간·수치·지표를 함께 정정한 경우(예: '아니 2023년으로', '아니 영업이익으로') 정정된 기간·지표를 normalized_query에 우선 반영하세요. "
+    "새로 지정한 기업이 available_companies에 없는 실존 기업이면 unsupported_company로 판정하고 기존 pending_question을 유지하세요.\n"
+    "   - 부정만 있고 대안이 없을 때('아니야', '삼성전자 아니야', '그 회사 아닌데' 등): decision='clarify'로 재확인하며 "
+    "기존 pending_question을 그대로 유지하고 부정된 회사는 candidates에서 제외하세요.\n"
+    "   - 주제 전환: 보류 문맥이 있더라도 사용자가 완전히 새로운 기업·주제 질문을 하면 보류 질문을 버리고 새 질문 기준으로 판정하세요.\n"
+    "   - 취소·중단('취소', '됐어', '안 물어볼래', '그만' 등): 검색하지 않고 decision='out_of_scope'로 친절히 안내하세요.\n"
+    "4. 7종 decision 기준:\n"
+    "   - resume_pending: 보류·되묻기 문맥에서 긍정 확인·순번 선택·대상/지표 정정으로 확정된 카탈로그 기업과 보류 질문을 결합해 즉시 검색 재개할 때. "
+    "확실할 때만 confidence='high'.\n"
     "   - resolve: 질문에 available_companies 중 특정 1개 기업의 명백한 오타·띄어쓰기/음절 변형·비정식 표기"
     "(예: 'SK 히히닉스'->'SK하이닉스', '심숭전자'->'삼성전자', '작년 삼성젼자 매출'->'삼성전자')가 있을 때. "
     "확실할 때만 confidence='high', 애매하면 confidence='medium' 또는 decision='clarify'. "
@@ -132,11 +271,11 @@ _GATEKEEPER_INSTRUCTIONS = (
     "전체 코퍼스 검색으로 답을 찾을 수 있는 구체적 공시 질의일 때.\n"
     "   - clarify: (a) active_company가 없는 첫 턴의 회사 누락 광범위 재무·공시 질의('매출 알려줘', '영업이익은?'), "
     "(b) 복수 카탈로그 기업이 경합하는 모호한 접두어/약칭('SK 매출' -> candidates=['SK하이닉스','SK텔레콤']), "
-    "(c) 확신이 낮은 애매한 오타일 때. pending_question에 회사 선택 후 바로 검색할 질문(모호한 접두어만 제거 가능)을 담으세요.\n"
+    "(c) 확신이 낮은 애매한 오타 또는 대안 없는 부정 응답일 때. pending_question에 회사 선택 후 바로 검색할 질문(연쇄 clarify 시 기존 pending_question 유지)을 담으세요.\n"
     "   - unsupported_company: available_companies에 없는 별개 실존 기업에 대한 질문일 때. "
     "unsupported_company_name과 matched_span에 해당 미보유 기업명을 기재하고, "
     "pending_question에는 질문에서 미보유 기업명과 직후 조사만 제거한 정제 질의(예: '네이버 매출 알려줘'->'매출 알려줘')를 넣으세요.\n"
-    "   - out_of_scope: 기업 공시·재무·경영·지배구조와 무관한 일상 잡담·날씨·요리·번역·일반 코딩 요청 등일 때."
+    "   - out_of_scope: 기업 공시·재무·경영·지배구조와 무관한 일상 잡담·날씨·요리·번역·일반 코딩 요청 또는 명시적 취소/중단 발화일 때."
 )
 
 
@@ -174,16 +313,90 @@ def _replace_span_once(question: str, span: str | None, replacement: str) -> str
     return None
 
 
+def _extract_meaningful_numbers(text: str) -> Counter[str]:
+    """순번 선택('1번', '2번째')과 6자리 종목코드를 제외한 의미 있는 숫자·연도·기수 토큰을 추출한다."""
+    cleaned = _ORDINAL_CHOICE_RE.sub(" ", text)
+    cleaned = _STOCK_CODE_RE.sub(" ", cleaned)
+    return Counter(_NUMBER_TOKEN_RE.findall(cleaned))
+
+
+def _has_concrete_query_content(text: str | None, company: str | None = None) -> bool:
+    """문자열에 단순 확인·순번 선택·부정·회사명 외 조회할 구체 질의 내용이 있는지 판별한다."""
+    raw = (text or "").strip()
+    if not raw:
+        return False
+    working = raw
+    if company and company.strip():
+        working = re.sub(re.escape(company.strip()), " ", working, flags=re.IGNORECASE)
+    for token in _TOKEN_SPLIT_RE.split(working):
+        tok = token.strip()
+        if not tok:
+            continue
+        lower = tok.lower()
+        if lower in _FILLER_TOKENS or _ORDINAL_TOKEN_RE.fullmatch(lower):
+            continue
+        stem = lower
+        for particle in _TRAILING_FILLER_PARTICLES:
+            if len(stem) > len(particle) and stem.endswith(particle):
+                stem = stem[: -len(particle)]
+                break
+        if stem in _FILLER_TOKENS or _ORDINAL_TOKEN_RE.fullmatch(stem):
+            continue
+        if re.search(r"[A-Za-z0-9가-힣]", stem):
+            return True
+    return False
+
+
 def _build_safe_normalized_query(
     *,
-    decision_type: Literal["resolve", "inherit_active"],
+    decision_type: Literal["resume_pending", "resolve", "inherit_active"],
     question: str,
     company: str,
     candidate_query: str | None,
     matched_span: str | None,
+    pending_question: str | None = None,
 ) -> str:
     """숫자·연도·기수 토큰 유실 및 과도한 의역을 막고 안전한 normalized_query를 산출한다."""
     q = question.strip()
+    if decision_type == "resume_pending":
+        pq = (pending_question or "").strip()
+        has_pq = bool(pq and _has_concrete_query_content(pq, company))
+        base_ref = (
+            (pq if company in pq else f"{company} {pq}")
+            if has_pq
+            else (q if company in q else f"{company} {q}")
+        )
+        current_nums = _extract_meaningful_numbers(q)
+        expected_nums = current_nums if current_nums else _extract_meaningful_numbers(base_ref)
+        if has_pq:
+            if current_nums:
+                fallback = (
+                    (q if company in q else f"{company} {q}")
+                    if _has_concrete_query_content(q, company)
+                    else f"{base_ref} {q}"
+                )
+            else:
+                fallback = base_ref
+        else:
+            fallback = base_ref
+
+        cand = (candidate_query or "").strip()
+        if not cand or company not in cand:
+            return fallback
+
+        actual_nums = Counter(_NUMBER_TOKEN_RE.findall(cand))
+        for num_tok, count in expected_nums.items():
+            if actual_nums.get(num_tok, 0) < count:
+                return fallback
+
+        # 보류 질문 기준 길이를 사용해 짧은 확인 응답("어 맞아")에서도 긴 보류 질문이 오폴백되지 않게 보장한다.
+        ref_core_len = len(pq) if has_pq else len(q)
+        min_len = max(len(company) + 2, int(ref_core_len * 0.5))
+        max_len = max(len(base_ref), len(fallback)) + len(company) + len(q) + 30
+        if len(cand) < min_len or len(cand) > max_len:
+            return fallback
+        return cand
+
     if decision_type == "resolve":
         fallback = _replace_span_once(q, matched_span, company) or f"{company} {q}"
     else:
@@ -241,13 +454,95 @@ def enforce_gatekeeper_guardrails(
     question: str,
     available_companies: Sequence[str],
     active_company: str | None = None,
+    pending_question: str | None = None,
+    pending_candidates: Sequence[str] | None = None,
 ) -> GatekeeperDecision:
     """Gatekeeper LLM 출력에 화이트리스트·확신도·숫자 보존·보류 질의 정제 안전장치를 강제한다."""
     q = (question or "").strip()
     allowed = _dedupe_companies(available_companies)
     allowed_set = set(allowed)
     valid_candidates = [c for c in _dedupe_companies(raw_decision.candidates) if c in allowed_set]
+    valid_pending_cands = [
+        c for c in _dedupe_companies(pending_candidates or ()) if c in allowed_set
+    ]
+    existing_pending_q = (pending_question or "").strip() or None
     decision = raw_decision.decision
+
+    # 0) resume_pending: 카탈로그 화이트리스트 + high 확신도 + 구체 질의 존재 + 보류 질문 숫자/길이 보존 필수
+    if decision == "resume_pending":
+        comp = (raw_decision.company or "").strip() or None
+        preserved_pq = (raw_decision.pending_question or "").strip() or existing_pending_q or None
+        if comp is None or comp not in allowed_set:
+            return GatekeeperDecision(
+                decision="clarify",
+                confidence="low",
+                company=None,
+                candidates=_dedupe_companies([*valid_candidates, *valid_pending_cands]),
+                matched_span=raw_decision.matched_span,
+                unsupported_company_name=None,
+                normalized_query=None,
+                pending_question=preserved_pq or q or None,
+                user_message=(
+                    (raw_decision.user_message or "").strip()
+                    or "정확한 발행사를 확인할 수 없습니다. 조회할 기업을 선택해 주세요."
+                ),
+                reason=f"resume_pending 화이트리스트 외 회사({comp})를 clarify로 강등했습니다.",
+            )
+        if raw_decision.confidence != "high":
+            demoted_candidates = _dedupe_companies([comp, *valid_candidates, *valid_pending_cands])
+            return GatekeeperDecision(
+                decision="clarify",
+                confidence=raw_decision.confidence,
+                company=None,
+                candidates=demoted_candidates,
+                matched_span=raw_decision.matched_span,
+                unsupported_company_name=None,
+                normalized_query=None,
+                pending_question=preserved_pq or q or None,
+                user_message=(
+                    (raw_decision.user_message or "").strip()
+                    or f"'{comp}' 공시를 말씀하신 건가요? 조회할 기업을 선택해 주세요."
+                ),
+                reason=(
+                    f"resume_pending 확신도({raw_decision.confidence})가 high 미만이어서 clarify로 강등했습니다."
+                ),
+            )
+        if not _has_concrete_query_content(
+            existing_pending_q, comp
+        ) and not _has_concrete_query_content(q, comp):
+            demoted_candidates = _dedupe_companies([comp, *valid_candidates, *valid_pending_cands])
+            return GatekeeperDecision(
+                decision="clarify",
+                confidence="medium",
+                company=None,
+                candidates=demoted_candidates,
+                matched_span=raw_decision.matched_span,
+                unsupported_company_name=None,
+                normalized_query=None,
+                pending_question=preserved_pq,
+                user_message=(
+                    (raw_decision.user_message or "").strip()
+                    or f"'{comp}' 공시에서 조회할 지표나 기간을 알려주세요."
+                ),
+                reason="보류 질문과 현재 턴 모두에 조회할 구체 질의 내용이 없어 clarify로 강등했습니다.",
+            )
+        safe_query = _build_safe_normalized_query(
+            decision_type="resume_pending",
+            question=q,
+            company=comp,
+            candidate_query=raw_decision.normalized_query,
+            matched_span=raw_decision.matched_span,
+            pending_question=existing_pending_q,
+        )
+        return raw_decision.model_copy(
+            update={
+                "company": comp,
+                "candidates": _dedupe_companies([comp, *valid_candidates]),
+                "normalized_query": safe_query,
+                "unsupported_company_name": None,
+                "pending_question": existing_pending_q,
+            }
+        )
 
     # 1) resolve: 카탈로그 화이트리스트 + high 확신도 필수, 미달 시 clarify 강등
     if decision == "resolve":
@@ -261,7 +556,9 @@ def enforce_gatekeeper_guardrails(
                 matched_span=raw_decision.matched_span,
                 unsupported_company_name=None,
                 normalized_query=None,
-                pending_question=(raw_decision.pending_question or "").strip() or q or None,
+                pending_question=(
+                    (raw_decision.pending_question or "").strip() or existing_pending_q or q or None
+                ),
                 user_message=(
                     raw_decision.user_message
                     or "정확한 발행사를 확인할 수 없습니다. 조회할 기업을 선택해 주세요."
@@ -278,7 +575,9 @@ def enforce_gatekeeper_guardrails(
                 matched_span=raw_decision.matched_span,
                 unsupported_company_name=None,
                 normalized_query=None,
-                pending_question=(raw_decision.pending_question or "").strip() or q or None,
+                pending_question=(
+                    (raw_decision.pending_question or "").strip() or existing_pending_q or q or None
+                ),
                 user_message=(
                     raw_decision.user_message
                     or f"'{comp}' 공시를 말씀하신 건가요? 조회할 기업을 선택해 주세요."
@@ -322,7 +621,9 @@ def enforce_gatekeeper_guardrails(
                 matched_span=None,
                 unsupported_company_name=None,
                 normalized_query=None,
-                pending_question=(raw_decision.pending_question or "").strip() or q or None,
+                pending_question=(
+                    (raw_decision.pending_question or "").strip() or existing_pending_q or q or None
+                ),
                 user_message=(
                     raw_decision.user_message or "어느 기업의 공시를 조회할지 먼저 선택해 주세요."
                 ),
@@ -345,7 +646,7 @@ def enforce_gatekeeper_guardrails(
             }
         )
 
-    # 3) unsupported_company: 미보유 기업명을 제거한 정제 pending_question 보장
+    # 3) unsupported_company: 미보유 기업명을 제거한 정제 pending_question 보장(부재 시 기존 보류 질문 보존)
     if decision == "unsupported_company":
         unsupported_name = (
             raw_decision.unsupported_company_name or raw_decision.matched_span or ""
@@ -358,7 +659,11 @@ def enforce_gatekeeper_guardrails(
         ):
             cleaned_pending: str | None = raw_pending
         else:
-            cleaned_pending = _strip_company_for_pending(q, unsupported_name)
+            stripped = _strip_company_for_pending(q, unsupported_name)
+            if stripped and _has_concrete_query_content(stripped):
+                cleaned_pending = stripped
+            else:
+                cleaned_pending = existing_pending_q or stripped
 
         default_msg = (
             f"현재 FinDart에는 '{unsupported_name}'의 공시 문서가 등록되어 있지 않습니다. "
@@ -377,9 +682,9 @@ def enforce_gatekeeper_guardrails(
             }
         )
 
-    # 4) clarify: 화이트리스트 후보 필터링 및 보류 질문 기본 보존
+    # 4) clarify: 화이트리스트 후보 필터링 및 기존 보류 질문 연쇄 보존
     if decision == "clarify":
-        pending_q = (raw_decision.pending_question or "").strip() or q or None
+        pending_q = (raw_decision.pending_question or "").strip() or existing_pending_q or q or None
         default_clarify = (
             "어느 기업의 공시를 조회할까요? 아래 기업 중 선택하거나 기업명을 알려주세요."
         )
@@ -525,26 +830,41 @@ class QueryGatekeeperClient:
         available_companies: Sequence[str],
         active_company: str | None = None,
         recent_turn_summaries: Sequence[dict[str, Any]] | None = None,
+        pending_confirmation: str | None = None,
+        pending_candidates: Sequence[str] | None = None,
+        pending_question: str | None = None,
+        last_clarify_message: str | None = None,
         corpus_rev: int = 0,
         reasoning_effort: str = "none",
         use_cache: bool = True,
     ) -> tuple[GatekeeperDecision, dict[str, Any]]:
-        """전단 Luna Gatekeeper로 미확정 질의를 6종 판정하고 결정론적 안전장치를 적용해 반환한다."""
+        """전단 Luna Gatekeeper로 미확정 질의를 7종 판정하고 결정론적 안전장치를 적용해 반환한다."""
         q = (question or "").strip()
         companies_sorted = sorted(_dedupe_companies(available_companies))
         companies_hash = hashlib.sha256(_compact_json(companies_sorted).encode("utf-8")).hexdigest()
         effort = self._normalize_effort(reasoning_effort)
         compact_summaries = [dict(item) for item in (recent_turn_summaries or ())][-6:]
+        clean_active = (active_company or "").strip() or None
+        clean_pending_confirmation = (pending_confirmation or "").strip() or None
+        clean_pending_candidates = _dedupe_companies(pending_candidates or ())
+        clean_pending_question = (pending_question or "").strip() or None
+        clean_last_clarify = (last_clarify_message or "").strip() or None
+        if clean_last_clarify and len(clean_last_clarify) > 300:
+            clean_last_clarify = clean_last_clarify[:300]
 
         payload = {
             "question": q,
             "available_companies": companies_sorted,
-            "active_company": (active_company or "").strip() or None,
+            "active_company": clean_active,
             "recent_turn_summaries": compact_summaries,
+            "pending_confirmation": clean_pending_confirmation,
+            "pending_candidates": clean_pending_candidates,
+            "pending_question": clean_pending_question,
+            "last_clarify_message": clean_last_clarify,
         }
         schema_dict = self._build_strict_schema()
         cache_key_payload = {
-            "stage": "query_gatekeeper_v1",
+            "stage": "query_gatekeeper_v2",
             "model": self.model,
             "reasoning_effort": effort,
             "corpus_rev": int(corpus_rev),
@@ -562,7 +882,9 @@ class QueryGatekeeperClient:
                 raw_parsed,
                 question=q,
                 available_companies=companies_sorted,
-                active_company=active_company,
+                active_company=clean_active,
+                pending_question=clean_pending_question,
+                pending_candidates=clean_pending_candidates,
             )
             meta = {
                 **cached["meta"],
@@ -596,7 +918,7 @@ class QueryGatekeeperClient:
                 "input": input_text,
                 "store": False,
                 "max_output_tokens": token_limit,
-                "prompt_cache_key": "findart-query-gatekeeper-v1",
+                "prompt_cache_key": "findart-query-gatekeeper-v2",
                 "text": {
                     "format": {
                         "type": "json_schema",
@@ -641,8 +963,12 @@ class QueryGatekeeperClient:
                 return self.evaluate(
                     question=q,
                     available_companies=companies_sorted,
-                    active_company=active_company,
+                    active_company=clean_active,
                     recent_turn_summaries=compact_summaries,
+                    pending_confirmation=clean_pending_confirmation,
+                    pending_candidates=clean_pending_candidates,
+                    pending_question=clean_pending_question,
+                    last_clarify_message=clean_last_clarify,
                     corpus_rev=corpus_rev,
                     reasoning_effort="none",
                     use_cache=use_cache,
@@ -653,7 +979,9 @@ class QueryGatekeeperClient:
             raw_parsed,
             question=q,
             available_companies=companies_sorted,
-            active_company=active_company,
+            active_company=clean_active,
+            pending_question=clean_pending_question,
+            pending_candidates=clean_pending_candidates,
         )
         meta = {
             "model": self.model,

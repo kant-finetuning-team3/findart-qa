@@ -18,7 +18,17 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.datastructures import UploadFile
 
 from src.service.config import ServiceSettings
-from src.service.document_overlay import DocumentOverlayError
+from src.service.documents import (
+    CompaniesResponse,
+    DocumentCatalogResponse,
+    DocumentCreateRequest,
+    DocumentMutationResponse,
+    DocumentOverlayError,
+    DocumentParseResponse,
+    DocumentResponse,
+    DocumentStatusRequest,
+    DocumentUpdateRequest,
+)
 from src.service.infra.rate_limit import extract_client_ip
 from src.service.orchestrator import AVAILABLE_PROFILES, FinDartChatOrchestrator
 from src.service.run_manager import (
@@ -32,16 +42,8 @@ from src.service.schemas import (
     ChatResponse,
     ChatRunCancelResponse,
     ChatRunCreateResponse,
-    CompaniesResponse,
     DebugPinVerifyRequest,
     DebugPinVerifyResponse,
-    DocumentCatalogResponse,
-    DocumentCreateRequest,
-    DocumentMutationResponse,
-    DocumentParseResponse,
-    DocumentResponse,
-    DocumentStatusRequest,
-    DocumentUpdateRequest,
     FeedbackRequest,
     FeedbackResponse,
     HealthResponse,

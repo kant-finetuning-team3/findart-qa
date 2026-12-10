@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import io
 import json
@@ -20,12 +21,17 @@ from src.rag.crag.hybrid_retriever import HybridContextualRetriever
 from src.rag.crag.precision_graph import PrecisionToolClient
 from src.rag.crag.semantic_indexer import SemanticStructureDB, deterministic_fallback_tag
 from src.rag.crag.structure_db import StructureCatalog
-from src.service.document_overlay import (
+from src.service.config import ServiceSettings
+from src.service.documents import (
     CustomDocumentLimitError,
+    DocumentCreateRequest,
     DocumentOverlayError,
     DocumentParseError,
+    DocumentService,
+    DocumentUpdateRequest,
     OverlayCorpusEngine,
     OverlayDocumentStore,
+    OverlaySearchSnapshot,
     UnsupportedDocumentFormatError,
     UploadTooLargeError,
     parse_uploaded_document,
@@ -714,6 +720,72 @@ class DocumentOverlayEngineTest(unittest.TestCase):
                 engine.store.close()
 
             self.assertEqual(errors, [])
+
+    def test_document_service_crud_and_snapshot_callback(self) -> None:
+        """DocumentService가 필터·집계·비동기 CRUD 및 on_snapshot_updated 콜백을 일관되게 처리해야 한다."""
+        with TemporaryDirectory() as tmp:
+            engine, _, _ = self._build_engine(Path(tmp))
+            received_revs: list[int] = []
+
+            def _on_snapshot(snapshot: OverlaySearchSnapshot) -> None:
+                received_revs.append(snapshot.corpus_rev)
+
+            settings = ServiceSettings(runtime_dir=Path(tmp))
+            service = DocumentService(
+                settings,
+                overlay_engine=engine,
+                on_snapshot_updated=_on_snapshot,
+            )
+            try:
+                catalog = service.list_documents(company="HMM")
+                self.assertEqual(catalog.total, 1)
+                self.assertEqual(catalog.items[0].document_id, "base_doc_hmm")
+
+                companies = service.list_companies()
+                self.assertEqual(companies.total_companies, 2)
+
+                async def _run_mutations() -> None:
+                    created = await service.create_document(
+                        DocumentCreateRequest(
+                            company="신규발행사",
+                            doc_type="사업보고서",
+                            title="신규발행사 2025 사업보고서",
+                            text="## 1. 실적\n신규발행사 영업이익 500억원",
+                        )
+                    )
+                    self.assertEqual(created.action, "created")
+                    assert created.document_id is not None
+                    doc_id = created.document_id
+
+                    updated = await service.update_document(
+                        doc_id,
+                        DocumentUpdateRequest(text="## 1. 실적 정정\n신규발행사 영업이익 550억원"),
+                    )
+                    self.assertEqual(updated.action, "updated")
+                    self.assertEqual(updated.document.version if updated.document else 0, 2)
+
+                    withdrawn = await service.set_document_status(doc_id, "withdrawn")
+                    self.assertEqual(withdrawn.action, "status_changed")
+                    self.assertEqual(service.list_documents(status="withdrawn").total, 1)
+
+                    deleted = await service.delete_or_restore_document(doc_id)
+                    self.assertEqual(deleted.action, "deleted")
+
+                    parsed = await service.parse_uploaded_document(
+                        "sample.md",
+                        "# 테스트 공시\n본문 내용".encode(),
+                    )
+                    self.assertEqual(parsed.suggested_title, "테스트 공시")
+
+                    reset_res = await service.reset_documents()
+                    self.assertEqual(reset_res.action, "reset")
+
+                asyncio.run(_run_mutations())
+                # create, update, set_status, delete, reset 총 5회 스냅샷 콜백 호출
+                self.assertEqual(len(received_revs), 5)
+                self.assertEqual(received_revs, sorted(received_revs))
+            finally:
+                engine.store.close()
 
 
 if __name__ == "__main__":

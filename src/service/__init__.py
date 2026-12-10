@@ -23,6 +23,14 @@ from src.service.config import (
     ThinkingModeLiteral,
     validate_runtime_contract,
 )
+from src.service.documents import (
+    CompaniesResponse,
+    CompanySummary,
+    DocumentOutlineItem,
+    DocumentOverlayError,
+    DocumentResponse,
+    DocumentService,
+)
 from src.service.infra.llm import (
     ContextOverflowInfo,
     DeterministicMockTutorLLM,
@@ -74,12 +82,8 @@ from src.service.schemas import (
     ChatRunCancelResponse,
     ChatRunCreateResponse,
     ChatStatus,
-    CompaniesResponse,
-    CompanySummary,
     DebugPinVerifyRequest,
     DebugPinVerifyResponse,
-    DocumentOutlineItem,
-    DocumentResponse,
     FeedbackRating,
     FeedbackRequest,
     FeedbackResponse,
@@ -119,7 +123,9 @@ __all__ = [
     "DebugPinVerifyResponse",
     "DeterministicMockTutorLLM",
     "DocumentOutlineItem",
+    "DocumentOverlayError",
     "DocumentResponse",
+    "DocumentService",
     "EnvNameLiteral",
     "FeedbackRating",
     "FeedbackRequest",

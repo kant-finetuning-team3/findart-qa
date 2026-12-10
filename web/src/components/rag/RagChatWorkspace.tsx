@@ -17,8 +17,10 @@ import {
   Building2,
   Check,
   Copy,
+  CornerDownRight,
   FileText,
   HelpCircle,
+  Info,
   MessageSquare,
   PanelLeft,
   RotateCw,
@@ -60,6 +62,7 @@ import {
   type RagCitation,
   type RagCitationGroupBy,
   type RagCitationNumbering,
+  type RagClarificationOption,
   type RagConversationThread,
   type RagDocSavePayload,
   type RagDocumentMode,
@@ -68,6 +71,7 @@ import {
   type RagIndexMeta,
   type RagNumberedCitation,
   type RagPortalDoc,
+  type RagQueryNotice,
   type RagThemeConfig,
 } from "./types";
 
@@ -117,6 +121,10 @@ export interface RagChatWorkspaceProps {
   }) => ReactNode;
   viewportHeightClassName?: string;
   onSendQuestion: (question: string) => void;
+  onSelectClarificationOption?: (
+    option: RagClarificationOption,
+    turn: RagChatTurn,
+  ) => void;
   onCancelRun?: () => void;
   onRetryTurn?: (turnId: string) => void;
   onResetChat: () => void;
@@ -170,6 +178,137 @@ function formatThreadTime(iso: string): string {
   return iso.slice(5, 10);
 }
 
+export interface RagQueryNoticeBarProps {
+  notice?: RagQueryNotice | null;
+}
+
+export interface RagClarificationOptionsProps {
+  options: RagClarificationOption[];
+  disabled?: boolean;
+  ariaLabel?: string;
+  onSelect: (option: RagClarificationOption) => void;
+}
+
+export interface DispatchClarificationSelectionParams {
+  option: RagClarificationOption;
+  turn: RagChatTurn;
+  isLatestTurn: boolean;
+  isRunning: boolean;
+  submitDisabled: boolean;
+  onSelectClarificationOption?: (
+    option: RagClarificationOption,
+    turn: RagChatTurn,
+  ) => void;
+  onSendQuestion: (question: string) => void;
+}
+
+/** 답변 복사 시 질의 보정/상속 안내 문구를 제외하고 순수 답변 본문만 반환한다. */
+export function getTurnCopyText(turn: RagChatTurn): string {
+  return turn.answer;
+}
+
+/** 최신 완료 턴에 선택 가능한 후보 칩이 있을 때만 노출한다. */
+export function shouldShowClarificationOptions(
+  turn: RagChatTurn,
+  isLatestTurn: boolean,
+): boolean {
+  return (
+    !turn.running &&
+    isLatestTurn &&
+    Array.isArray(turn.clarificationOptions) &&
+    turn.clarificationOptions.length > 0
+  );
+}
+
+/** 되묻기/전환 후보 칩 선택을 중복 클릭 가드와 함께 안전하게 전달한다. */
+export function dispatchClarificationSelection({
+  option,
+  turn,
+  isLatestTurn,
+  isRunning,
+  submitDisabled,
+  onSelectClarificationOption,
+  onSendQuestion,
+}: DispatchClarificationSelectionParams): boolean {
+  if (isRunning || submitDisabled || turn.running || !isLatestTurn) {
+    return false;
+  }
+  if (onSelectClarificationOption) {
+    onSelectClarificationOption(option, turn);
+  } else {
+    onSendQuestion(option.value);
+  }
+  return true;
+}
+
+/** 질의 보정·문맥 상속·안내 사실을 답변 본문과 분리해 보여주는 인라인 안내 바. */
+export function RagQueryNoticeBar({ notice }: RagQueryNoticeBarProps) {
+  const text = notice?.text?.trim();
+  if (!notice || !text) {
+    return null;
+  }
+  const isCorrected = notice.kind === "corrected";
+  const isInherited = notice.kind === "inherited";
+  const toneClassName = isCorrected
+    ? "border-[#c8dce6] bg-[#eef5f8] text-[#14303d] dark:border-[#2a4254] dark:bg-[#13222e] dark:text-[#cde7f2]"
+    : "border-slate-200/90 bg-slate-50 text-slate-700 dark:border-[#243242] dark:bg-[#16202b] dark:text-[#cbd5e1]";
+  const iconClassName = isCorrected
+    ? "size-3.5 shrink-0 text-[#1d4354] dark:text-[#7cc4df]"
+    : "size-3.5 shrink-0 text-slate-500 dark:text-[#94a3b8]";
+
+  return (
+    <div
+      role="note"
+      data-rag-query-notice={notice.kind}
+      className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-xs leading-relaxed ${toneClassName}`}
+    >
+      {isInherited ? (
+        <CornerDownRight className={`${iconClassName} mt-0.5`} aria-hidden="true" />
+      ) : (
+        <Info className={`${iconClassName} mt-0.5`} aria-hidden="true" />
+      )}
+      <span className="min-w-0 break-words font-medium">{text}</span>
+    </div>
+  );
+}
+
+/** 최신 완료 턴 하단에 렌더링되는 원클릭 후보 선택 칩 목록. */
+export function RagClarificationOptions({
+  options,
+  disabled = false,
+  ariaLabel = "선택 가능한 항목",
+  onSelect,
+}: RagClarificationOptionsProps) {
+  if (!options || options.length === 0) {
+    return null;
+  }
+
+  return (
+    <div
+      role="group"
+      aria-label={ariaLabel}
+      data-rag-clarification-options=""
+      className="flex flex-wrap gap-1.5 pt-0.5"
+    >
+      {options.map((option, idx) => (
+        <button
+          key={`${option.value}-${idx}`}
+          type="button"
+          disabled={disabled}
+          title={option.description || undefined}
+          onClick={() => {
+            if (disabled) return;
+            onSelect(option);
+          }}
+          className="inline-flex min-h-8 max-w-full cursor-pointer items-center rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 transition-colors hover:border-[var(--rag-accent)] hover:bg-[var(--rag-accent-soft)] hover:text-[var(--rag-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rag-accent)] disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:hover:border-[#56a8c8] dark:hover:bg-[rgba(86,168,200,0.16)] dark:hover:text-[#7cc4df]"
+        >
+          <span className="truncate">{option.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function RagChatWorkspace({
   brandName,
   brandSubtitle = "기업 공시 도우미",
@@ -204,6 +343,7 @@ export function RagChatWorkspace({
   renderDocumentStudio,
   viewportHeightClassName = "h-[100dvh]",
   onSendQuestion,
+  onSelectClarificationOption,
   onCancelRun,
   onRetryTurn,
   onResetChat,
@@ -483,9 +623,29 @@ export function RagChatWorkspace({
     });
   }
 
+  function handleSelectClarificationOption(
+    option: RagClarificationOption,
+    turn: RagChatTurn,
+    isLatestTurn: boolean,
+  ) {
+    const dispatched = dispatchClarificationSelection({
+      option,
+      turn,
+      isLatestTurn,
+      isRunning,
+      submitDisabled,
+      onSelectClarificationOption,
+      onSendQuestion,
+    });
+    if (!dispatched) return;
+    setInputError("");
+    followModeRef.current = "pinned";
+    scrollIntentRef.current = "smooth";
+  }
+
   async function handleCopyAnswer(turn: RagChatTurn) {
     try {
-      await navigator.clipboard.writeText(turn.answer);
+      await navigator.clipboard.writeText(getTurnCopyText(turn));
       setCopiedId(turn.id);
       setTimeout(() => setCopiedId((prev) => (prev === turn.id ? null : prev)), 1800);
     } catch {
@@ -1251,7 +1411,9 @@ export function RagChatWorkspace({
                 <div ref={contentRef} className="mx-auto w-full max-w-[720px]">
                   <h1 className="sr-only">{brandName} 대화</h1>
                   <ol className="grid gap-8" aria-label="메시지 목록">
-                    {turns.map((turn) => (
+                    {turns.map((turn, turnIndex) => {
+                      const isLatestTurn = turnIndex === turns.length - 1;
+                      return (
                       <li key={turn.id} className="grid gap-4">
                         {/* User Bubble */}
                         <div className="flex justify-end">
@@ -1312,6 +1474,10 @@ export function RagChatWorkspace({
                             </p>
                           ) : null}
 
+                          {turn.queryNotice ? (
+                            <RagQueryNoticeBar notice={turn.queryNotice} />
+                          ) : null}
+
                           {turn.answer ? (
                             <RagMarkdown
                               text={turn.answer}
@@ -1337,6 +1503,20 @@ export function RagChatWorkspace({
                             >
                               {turn.errorMessage}
                             </div>
+                          ) : null}
+
+                          {shouldShowClarificationOptions(turn, isLatestTurn) ? (
+                            <RagClarificationOptions
+                              options={turn.clarificationOptions ?? []}
+                              disabled={isRunning || submitDisabled}
+                              onSelect={(option) =>
+                                handleSelectClarificationOption(
+                                  option,
+                                  turn,
+                                  isLatestTurn,
+                                )
+                              }
+                            />
                           ) : null}
 
                           {/* Source Cards (비근거 상태에서는 출처 트리를 이중 방어로 비노출) */}
@@ -1606,7 +1786,8 @@ export function RagChatWorkspace({
                           {renderTurnFooter ? renderTurnFooter(turn) : null}
                         </article>
                       </li>
-                    ))}
+                      );
+                    })}
                   </ol>
                 </div>
               )}

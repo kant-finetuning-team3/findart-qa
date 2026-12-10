@@ -23,9 +23,15 @@ from src.rag.crag.assembler import assemble_multidoc_payload
 from src.rag.crag.encoders import DenseEncoder
 from src.rag.crag.hybrid_retriever import DocCandidate, HybridContextualRetriever
 from src.rag.crag.precision_graph import PrecisionSpanWorkflow, PrecisionToolClient
-from src.rag.crag.routing_v2 import route_query
+from src.rag.crag.routing_v2 import classify_general_utterance, route_query
 from src.rag.crag.semantic_indexer import SemanticStructureDB
-from src.rag.crag.structure_db import FilingStructure, StructureCatalog
+from src.rag.crag.structure_db import FilingStructure, StructureCatalog, is_table_divider
+from src.rag.parsing import is_heading_line, is_unit_line
+from src.service.attribution import (
+    attribute_sources_to_answer,
+    enrich_short_no_evidence_answer,
+    is_no_evidence_answer,
+)
 from src.service.config import ServiceSettings
 from src.service.document_overlay import (
     OverlayBM25Assembler,
@@ -97,6 +103,10 @@ _EVIDENCE_INSUFFICIENT_MSG = (
     "제공된 공시 문서에서 질문에 답할 수 있는 근거를 찾지 못했습니다. "
     "발행사명, 공시 유형 또는 조회할 항목·기간을 구체적으로 입력해 주세요."
 )
+_DEFAULT_GENERAL_MSG = (
+    "안녕하세요! 한국 기업공시(DART) 분석 도우미 FinDart입니다. "
+    "기업명과 확인하고 싶은 공시 항목을 알려주시면 공시 원문을 찾아 근거와 함께 답변해 드립니다."
+)
 _REDISPLAY_GUIDE = (
     "다음은 직전 대화에서 조회한 공시 근거입니다. "
     "사용자의 재정리 요청에 맞춰 제공된 근거만 사용해 답변하세요."
@@ -121,7 +131,7 @@ class _RetrievalStageResult:
     """스레드 풀에서 완료된 라우팅·검색·CRAG·조립 단계의 내부 결과 컨테이너."""
 
     profile: RagProfile
-    status: Literal["ready", "clarify", "evidence_insufficient"]
+    status: Literal["ready", "general", "clarify", "evidence_insufficient"]
     messages: list[dict[str, str]]
     sources: list[SourceCitation]
     candidates: list[CandidateTelemetry]
@@ -287,6 +297,49 @@ def _split_contiguous_line_spans(
     return spans
 
 
+def _collect_structural_line_indices(filing: FilingStructure) -> set[int]:
+    """공시 원문에서 소제목 시작·조상 헤더·단위·기준줄·표 머리글에 해당하는 0-based 줄 집합을 수집한다."""
+    structural: set[int] = set()
+    for sec in filing.sections:
+        if sec.title.strip() not in {"본문", "서문"}:
+            structural.add(sec.start_line)
+    for ancestors in filing.line_section_ancestors:
+        structural.update(ancestors)
+    structural.update(filing.doc_unit_lines)
+    structural.update(filing.scope_lines)
+    for tbl in filing.tables:
+        structural.update(tbl.header_lines)
+    return structural
+
+
+def _is_structural_only_span(
+    filing: FilingStructure,
+    start_line: int,
+    end_line: int,
+    *,
+    structural_lines: set[int],
+) -> bool:
+    """1-based [start_line, end_line] 구간이 순수 구조 헤더·단위·기준줄·표 구분선만으로 이루어졌는지 판별한다."""
+    s_idx = max(0, int(start_line) - 1)
+    e_idx = min(len(filing.raw_lines), int(end_line))
+    if s_idx >= e_idx:
+        return True
+    for idx in range(s_idx, e_idx):
+        raw = filing.raw_lines[idx]
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        if (
+            idx in structural_lines
+            or is_heading_line(stripped)
+            or is_unit_line(stripped)
+            or is_table_divider(raw)
+        ):
+            continue
+        return False
+    return True
+
+
 def _extract_span_excerpt(
     filing: FilingStructure | None,
     start_line: int,
@@ -395,6 +448,28 @@ def _update_multiturn_memory(
     turn_history = list(hist_in)
     turn_summaries = list(sum_in)
     action = str(plan.get("action") or raw_status)
+
+    if raw_status == "general":
+        # 일상 대화·비공시 잡담 턴은 기존 멀티턴 활성 발행사·대기 슬롯·직전 발췌를 오염시키지 않는다.
+        turn_no = len(turn_history) + 1
+        turn_history.append(
+            {
+                "turn": turn_no,
+                "question": question,
+                "standalone_query": standalone_query,
+                "contexts": [],
+            }
+        )
+        turn_summaries.append(
+            {
+                "turn": turn_no,
+                "question": question[:80],
+                "company": None,
+                "action": "general",
+                "doc_ids": [],
+            }
+        )
+        return slot_state, turn_history, turn_summaries
 
     if plan.get("company"):
         slot_state["plan"] = dict(plan)
@@ -769,7 +844,23 @@ class FinDartChatOrchestrator:
             score = score_map.get(doc_id)
 
             full_lines = ctx.get("full_source_lines") or []
-            spans = _split_contiguous_line_spans(full_lines, max_gap=5) if full_lines else []
+            raw_spans = _split_contiguous_line_spans(full_lines, max_gap=5) if full_lines else []
+            if len(raw_spans) >= 2 and filing is not None:
+                # 1~2줄 단독 조상 소제목·단위·기준줄·표 구분선 조각의 독립 SourceCitation 분리를 차단한다.
+                structural_lines = _collect_structural_line_indices(filing)
+                non_structural_spans = [
+                    span
+                    for span in raw_spans
+                    if not _is_structural_only_span(
+                        filing,
+                        span[0],
+                        span[1],
+                        structural_lines=structural_lines,
+                    )
+                ]
+                spans = non_structural_spans or raw_spans
+            else:
+                spans = raw_spans
 
             if len(spans) >= 2:
                 # 동일 문서 내 비연속 발췌 구간을 번호가 부여된 개별 출처로 분리한다.
@@ -868,7 +959,14 @@ class FinDartChatOrchestrator:
             mode="service",
         )
         action = str(plan.get("action") or "search")
-        if action in {"confirm", "redisplay", "zero_catalog", "clarify", "clarify_metric"}:
+        if action in {
+            "general",
+            "confirm",
+            "redisplay",
+            "zero_catalog",
+            "clarify",
+            "clarify_metric",
+        }:
             return {
                 "question": question,
                 "status": action,
@@ -1084,7 +1182,34 @@ class FinDartChatOrchestrator:
                 },
             }
 
-        # 비검색/재표시/기권(abstain)/근거부족 단락 분기를 서비스 표준 상태로 매핑한다.
+        # 비검색/일상대화/재표시/기권(abstain)/근거부족 단락 분기를 서비스 표준 상태로 매핑한다.
+        if raw_status == "general":
+            msg = str(payload.get("clarify_message") or plan.get("reason") or _DEFAULT_GENERAL_MSG)
+            general_candidates = [c.model_copy(update={"selected": False}) for c in cand_telemetry]
+            return _RetrievalStageResult(
+                profile=profile,
+                status="general",
+                messages=[],
+                sources=[],
+                candidates=general_candidates,
+                short_circuit_message=msg,
+                routing_plan=plan,
+                standalone_query=standalone_query,
+                margin_gap=sr.get("margin_gap"),
+                adaptive_skip=adaptive_skip,
+                crag_action="out_of_scope" if telem.get("out_of_scope") else crag_action,
+                hop_count=hop_count,
+                fallback_used=fallback_used,
+                fallback_reason=fallback_reason,
+                retrieval_ms=retrieval_ms,
+                luna_ms=luna_ms,
+                luna_stage_a=None,
+                luna_stage_b=h5_stage_meta,
+                updated_slot_state=updated_slot_state,
+                updated_turn_history=updated_turn_history,
+                updated_turn_summaries=updated_turn_summaries,
+            )
+
         if raw_status in {"clarify", "clarify_metric", "confirm"}:
             return _RetrievalStageResult(
                 profile=profile,
@@ -1154,12 +1279,15 @@ class FinDartChatOrchestrator:
         generation_mode = str(raw_gen_mode) if raw_gen_mode else None
 
         if not contexts or not messages:
+            unselected_candidates = [
+                c.model_copy(update={"selected": False}) for c in cand_telemetry
+            ]
             return _RetrievalStageResult(
                 profile=profile,
                 status="evidence_insufficient",
                 messages=[],
-                sources=sources,
-                candidates=cand_telemetry,
+                sources=[],
+                candidates=unselected_candidates,
                 short_circuit_message=_EVIDENCE_INSUFFICIENT_MSG,
                 routing_plan=plan,
                 standalone_query=standalone_query,
@@ -1217,6 +1345,75 @@ class FinDartChatOrchestrator:
         assert active_catalog is not None
 
         t0 = time.perf_counter()
+        raw_slot_state = dict((stored_thread or {}).get("slot_state") or {})
+        slot_state = (
+            _sanitize_slot_state_for_snapshot(raw_slot_state, snapshot)
+            if snapshot is not None
+            else raw_slot_state
+        )
+        turn_history = list((stored_thread or {}).get("turn_history") or [])
+        turn_summaries = list((stored_thread or {}).get("turn_summaries") or [])
+
+        # bm25_top3 프로필에서도 순수 일상 발화는 검색·14B 호출 없이 status='general'로 단락하고 기존 slot_state를 보존한다.
+        general = classify_general_utterance(
+            question,
+            active_catalog,  # type: ignore[arg-type]
+            has_pending_confirmation=bool(slot_state.get("pending_confirmation")),
+        )
+        if general is not None:
+            general_intent, reply_message = general
+            general_plan: dict[str, Any] = {
+                "action": "general",
+                "company": None,
+                "origin": None,
+                "doc_type": None,
+                "user_confirmed": False,
+                "general_intent": general_intent,
+                "reason": reply_message,
+            }
+            turn_no = len(turn_history) + 1
+            turn_history.append(
+                {
+                    "turn": turn_no,
+                    "question": question,
+                    "standalone_query": question,
+                    "contexts": [],
+                }
+            )
+            turn_summaries.append(
+                {
+                    "turn": turn_no,
+                    "question": question[:80],
+                    "company": None,
+                    "action": "general",
+                    "doc_ids": [],
+                }
+            )
+            retrieval_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            return _RetrievalStageResult(
+                profile="bm25_top3",
+                status="general",
+                messages=[],
+                sources=[],
+                candidates=[],
+                short_circuit_message=reply_message,
+                routing_plan=general_plan,
+                standalone_query=question,
+                margin_gap=None,
+                adaptive_skip=None,
+                crag_action=None,
+                hop_count=0,
+                fallback_used=False,
+                fallback_reason=None,
+                retrieval_ms=retrieval_ms,
+                luna_ms=None,
+                luna_stage_a=None,
+                luna_stage_b=None,
+                updated_slot_state=slot_state,
+                updated_turn_history=turn_history,
+                updated_turn_summaries=turn_summaries,
+            )
+
         search_out = active_bm25.search(question, top_k=5, use_company_filter=True)
         assembled = active_bm25.assemble_top3_multidoc(
             question,
@@ -1261,14 +1458,6 @@ class FinDartChatOrchestrator:
             "user_confirmed": bool(filter_company),
         }
 
-        raw_slot_state = dict((stored_thread or {}).get("slot_state") or {})
-        slot_state = (
-            _sanitize_slot_state_for_snapshot(raw_slot_state, snapshot)
-            if snapshot is not None
-            else raw_slot_state
-        )
-        turn_history = list((stored_thread or {}).get("turn_history") or [])
-        turn_summaries = list((stored_thread or {}).get("turn_summaries") or [])
         if filter_company:
             slot_state["plan"] = plan
         slot_state["last_query"] = question
@@ -1670,8 +1859,8 @@ class FinDartChatOrchestrator:
                 data={"sources": [src.model_dump() for src in stage.sources]},
             )
 
-            # 3) clarify / evidence_insufficient 단락 분기 (14B 호출 없음)
-            if stage.status in {"clarify", "evidence_insufficient"}:
+            # 3) general / clarify / evidence_insufficient 단락 분기 (14B 호출 없음)
+            if stage.status != "ready":
                 final_status: ChatStatus = stage.status
                 answer_text = stage.short_circuit_message or _EVIDENCE_INSUFFICIENT_MSG
                 yield SSEEvent(event="delta", data={"delta": answer_text})
@@ -1922,6 +2111,36 @@ class FinDartChatOrchestrator:
                     },
                 )
 
+            # 5) 14B 답변 완료 후 근거 부재 사후 보정 또는 결정론적 사후 근거 귀속 수행
+            final_status: ChatStatus = "sufficient"
+            if is_no_evidence_answer(full_answer):
+                enriched_answer = enrich_short_no_evidence_answer(full_answer)
+                if enriched_answer != full_answer:
+                    if enriched_answer.startswith(full_answer):
+                        suffix = enriched_answer[len(full_answer) :]
+                    else:
+                        suffix = f"\n\n{enriched_answer}"
+                    answer_parts.append(suffix)
+                    full_answer = "".join(answer_parts)
+                    yield SSEEvent(event="delta", data={"delta": suffix})
+                final_status = "evidence_insufficient"
+                final_sources: list[SourceCitation] = []
+            else:
+                final_sources = attribute_sources_to_answer(
+                    request.question,
+                    full_answer,
+                    stage.sources,
+                    thinking=full_thinking or None,
+                )
+
+            stage.sources = final_sources
+            current_sources = [src.model_dump() for src in final_sources]
+            selected_doc_ids = {src.document_id for src in final_sources}
+            stage.candidates = [
+                cand.model_copy(update={"selected": cand.document_id in selected_doc_ids})
+                for cand in stage.candidates
+            ]
+
             total_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
             persisted_diagnostics = self._build_diagnostics(
                 stage=stage,
@@ -1944,11 +2163,11 @@ class FinDartChatOrchestrator:
 
             response = ChatResponse(
                 answer=full_answer,
-                sources=stage.sources,
+                sources=final_sources,
                 model_version=self.llm_client.model_version,
                 latency_ms=total_ms,
                 trace_id=trace_id,
-                status="sufficient",
+                status=final_status,
                 thread_id=thread_id,
                 profile=profile,
                 langfuse_trace_url=trace_url,
@@ -1963,7 +2182,7 @@ class FinDartChatOrchestrator:
                 stage=stage,
                 question=request.question,
                 answer=full_answer,
-                status="sufficient",
+                status=final_status,
                 trace_id=trace_id,
                 latency_ms=total_ms,
                 diagnostics=persisted_diagnostics,
@@ -1971,11 +2190,11 @@ class FinDartChatOrchestrator:
             turn_finalized = True
             trace.finish(
                 output={"answer": full_answer},
-                status="sufficient",
+                status=final_status,
                 metadata={
                     "latency_ms": total_ms,
                     "profile": profile,
-                    "source_count": len(stage.sources),
+                    "source_count": len(final_sources),
                 },
             )
             yield SSEEvent(event="done", data=response.model_dump())

@@ -15,8 +15,16 @@ from src.rag.crag.span_assembler import (
 )
 
 
-def build_precision_tool_schemas() -> list[dict[str, Any]]:
-    """OpenAI Responses API strict=True 호환 4종 도구 정의를 반환한다."""
+def build_precision_tool_schemas(*, include_out_of_scope: bool = False) -> list[dict[str, Any]]:
+    """OpenAI Responses API strict=True 호환 4종 도구 정의를 반환한다.
+
+    기본값(include_out_of_scope=False)은 batch_eval 호환을 위해 기존 4종 스키마와
+    바이트 단위로 동일하며, 서비스 모드(include_out_of_scope=True)에서만
+    commit_evidence.sufficiency enum에 'out_of_scope'를 추가한다.
+    """
+    sufficiency_enum = ["sufficient", "partial", "insufficient", "ambiguous_clarify"]
+    if include_out_of_scope:
+        sufficiency_enum.append("out_of_scope")
     return [
         {
             "type": "function",
@@ -161,7 +169,7 @@ def build_precision_tool_schemas() -> list[dict[str, Any]]:
                     },
                     "sufficiency": {
                         "type": "string",
-                        "enum": ["sufficient", "partial", "insufficient", "ambiguous_clarify"],
+                        "enum": sufficiency_enum,
                         "description": "확보한 근거의 충분성 판정",
                     },
                     "generation_mode": {

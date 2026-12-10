@@ -4,6 +4,7 @@ export type RagDocumentMode = "readonly" | "manage";
 
 export type RagAnswerStatus =
   | "answered"
+  | "general"
   | "needs_clarification"
   | "insufficient"
   | "blocked"

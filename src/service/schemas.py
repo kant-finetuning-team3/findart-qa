@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, field_validator
 
 ChatStatus = Literal[
     "sufficient",
+    "general",
     "clarify",
     "evidence_insufficient",
     "model_call_failed",

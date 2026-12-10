@@ -147,6 +147,17 @@ class _LocalMockTutorServer:
                             "<think>오래테크 공시 영업이익 확인</think>",
                             "오래테크의 2025년 연결 영업이익은 8,888억원입니다.",
                         ]
+                elif "배당성향" in user_text:
+                    chunks = [
+                        "<think>공시 본문에 배당성향 수치가 없음</think>",
+                        "문서에 근거가 없습니다.",
+                    ]
+                elif "생산실적" in user_text:
+                    chunks = [
+                        "<think>기아 사업보고서 생산실적 확인</think>",
+                        "기아의 2024년 글로벌 총 생산실적은 ",
+                        "2,792,385대입니다.",
+                    ]
                 elif "합계 매출액" in user_text:
                     chunks = [
                         "<thi",
@@ -415,6 +426,79 @@ class E2EDemoSmokeTests(unittest.TestCase):
                 )
                 self.assertEqual(fb_res.status_code, 200)
                 self.assertTrue(fb_res.json()["ok"])
+
+    def test_fullstack_general_no_evidence_and_source_attribution_regression(self) -> None:
+        """일상 인사 단락, 14B 근거 부재 사후 보정 및 다중 후보 중 실제 참고 출처 축소 노출을 풀스택 SSE로 검증한다."""
+        with TemporaryDirectory() as tmp_raw, _LocalMockTutorServer() as mock_tutor:
+            app = self._build_app(Path(tmp_raw), mock_tutor.base_url)
+            with TestClient(app) as client:
+                # 1. 일상 인사: status='general', sources=[], 14B 미호출
+                general_res = client.post(
+                    "/api/v1/chat/stream",
+                    json={
+                        "question": "안녕하세요",
+                        "thread_id": "e2e-thread-general",
+                    },
+                )
+                self.assertEqual(general_res.status_code, 200)
+                general_events = _parse_sse_events(general_res.text)
+                general_done = dict(general_events)["done"]
+                self.assertEqual(general_done["status"], "general")
+                self.assertEqual(general_done["sources"], [])
+                self.assertTrue(general_done["answer"].strip())
+                self.assertEqual(len(mock_tutor.received_bodies), 0)
+
+                # 2. 14B 근거 부재 답변: status='evidence_insufficient', sources=[], 안내 보강
+                no_ev_res = client.post(
+                    "/api/v1/chat/stream",
+                    json={
+                        "question": "HMM의 2024년 배당성향은 얼마인가요?",
+                        "thread_id": "e2e-thread-no-evidence",
+                    },
+                )
+                self.assertEqual(no_ev_res.status_code, 200)
+                no_ev_events = _parse_sse_events(no_ev_res.text)
+                no_ev_done = dict(no_ev_events)["done"]
+                no_ev_deltas = "".join(
+                    payload.get("delta", "")
+                    for event_name, payload in no_ev_events
+                    if event_name == "delta"
+                )
+                self.assertEqual(len(mock_tutor.received_bodies), 1)
+                self.assertEqual(no_ev_done["status"], "evidence_insufficient")
+                self.assertEqual(no_ev_done["sources"], [])
+                self.assertIn("문서에 근거가 없습니다.", no_ev_done["answer"])
+                self.assertGreater(len(no_ev_done["answer"]), len("문서에 근거가 없습니다."))
+                self.assertEqual(no_ev_deltas, no_ev_done["answer"])
+
+                # 3. 다중 후보 중 실제 참고 출처 축소 노출 (초기 2건 -> 최종 기아 1건)
+                attr_res = client.post(
+                    "/api/v1/chat/stream",
+                    headers={"X-Debug-Pin": "2026"},
+                    json={
+                        "question": "HMM과 기아의 2024년 사업보고서 생산실적은 얼마인가요?",
+                        "thread_id": "e2e-thread-attribution",
+                        "profile": "bm25_top3",
+                    },
+                )
+                self.assertEqual(attr_res.status_code, 200)
+                attr_events = _parse_sse_events(attr_res.text)
+                attr_map = dict(attr_events)
+                initial_sources = attr_map["sources"]["sources"]
+                final_done = attr_map["done"]
+                final_sources = final_done["sources"]
+                self.assertEqual(len(mock_tutor.received_bodies), 2)
+                self.assertEqual(final_done["status"], "sufficient")
+                self.assertIn("2,792,385", final_done["answer"])
+                self.assertGreaterEqual(len(initial_sources), 2)
+                self.assertEqual(
+                    {src["document_id"] for src in initial_sources},
+                    {"doc_hmm_e2e_1", "doc_kia_e2e_2"},
+                )
+                self.assertEqual(len(final_sources), 1)
+                self.assertEqual(final_sources[0]["document_id"], "doc_kia_e2e_2")
+                self.assertEqual(final_sources[0]["source_id"], "S1")
+                self.assertEqual(final_sources[0]["rank"], 1)
 
     def test_fullstack_resumable_run_disconnect_resume_cancel_and_sqlite_fallback(self) -> None:
         """재개 가능 Runs API의 중간 끊김·after 재개·명시적 중단·만료 시 SQLite 스레드 복구를 E2E 검증한다."""

@@ -1252,11 +1252,13 @@ export function RagChatWorkspace({
                                 className={`ml-auto inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                                   turn.status === "answered"
                                     ? "bg-[#f0fdf4] text-[#15803d]"
-                                    : turn.status === "needs_clarification"
-                                      ? "bg-[#fffbeb] text-[#b45309]"
-                                      : turn.status === "insufficient"
-                                        ? "bg-[#f1f5f9] text-[#475569]"
-                                        : "bg-[#fef2f2] text-[#b91c1c]"
+                                    : turn.status === "general"
+                                      ? "bg-[#e9f2f6] text-[#1d4354]"
+                                      : turn.status === "needs_clarification"
+                                        ? "bg-[#fffbeb] text-[#b45309]"
+                                        : turn.status === "insufficient"
+                                          ? "bg-[#f1f5f9] text-[#475569]"
+                                          : "bg-[#fef2f2] text-[#b91c1c]"
                                 }`}
                               >
                                 {turn.statusLabel}
@@ -1307,8 +1309,13 @@ export function RagChatWorkspace({
                             </div>
                           ) : null}
 
-                          {/* Source Cards */}
-                          {!turn.running && turn.citations.length > 0 ? (
+                          {/* Source Cards (비근거 상태에서는 출처 트리를 이중 방어로 비노출) */}
+                          {!turn.running &&
+                          turn.status !== "insufficient" &&
+                          turn.status !== "general" &&
+                          turn.status !== "blocked" &&
+                          turn.status !== "needs_clarification" &&
+                          turn.citations.length > 0 ? (
                             <RagCitationTree
                               citations={turn.citations}
                               activeSectionId={activeCitation?.sectionId}

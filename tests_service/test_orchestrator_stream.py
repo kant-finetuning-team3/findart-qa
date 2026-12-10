@@ -1366,8 +1366,17 @@ class NonContiguousExcerptSplittingTest(unittest.TestCase):
         class _CapturingLLM(DeterministicMockTutorLLM):
             async def stream_chat(self, messages: list[dict[str, str]], **kwargs: Any):
                 captured_messages.append(messages)
-                async for ch in super().stream_chat(messages, **kwargs):
-                    yield ch
+                from src.service.llm_client import LLMStreamChunk
+
+                # 3개 발췌(HMM 상단 표, HMM 하단 각주, SK텔레콤 영업수익)를 모두 근거로 인용하는 다중 문서 응답
+                yield LLMStreamChunk(
+                    kind="delta",
+                    text=(
+                        "HMM 상단 재무표 항목 5행의 매출액은 500백만원이며, "
+                        "하단 각주 설명 180행에 연결 기준 주석 내용이 기재되어 있습니다. "
+                        "비교 대상인 SK텔레콤의 당기 연결 영업수익은 17조 9,406억원입니다."
+                    ),
+                )
 
         with TemporaryDirectory() as tmp:
             settings = ServiceSettings.load("test", env={}).model_copy(
@@ -1578,6 +1587,477 @@ class NonContiguousExcerptSplittingTest(unittest.TestCase):
                 self.assertFalse(orphan_done.running)
                 self.assertTrue(orphan_done.cancelled)
                 self.assertEqual(orphan_done.error_code, "run_interrupted")
+            finally:
+                asyncio.run(orch.shutdown())
+
+
+class _StaticAnswerMockLLM:
+    """고정 답변(및 선택적 thinking)을 스트리밍하는 오케스트레이터 사후 귀속 검증용 모의 LLM."""
+
+    provider_name = "mock"
+    model_version = "mock-static-attr-v1"
+
+    def __init__(self, answer: str, *, thinking: str = "") -> None:
+        self.answer = answer
+        self.thinking = thinking
+        self.call_count = 0
+
+    async def stream_chat(self, messages: list[dict[str, str]], **kwargs: Any):
+        from src.service.llm_client import LLMStreamChunk
+
+        _ = (messages, kwargs)
+        self.call_count += 1
+        if self.thinking:
+            yield LLMStreamChunk(kind="thinking_delta", text=self.thinking)
+        yield LLMStreamChunk(kind="delta", text=self.answer)
+
+    async def close(self) -> None:
+        return
+
+
+class OrchestratorGeneralAndAttributionTest(unittest.TestCase):
+    """3프로파일 일상 대화 단락, 근거 부재 사후 보정, 사후 근거 귀속 및 헤더 조각 분리 차단을 검증한다."""
+
+    def _build_orch(
+        self,
+        runtime_dir: Path,
+        *,
+        docs: list[dict[str, Any]] | None = None,
+        tool_client: PrecisionToolClient | None = None,
+        llm_client: Any | None = None,
+    ) -> FinDartChatOrchestrator:
+        settings = ServiceSettings.load("test", env={}).model_copy(
+            update={
+                "runtime_dir": runtime_dir,
+                "tutor_llm_provider": "mock",
+                "tutor_llm_model_version": "mock-attr-v1",
+                "langfuse_enabled": False,
+            }
+        )
+        orch = FinDartChatOrchestrator(
+            settings,
+            docs=docs if docs is not None else _sample_docs(),
+            tool_client=tool_client,
+            llm_client=llm_client or DeterministicMockTutorLLM(emit_thinking=False),
+            dense_encoder=_MockDenseEncoder(),
+            rag_cfg=_test_rag_cfg(),
+            use_dense=True,
+        )
+        orch.initialize()
+        return orch
+
+    def test_general_utterance_short_circuits_all_three_profiles_and_preserves_slot_state(
+        self,
+    ) -> None:
+        """3개 프로필 모두에서 일상 대화는 status='general', sources=[], 14B 미호출로 단락되고 기존 slot_state를 보존해야 한다."""
+        with TemporaryDirectory() as tmp:
+            spy_llm = _CountingMockLLM()
+            orch = self._build_orch(Path(tmp) / "runtime", llm_client=spy_llm)
+            try:
+                # 1) 먼저 HMM 슬롯을 활성화한다.
+                first = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="HMM 기타 부문 당기 매출액은?",
+                            thread_id="thr-general-slot",
+                            profile="adaptive_crag",
+                        )
+                    )
+                )
+                self.assertEqual(first.status, "sufficient")
+                self.assertEqual(spy_llm.call_count, 1)
+
+                # 2) 3프로파일 모두에서 일상 인사·감사가 14B 호출 없이 general로 단락되며 기존 HMM 슬롯을 오염시키지 않아야 한다.
+                for idx, profile in enumerate(("adaptive_crag", "hybrid_no_luna", "bm25_top3")):
+                    calls_before = spy_llm.call_count
+                    utterance = (
+                        "안녕하세요!"
+                        if idx == 0
+                        else ("고마워요" if idx == 1 else "뭐 할 수 있어?")
+                    )
+                    events = asyncio.run(
+                        _collect_from(
+                            orch,
+                            ChatRequest(
+                                question=utterance,
+                                thread_id="thr-general-slot",
+                                profile=profile,  # type: ignore[arg-type]
+                                include_diagnostics=True,
+                            ),
+                        )
+                    )
+                    _assert_strict_sse_order(self, events)
+                    done = ChatResponse.model_validate(events[-1].data)
+                    self.assertEqual(done.status, "general", profile)
+                    self.assertEqual(done.sources, [], profile)
+                    self.assertEqual(spy_llm.call_count, calls_before, profile)
+                    self.assertIsNotNone(done.diagnostics)
+                    assert done.diagnostics is not None
+                    self.assertEqual(done.diagnostics.routing_action, "general", profile)
+                    self.assertEqual(done.diagnostics.tracked_slots.get("company"), "HMM", profile)
+
+                # 3) 직전 HMM 슬롯이 보존되어 후속 질의가 정상 상속되어야 한다.
+                followup = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="그럼 전기 매출액은?",
+                            thread_id="thr-general-slot",
+                            profile="adaptive_crag",
+                            include_diagnostics=True,
+                        )
+                    )
+                )
+                self.assertEqual(followup.status, "sufficient")
+                self.assertIsNotNone(followup.diagnostics)
+                assert followup.diagnostics is not None
+                self.assertEqual(followup.diagnostics.tracked_slots.get("company"), "HMM")
+                self.assertEqual(followup.sources[0].document_id, "doc_hmm_1")
+            finally:
+                asyncio.run(orch.shutdown())
+
+    def test_no_evidence_post_correction_and_partial_answer_preservation(self) -> None:
+        """14B 근거 부재 단답은 evidence_insufficient·sources=[]·보강 delta 일치로 보정되고 부분 답변은 sufficient를 유지해야 한다."""
+        with TemporaryDirectory() as tmp:
+            # (a) 순수 근거 부재 단답 사후 보정
+            no_ev_llm = _StaticAnswerMockLLM("문서에 근거가 없습니다.")
+            orch = self._build_orch(Path(tmp) / "runtime_noev", llm_client=no_ev_llm)
+            try:
+                events = asyncio.run(
+                    _collect_from(
+                        orch,
+                        ChatRequest(
+                            question="HMM 컨테이너 당기 매출액은?",
+                            thread_id="thr-noev",
+                            profile="hybrid_no_luna",
+                            include_diagnostics=True,
+                        ),
+                    )
+                )
+                _assert_strict_sse_order(self, events)
+                delta_text = "".join(ev.data["delta"] for ev in events if ev.event == "delta")
+                done = ChatResponse.model_validate(events[-1].data)
+                self.assertEqual(done.status, "evidence_insufficient")
+                self.assertEqual(done.sources, [])
+                self.assertEqual(delta_text, done.answer)
+                self.assertTrue(done.answer.startswith("문서에 근거가 없습니다."))
+                self.assertIn("발행사명", done.answer)
+                self.assertIsNotNone(done.diagnostics)
+                assert done.diagnostics is not None
+                self.assertTrue(all(not c.selected for c in done.diagnostics.candidates))
+
+                # SQLite 영속 턴도 보정된 status와 빈 sources로 저장되어야 한다.
+                stored_thread = orch.get_thread("thr-noev")
+                assert stored_thread is not None
+                self.assertEqual(stored_thread.turns[-1].status, "evidence_insufficient")
+                self.assertEqual(stored_thread.turns[-1].sources, [])
+            finally:
+                asyncio.run(orch.shutdown())
+
+            # (b) 실제 사실 포함 부분 답변은 sufficient와 해당 출처를 보존
+            partial_llm = _StaticAnswerMockLLM(
+                "HMM의 기타 부문 당기 매출액은 215,063백만원입니다. "
+                "다만 영업이익 세부 내역은 제공된 문서에서 확인할 수 없습니다."
+            )
+            orch2 = self._build_orch(Path(tmp) / "runtime_partial", llm_client=partial_llm)
+            try:
+                resp = asyncio.run(
+                    orch2.chat(
+                        ChatRequest(
+                            question="HMM 기타 부문 매출액과 영업이익은?",
+                            profile="hybrid_no_luna",
+                            include_diagnostics=True,
+                        )
+                    )
+                )
+                self.assertEqual(resp.status, "sufficient")
+                self.assertEqual([s.document_id for s in resp.sources], ["doc_hmm_1"])
+                self.assertIsNotNone(resp.diagnostics)
+                assert resp.diagnostics is not None
+                selected_cands = [c.document_id for c in resp.diagnostics.candidates if c.selected]
+                self.assertEqual(selected_cands, ["doc_hmm_1"])
+            finally:
+                asyncio.run(orch2.shutdown())
+
+    def test_multi_candidate_attribution_single_vs_comparison_and_diagnostics_sync(self) -> None:
+        """다중 후보 중 실제 참고 1문서만 선별하거나 비교 답변의 2문서를 유지하고 diagnostics.candidates[].selected를 동기화해야 한다."""
+        with TemporaryDirectory() as tmp:
+            # 1) 다중 후보(hybrid_no_luna 3문서) 중 답변이 기아 수치만 인용 -> doc_kia_4 1문서만 채택
+            single_llm = _StaticAnswerMockLLM(
+                "기아의 2024년 글로벌 총 생산실적은 2,792,385대입니다."
+            )
+            orch1 = self._build_orch(Path(tmp) / "runtime_single", llm_client=single_llm)
+            try:
+                resp1 = asyncio.run(
+                    orch1.chat(
+                        ChatRequest(
+                            question="생산실적과 매출액을 알려줘",
+                            profile="hybrid_no_luna",
+                            include_diagnostics=True,
+                        )
+                    )
+                )
+                self.assertEqual(resp1.status, "sufficient")
+                self.assertEqual([s.document_id for s in resp1.sources], ["doc_kia_4"])
+                self.assertEqual(resp1.sources[0].source_id, "S1")
+                self.assertEqual(resp1.sources[0].rank, 1)
+                self.assertIsNotNone(resp1.diagnostics)
+                assert resp1.diagnostics is not None
+                self.assertGreaterEqual(len(resp1.diagnostics.candidates), 2)
+                selected_ids = {c.document_id for c in resp1.diagnostics.candidates if c.selected}
+                self.assertEqual(selected_ids, {"doc_kia_4"})
+            finally:
+                asyncio.run(orch1.shutdown())
+
+            # 2) 복수 기업 비교 답변 -> 실제 참고 2문서(HMM, 기아) 유지 및 미참고 문서 제외
+            compare_llm = _StaticAnswerMockLLM(
+                "HMM의 기타 부문 당기 매출액은 215,063백만원이며, "
+                "기아의 2024년 글로벌 총 생산실적은 2,792,385대입니다."
+            )
+            orch2 = self._build_orch(Path(tmp) / "runtime_compare", llm_client=compare_llm)
+            try:
+                resp2 = asyncio.run(
+                    orch2.chat(
+                        ChatRequest(
+                            question="HMM과 기아 실적을 비교해줘",
+                            profile="hybrid_no_luna",
+                            include_diagnostics=True,
+                        )
+                    )
+                )
+                self.assertEqual(resp2.status, "sufficient")
+                self.assertEqual({s.document_id for s in resp2.sources}, {"doc_hmm_1", "doc_kia_4"})
+                self.assertEqual([s.source_id for s in resp2.sources], ["S1", "S2"])
+                self.assertIsNotNone(resp2.diagnostics)
+                assert resp2.diagnostics is not None
+                selected_ids2 = {c.document_id for c in resp2.diagnostics.candidates if c.selected}
+                self.assertEqual(selected_ids2, {"doc_hmm_1", "doc_kia_4"})
+            finally:
+                asyncio.run(orch2.shutdown())
+
+    def test_structural_header_fragment_filtering_and_single_doc_excerpt_selection(self) -> None:
+        """단독 1~2줄 조상 헤더·단위·기준줄 조각의 독립 카드 분리를 차단하고 동일 문서 내 실제 참고 발췌만 유지해야 한다."""
+        lines: list[str] = []
+        for idx in range(1, 141):
+            if idx == 1:
+                lines.append("# HMM 사업보고서")
+            elif idx == 2:
+                lines.append("(단위 : 백만원)")
+            elif idx == 10:
+                lines.append("## 1. 영업실적 요약")
+            elif idx == 21:
+                lines.append("연결재무제표 기준")
+            elif 45 <= idx <= 49:
+                lines.append(
+                    f"영업실적 본문 {idx}행: 기타 부문 당기 매출액은 215,063백만원이며 터미널운영 포함"
+                )
+            elif idx == 110:
+                lines.append("## 2. 연구개발 현황")
+            elif 112 <= idx <= 116:
+                lines.append(f"연구개발 본문 {idx}행: 자율운항 선박 연구개발비는 12,400백만원이다")
+            else:
+                lines.append(f"일반 공시 설명 {idx}행: 세부 현황 기록")
+        long_doc = {
+            "document_id": "doc_hmm_struct",
+            "text": "\n".join(lines),
+            "source_references": [
+                {"source_doc_id": 9101, "company": "HMM", "doc_type": "사업보고서"}
+            ],
+        }
+
+        def _multi_span_transport(**kwargs: Any) -> tuple[list[dict[str, Any]], dict[str, int]]:
+            return (
+                [
+                    {
+                        "type": "function_call",
+                        "call_id": "call_struct_1",
+                        "name": "commit_evidence",
+                        "arguments": json.dumps(
+                            {
+                                "evidences": [
+                                    {
+                                        "doc_id": "doc_hmm_struct",
+                                        "line_ranges": [
+                                            {"start_line": 45, "end_line": 49},
+                                            {"start_line": 112, "end_line": 116},
+                                        ],
+                                        "reason": "영업실적과 연구개발 두 구간",
+                                    }
+                                ],
+                                "confidence": "high",
+                                "sufficiency": "sufficient",
+                                "generation_mode": "b512g",
+                                "clarify_message": None,
+                            },
+                            ensure_ascii=False,
+                        ),
+                    }
+                ],
+                {"input_tokens": 120, "output_tokens": 30, "reasoning_tokens": 0},
+            )
+
+        with TemporaryDirectory() as tmp:
+            # 1) _build_sources_from_contexts에서 1~2줄 단독 헤더·단위·기준줄 조각이 독립 카드로 분리되지 않아야 한다.
+            only_sales_llm = _StaticAnswerMockLLM(
+                "HMM 기타 부문 당기 매출액은 215,063백만원이며 터미널운영이 포함됩니다."
+            )
+            orch = self._build_orch(
+                Path(tmp) / "runtime_struct",
+                docs=[long_doc],
+                tool_client=PrecisionToolClient(
+                    model="gpt-6-luna", transport=_multi_span_transport
+                ),
+                llm_client=only_sales_llm,
+            )
+            try:
+                full_lines_with_headers = [
+                    1,
+                    2,
+                    10,
+                    21,
+                    45,
+                    46,
+                    47,
+                    48,
+                    49,
+                    110,
+                    112,
+                    113,
+                    114,
+                    115,
+                    116,
+                ]
+                built = orch._build_sources_from_contexts(
+                    [
+                        {
+                            "document_id": "doc_hmm_struct",
+                            "excerpt": "원본 발췌",
+                            "full_source_lines": full_lines_with_headers,
+                        }
+                    ],
+                    {"doc_hmm_struct": 0.9},
+                )
+                # 헤더·단위·기준줄(1~2, 10, 21)은 독립 카드로 분리되지 않고 실제 본문 2구간만 생성되어야 한다.
+                self.assertEqual(len(built), 2)
+                self.assertEqual(built[0].line_span, [45, 49])
+                self.assertEqual(built[1].line_span, [110, 116])
+                # 전체가 구조 줄뿐인 극단 문서는 원본 폴백을 유지해야 한다.
+                all_structural_built = orch._build_sources_from_contexts(
+                    [
+                        {
+                            "document_id": "doc_hmm_struct",
+                            "excerpt": "# HMM 사업보고서\n(단위 : 백만원)",
+                            "full_source_lines": [1, 2, 10],
+                        }
+                    ],
+                    {"doc_hmm_struct": 0.5},
+                )
+                self.assertEqual(len(all_structural_built), 2)
+                # 배치 평가용 full_source_lines 리스트는 원형 보존
+                self.assertEqual(full_lines_with_headers[:4], [1, 2, 10, 21])
+
+                # 2) 전체 스트림에서 14B가 45~49행(매출액)만 인용하면 112~116행(연구개발)은 사후 귀속에서 제외되고 excerpt_index=None으로 정리된다.
+                resp = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="HMM 기타 부문 당기 매출액은?",
+                            profile="adaptive_crag",
+                        )
+                    )
+                )
+                self.assertEqual(resp.status, "sufficient")
+                self.assertEqual(len(resp.sources), 1)
+                self.assertLessEqual(resp.sources[0].line_span[0], 45)
+                self.assertGreaterEqual(resp.sources[0].line_span[1], 49)
+                self.assertLess(resp.sources[0].line_span[1], 100)
+                self.assertIn("215,063", resp.sources[0].excerpt)
+                self.assertNotIn("12,400", resp.sources[0].excerpt)
+                self.assertIsNone(resp.sources[0].excerpt_index)
+                self.assertEqual(resp.sources[0].source_id, "S1")
+            finally:
+                asyncio.run(orch.shutdown())
+
+    def test_luna_out_of_scope_and_empty_messages_force_empty_sources(self) -> None:
+        """Luna 2차 out_of_scope는 general·sources=[]·slot 보존으로 단락하고, messages 누락 예외 분기는 sources=[]를 보장해야 한다."""
+        with TemporaryDirectory() as tmp:
+            spy_llm = _CountingMockLLM()
+
+            def _oos_transport(**kwargs: Any) -> tuple[list[dict[str, Any]], dict[str, int]]:
+                return (
+                    [
+                        {
+                            "type": "function_call",
+                            "call_id": "call_oos_1",
+                            "name": "commit_evidence",
+                            "arguments": json.dumps(
+                                {
+                                    "evidences": [],
+                                    "confidence": "high",
+                                    "sufficiency": "out_of_scope",
+                                    "generation_mode": "p0lock",
+                                    "clarify_message": "기업 공시와 무관한 일상 질문입니다. 궁금한 기업과 공시 항목을 알려주세요.",
+                                },
+                                ensure_ascii=False,
+                            ),
+                        }
+                    ],
+                    {"input_tokens": 100, "output_tokens": 25, "reasoning_tokens": 0},
+                )
+
+            orch = self._build_orch(
+                Path(tmp) / "runtime_oos",
+                tool_client=PrecisionToolClient(model="gpt-6-luna", transport=_oos_transport),
+                llm_client=spy_llm,
+            )
+            try:
+                resp = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="오늘 점심 뭐 먹을까 추천해줘",
+                            thread_id="thr-oos",
+                            profile="adaptive_crag",
+                            include_diagnostics=True,
+                        )
+                    )
+                )
+                self.assertEqual(resp.status, "general")
+                self.assertEqual(resp.sources, [])
+                self.assertEqual(spy_llm.call_count, 0)
+                self.assertIsNotNone(resp.diagnostics)
+                assert resp.diagnostics is not None
+                self.assertEqual(resp.diagnostics.crag_action, "out_of_scope")
+                self.assertTrue(all(not c.selected for c in resp.diagnostics.candidates))
+
+                # contexts는 있으나 messages가 비어 있는 비정상 조립 폴백 시에도 sources=[]를 보장해야 한다.
+                with patch.object(
+                    orch,
+                    "_run_hybrid_no_luna_internal",
+                    return_value={
+                        "question": "HMM 매출",
+                        "status": "ok",
+                        "routing_plan": {"action": "search", "company": "HMM"},
+                        "search_result": {},
+                        "generation_mode": "b512g",
+                        "committed": None,
+                        "fallback_triggered": False,
+                        "final_payload": {
+                            "question": "HMM 매출",
+                            "messages": [],
+                            "contexts": [{"document_id": "doc_hmm_1", "excerpt": "매출액 215,063"}],
+                            "retrieved_document_ids": ["doc_hmm_1"],
+                        },
+                        "telemetry": {},
+                    },
+                ):
+                    empty_msg_resp = asyncio.run(
+                        orch.chat(
+                            ChatRequest(
+                                question="HMM 매출",
+                                profile="hybrid_no_luna",
+                            )
+                        )
+                    )
+                self.assertEqual(empty_msg_resp.status, "evidence_insufficient")
+                self.assertEqual(empty_msg_resp.sources, [])
             finally:
                 asyncio.run(orch.shutdown())
 

@@ -13,11 +13,13 @@ import type {
   RagAnswerStatus,
   RagChatTurn,
   RagCitation,
+  RagClarificationOption,
   RagDocMutationResult,
   RagDocStatus,
   RagDocumentListItem,
   RagIndexMeta,
   RagPortalDoc,
+  RagQueryNotice,
 } from "@/components/rag/types";
 
 export { isLineRangeOverlapping, normalizeLineSpan };
@@ -184,6 +186,49 @@ export const ChatDiagnosticsSchema = z.object({
 export type ChatDiagnostics = z.infer<typeof ChatDiagnosticsSchema>;
 export type DiagnosticsPayload = ChatDiagnostics;
 
+export const QueryNoticeKindSchema = z.enum(["corrected", "inherited", "info"]);
+export type QueryNoticeKind = z.infer<typeof QueryNoticeKindSchema>;
+
+export const QueryNoticeSchema = z.object({
+  kind: QueryNoticeKindSchema,
+  text: z.string(),
+  original_text: z.string().nullable().optional(),
+  resolved_label: z.string().nullable().optional(),
+});
+export type QueryNotice = z.infer<typeof QueryNoticeSchema>;
+
+export const ClarificationOptionSchema = z.object({
+  label: z.string(),
+  value: z.string(),
+  description: z.string().nullable().optional(),
+});
+export type ClarificationOption = z.infer<typeof ClarificationOptionSchema>;
+
+/** 백엔드 QueryNotice를 UI RagQueryNotice로 변환한다. */
+export function mapQueryNoticeToRagQueryNotice(
+  notice: QueryNotice | null | undefined,
+): RagQueryNotice | null {
+  if (!notice) return null;
+  return {
+    kind: notice.kind,
+    text: notice.text,
+    originalText: notice.original_text ?? undefined,
+    resolvedLabel: notice.resolved_label ?? undefined,
+  };
+}
+
+/** 백엔드 ClarificationOption 목록을 UI RagClarificationOption 목록으로 변환한다. */
+export function mapClarificationOptionsToRagOptions(
+  options: ClarificationOption[] | null | undefined,
+): RagClarificationOption[] {
+  if (!options || options.length === 0) return [];
+  return options.map((opt) => ({
+    label: opt.label,
+    value: opt.value,
+    description: opt.description ?? undefined,
+  }));
+}
+
 export const ChatResponseSchema = z.object({
   answer: z.string(),
   sources: z.array(SourceCitationSchema).default([]),
@@ -197,6 +242,8 @@ export const ChatResponseSchema = z.object({
   thinking: z.string().nullable().optional(),
   error_code: z.string().nullable().optional(),
   error_message: z.string().nullable().optional(),
+  query_notice: QueryNoticeSchema.nullable().optional(),
+  clarification_options: z.array(ClarificationOptionSchema).default([]),
   diagnostics: ChatDiagnosticsSchema.nullable().optional(),
 });
 export type ChatResponse = z.infer<typeof ChatResponseSchema>;
@@ -407,6 +454,8 @@ export const ThreadTurnRecordSchema = z.object({
   error_code: z.string().nullable().optional(),
   error_message: z.string().nullable().optional(),
   feedback_rating: FeedbackRatingSchema.nullable().optional(),
+  query_notice: QueryNoticeSchema.nullable().optional(),
+  clarification_options: z.array(ClarificationOptionSchema).default([]),
   created_at: z.string(),
 });
 export type ThreadTurnRecord = z.infer<typeof ThreadTurnRecordSchema>;
@@ -1007,6 +1056,8 @@ export function mapThreadTurnToRagChatTurn(record: ThreadTurnRecord): RagChatTur
     progressText,
     citations,
     escalation: null,
+    queryNotice: mapQueryNoticeToRagQueryNotice(record.query_notice),
+    clarificationOptions: mapClarificationOptionsToRagOptions(record.clarification_options),
     runId: record.run_id ?? undefined,
     traceId: record.trace_id || undefined,
     profile: record.profile,
@@ -1269,6 +1320,8 @@ export interface StreamAccumulatorState {
   answer: string;
   thinking: string;
   sources: SourceCitation[];
+  queryNotice: QueryNotice | null;
+  clarificationOptions: ClarificationOption[];
   diagnostics: ChatDiagnostics | null;
   langfuseTraceUrl: string | null;
   traceId: string | null;
@@ -1282,6 +1335,8 @@ export function createInitialStreamState(): StreamAccumulatorState {
     answer: "",
     thinking: "",
     sources: [],
+    queryNotice: null,
+    clarificationOptions: [],
     diagnostics: null,
     langfuseTraceUrl: null,
     traceId: null,
@@ -1337,6 +1392,8 @@ export function applyStreamEvent(
         answer: event.data.answer || state.answer,
         thinking: event.data.thinking ?? state.thinking,
         sources: event.data.sources,
+        queryNotice: event.data.query_notice ?? null,
+        clarificationOptions: event.data.clarification_options ?? [],
         diagnostics: event.data.diagnostics ?? state.diagnostics,
         langfuseTraceUrl: event.data.langfuse_trace_url ?? state.langfuseTraceUrl,
         traceId: event.data.trace_id || state.traceId,
@@ -1349,6 +1406,8 @@ export function applyStreamEvent(
         answer: event.data.answer || state.answer,
         thinking: event.data.thinking ?? state.thinking,
         sources: event.data.sources.length > 0 ? event.data.sources : state.sources,
+        queryNotice: event.data.query_notice ?? null,
+        clarificationOptions: event.data.clarification_options ?? [],
         diagnostics: event.data.diagnostics ?? state.diagnostics,
         langfuseTraceUrl: event.data.langfuse_trace_url ?? state.langfuseTraceUrl,
         traceId: event.data.trace_id || state.traceId,

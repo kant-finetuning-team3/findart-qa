@@ -107,6 +107,7 @@ export {
   RagDocClientError,
   createRagDoc,
   deleteRagDoc,
+  extractDistinctSectionPreview,
   fetchRagDocDetail,
   formatDocumentCountLabel,
   formatDocumentSummaryPreview,

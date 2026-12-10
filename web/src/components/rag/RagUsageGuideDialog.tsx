@@ -45,10 +45,10 @@ export function RagUsageGuideDialog({
       }}
       className="m-auto w-[min(520px,calc(100%-32px))] max-h-[88dvh] overflow-hidden rounded-2xl border border-slate-300 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/50 open:flex open:flex-col dark:border-[#334457] dark:bg-[#111922] dark:text-[#e6edf3] dark:shadow-black/60 dark:backdrop:bg-black/70"
     >
-      <header className="flex items-center justify-between gap-4 border-b border-slate-200 px-5 py-4 dark:border-[#243242]">
+      <header className="flex items-center justify-between gap-4 border-b border-slate-200 px-4 py-3 dark:border-[#243242]">
         <h2
           id="rag-usage-guide-title"
-          className="text-base font-bold text-slate-900 dark:text-[#e6edf3]"
+          className="text-[15px] font-semibold text-slate-900 dark:text-[#e6edf3]"
         >
           사용 안내
         </h2>
@@ -57,15 +57,15 @@ export function RagUsageGuideDialog({
           type="button"
           onClick={onClose}
           aria-label="사용 안내 닫기"
-          className="inline-flex min-h-10 min-w-10 cursor-pointer items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-primary)] sm:min-h-9 sm:min-w-9 dark:text-[#94a3b8] dark:hover:bg-[#16202b] dark:hover:text-[#e6edf3]"
+          className="inline-flex min-h-9 min-w-9 cursor-pointer items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-primary)] sm:min-h-8 sm:min-w-8 dark:text-[#94a3b8] dark:hover:bg-[#16202b] dark:hover:text-[#e6edf3]"
         >
           <X className="size-4" aria-hidden="true" />
         </button>
       </header>
 
-      <div className="grid gap-5 overflow-y-auto px-5 py-5 text-sm leading-relaxed text-slate-700 dark:text-[#cbd5e1]">
-        <section className="grid gap-1.5">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-[#e6edf3]">
+      <div className="grid gap-4 overflow-y-auto px-4 py-4 text-[14px] leading-[1.65] text-slate-700 dark:text-[#cbd5e1]">
+        <section className="grid gap-1">
+          <h3 className="text-[13px] font-semibold text-slate-900 dark:text-[#e6edf3]">
             질문할 수 있는 범위
           </h3>
           <p>
@@ -77,8 +77,8 @@ export function RagUsageGuideDialog({
           </p>
         </section>
 
-        <section className="grid gap-1.5">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-[#e6edf3]">
+        <section className="grid gap-1">
+          <h3 className="text-[13px] font-semibold text-slate-900 dark:text-[#e6edf3]">
             더 정확하게 묻는 방법
           </h3>
           <p>기업명, 공시 종류, 기준 연도나 지표 이름을 함께 적어 주시면 원하는 항목을 더 정확히 찾아드립니다.</p>
@@ -87,11 +87,11 @@ export function RagUsageGuideDialog({
           </p>
         </section>
 
-        <section className="grid gap-1.5">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-[#e6edf3]">
+        <section className="grid gap-1">
+          <h3 className="text-[13px] font-semibold text-slate-900 dark:text-[#e6edf3]">
             알아두실 점
           </h3>
-          <ul className="list-disc space-y-1.5 pl-5 text-[13px]">
+          <ul className="list-disc space-y-1.5 pl-5 text-[13px] leading-[1.6]">
             <li>답변 하단의 ‘참고한 원문’ 카드를 누르면 오른쪽에서 해당 공시 원문과 근거 구간을 바로 확인할 수 있습니다.</li>
             <li>이전 대화 맥락을 이어서 후속 질문을 할 수 있으며, 왼쪽 목록에서 언제든 새 대화를 시작할 수 있습니다.</li>
             <li>주민등록번호, 전화번호, 계좌번호, 카드번호 등 개인정보는 입력하지 마세요.</li>

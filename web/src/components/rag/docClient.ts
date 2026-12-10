@@ -827,6 +827,49 @@ export function formatDocumentSummaryPreview(
   return cleaned;
 }
 
+function normalizeSectionCompareKey(text: string): string {
+  return text.toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+function stripRedundantTitlePrefix(section: string, cleanedTitle: string): string {
+  if (!cleanedTitle) return section;
+  const escaped = cleanedTitle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const stripped = section
+    .replace(new RegExp(`^${escaped}\\s*(?:[·•|/>:\\-–—]+)\\s*`, "i"), "")
+    .trim();
+  return stripped;
+}
+
+/** 동일 제목의 공시 문서 목록에서 각 청크·문서를 구분할 대표 섹션 부제를 추출한다. */
+export function extractDistinctSectionPreview(
+  item: Pick<RagDocumentListItem, "title" | "sections" | "summary">,
+  maxSections = 2,
+): string {
+  const cleanedTitle = formatDocumentSummaryPreview(item.title);
+  const titleKey = normalizeSectionCompareKey(cleanedTitle);
+  const rawSections = Array.isArray(item.sections) ? item.sections : [];
+  const distinct: string[] = [];
+  const seen = new Set<string>();
+
+  for (const raw of rawSections) {
+    if (distinct.length >= maxSections) break;
+    const cleaned = formatDocumentSummaryPreview(raw);
+    if (!cleaned) continue;
+
+    const candidate = stripRedundantTitlePrefix(cleaned, cleanedTitle);
+    const key = normalizeSectionCompareKey(candidate);
+    if (!key || (titleKey && key === titleKey) || seen.has(key)) continue;
+
+    seen.add(key);
+    distinct.push(candidate);
+  }
+
+  if (distinct.length > 0) {
+    return distinct.join(" · ");
+  }
+  return formatDocumentSummaryPreview(item.summary);
+}
+
 /** 필터 활성 여부에 따라 문서 목록 상단의 건수 요약 라벨을 생성한다. */
 export function formatDocumentCountLabel({
   visibleTotal,

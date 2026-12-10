@@ -83,12 +83,12 @@ export function RagSourcePanel({
       }}
       className="flex h-full w-full flex-col border-l border-slate-200 bg-[#f4f7f9] dark:border-[#243242] dark:bg-[#0b1117]"
     >
-      <header className="flex min-h-[58px] flex-none items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3 dark:border-[#243242] dark:bg-[#111922]">
+      <header className="flex min-h-[48px] flex-none items-center justify-between gap-2.5 border-b border-slate-200 bg-white px-4 py-2.5 dark:border-[#243242] dark:bg-[#111922]">
         <div className="min-w-0">
-          <p className="text-[11px] font-semibold text-slate-500 dark:text-[#94a3b8]">
+          <p className="text-[11px] font-medium text-slate-500 dark:text-[#94a3b8]">
             참고 원문{doc ? ` · ${doc.department} · ${doc.version}` : ""}
           </p>
-          <h2 className="truncate text-sm font-bold text-slate-900 dark:text-[#e6edf3]">
+          <h2 className="truncate text-[13.5px] font-semibold text-slate-900 dark:text-[#e6edf3]">
             {headerTitle}
           </h2>
         </div>
@@ -109,7 +109,7 @@ export function RagSourcePanel({
             type="button"
             onClick={onClose}
             aria-label="원문 보기 닫기"
-            className="inline-flex min-h-10 min-w-10 cursor-pointer items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-950 lg:min-h-8 lg:min-w-8 dark:text-[#94a3b8] dark:hover:bg-[#16202b] dark:hover:text-[#e6edf3]"
+            className="inline-flex min-h-9 min-w-9 cursor-pointer items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-950 lg:min-h-8 lg:min-w-8 dark:text-[#94a3b8] dark:hover:bg-[#16202b] dark:hover:text-[#e6edf3]"
           >
             <X className="size-4" aria-hidden="true" />
           </button>
@@ -118,7 +118,7 @@ export function RagSourcePanel({
 
       {hasSiblingJumpBar && siblingCitations ? (
         <div
-          className="flex flex-none items-center gap-1.5 overflow-x-auto border-b border-slate-200 bg-slate-50/90 px-4 py-2 dark:border-[#243242] dark:bg-[#111922]/90"
+          className="flex flex-none items-center gap-1.5 overflow-x-auto border-b border-slate-200 bg-slate-50/90 px-4 py-1.5 dark:border-[#243242] dark:bg-[#111922]/90"
           role="navigation"
           aria-label="이 문서의 다른 발췌로 이동"
         >
@@ -179,10 +179,10 @@ export function RagSourcePanel({
         </div>
       ) : null}
 
-      <div ref={viewportRef} className="flex-1 overflow-y-auto px-5 py-5">
+      <div ref={viewportRef} className="flex-1 overflow-y-auto px-4 py-4">
         {doc ? (
-          <div className="grid gap-4">
-            <div className="rounded-xl border border-slate-200 bg-white p-3.5 text-xs text-slate-600 dark:border-[#243242] dark:bg-[#111922] dark:text-[#94a3b8]">
+          <div className="grid gap-3.5">
+            <div className="rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-600 dark:border-[#243242] dark:bg-[#111922] dark:text-[#94a3b8]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800 dark:text-[#e6edf3]">
                   <Building2

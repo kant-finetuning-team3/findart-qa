@@ -905,6 +905,59 @@ class E2EDemoSmokeTests(unittest.TestCase):
                             self.assertFalse(
                                 overflow, f"뷰포트 {width}x{height}에서 가로 오버플로우 발생"
                             )
+                            if width == 1440:
+                                # 대화 0건 초기 진입 시 데스크톱 사이드바는 닫혀 있고,
+                                # 수동으로 열어도 구 점선 안내 문구는 노출되지 않아야 한다.
+                                self.assertEqual(
+                                    page.locator('aside[aria-label="이전 대화 사이드바"]').count(),
+                                    0,
+                                )
+                                page.get_by_role(
+                                    "button", name="이전 대화 목록 열기 또는 닫기"
+                                ).click()
+                                page.locator('aside[aria-label="이전 대화 사이드바"]').wait_for(
+                                    state="visible", timeout=5000
+                                )
+                                empty_sidebar_text = page.locator(
+                                    'aside[aria-label="이전 대화 사이드바"]'
+                                ).inner_text()
+                                self.assertNotIn(
+                                    "질문하면 이곳에 대화 기록이 자동으로 쌓입니다",
+                                    empty_sidebar_text,
+                                )
+                                self.assertIn("저장된 대화가 없습니다", empty_sidebar_text)
+                            if width == 390:
+                                header_metrics = page.evaluate(
+                                    """() => {
+                                        const logo = document.querySelector('header button[aria-label="FinDart 새 대화"]');
+                                        const nav = document.querySelector('header nav[aria-label="포털 메뉴"]');
+                                        if (!logo || !nav) return null;
+                                        const logoRect = logo.getBoundingClientRect();
+                                        const navRect = nav.getBoundingClientRect();
+                                        return {
+                                            logoLeft: logoRect.left,
+                                            logoRight: logoRect.right,
+                                            navLeft: navRect.left,
+                                            navRight: navRect.right,
+                                            innerWidth: window.innerWidth,
+                                        };
+                                    }"""
+                                )
+                                self.assertIsNotNone(
+                                    header_metrics,
+                                    "모바일(390x844) 헤더 로고 또는 포털 메뉴 nav를 찾을 수 없습니다.",
+                                )
+                                assert header_metrics is not None
+                                self.assertLessEqual(
+                                    header_metrics["logoRight"],
+                                    header_metrics["navLeft"],
+                                    f"모바일(390x844) 헤더 로고와 nav가 겹칩니다: {header_metrics}",
+                                )
+                                self.assertLessEqual(
+                                    header_metrics["navRight"],
+                                    header_metrics["innerWidth"] + 1,
+                                    f"모바일(390x844) 헤더 nav가 뷰포트를 벗어납니다: {header_metrics}",
+                                )
                             self.assertEqual(
                                 console_errors, [], f"콘솔 오류 발생: {console_errors}"
                             )
@@ -954,6 +1007,10 @@ class E2EDemoSmokeTests(unittest.TestCase):
                         page.on("pageerror", lambda err: page_errors.append(str(err)))
                         page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
 
+                        # 0. 대화 0건 초기 상태: 데스크톱 사이드바 자동 닫힘 확인
+                        desktop_sidebar = page.locator('aside[aria-label="이전 대화 사이드바"]')
+                        self.assertEqual(desktop_sidebar.count(), 0)
+
                         # 1. 일반 모드(점검 모드 OFF)에서 질문 전송 및 완료 대기
                         textarea = page.locator("textarea").first
                         textarea.fill("HMM의 당기 컨테이너 매출액은 얼마인가요?")
@@ -962,13 +1019,29 @@ class E2EDemoSmokeTests(unittest.TestCase):
                             "() => document.body.innerText.includes('10,147,727')",
                             timeout=10000,
                         )
+                        # 첫 대화 완료 시 데스크톱 사이드바가 자동 오픈되고,
+                        # 일반 모드에서는 상태 배지('근거 충족')와 점검 진단 드로어가 비노출되어야 한다.
+                        desktop_sidebar.wait_for(state="visible", timeout=5000)
+                        self.assertEqual(
+                            page.locator('section[aria-label="점검 진단 정보"]').count(), 0
+                        )
+                        self.assertNotIn(
+                            "근거 충족",
+                            page.locator('main[aria-label="대화 내용"]').inner_text(),
+                        )
 
                         # 2. 점검 모드 클릭 → PIN(2026) 입력 후 활성화
                         page.get_by_role("button", name="점검 모드").click()
                         page.locator("#findart-debug-pin").fill("2026")
                         page.get_by_role("button", name="활성화").click()
 
-                        # 3. 진단 정보 패널을 펼치고 온디맨드 Hydration 결과를 확인한다.
+                        # 3. 점검 모드 DiagnosticsDrawer 요약 헤더에 상태 배지('근거 충족') 노출 및 온디맨드 Hydration 확인
+                        diag_section = page.locator('section[aria-label="점검 진단 정보"]').first
+                        diag_section.wait_for(state="visible", timeout=10000)
+                        self.assertIn("근거 충족", diag_section.inner_text())
+                        self.assertEqual(
+                            diag_section.locator('[data-answer-status="answered"]').count(), 1
+                        )
                         page.get_by_role("button", name=re.compile("진단 정보")).first.click()
                         page.wait_for_function(
                             """() => {
@@ -976,6 +1049,17 @@ class E2EDemoSmokeTests(unittest.TestCase):
                                 return text.includes('search') && text.includes('Top-k 검색 후보');
                             }""",
                             timeout=10000,
+                        )
+
+                        # 4. 헤더 FinDart 로고 클릭 시 새 대화(빈 화면, URL thread 파라미터 제거)로 전환
+                        page.get_by_role("button", name="FinDart 새 대화").click()
+                        page.wait_for_function(
+                            """() => {
+                                const tid = new URLSearchParams(window.location.search).get('thread');
+                                const items = document.querySelectorAll('ol[aria-label="메시지 목록"] > li');
+                                return !tid && items.length === 0;
+                            }""",
+                            timeout=5000,
                         )
                         self.assertEqual(console_errors, [], f"콘솔 오류 발생: {console_errors}")
                         self.assertEqual(page_errors, [], f"페이지 예외 발생: {page_errors}")

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, SlidersHorizontal } from "lucide-react";
+import { ChevronDown, Loader2, SlidersHorizontal } from "lucide-react";
 import { DebugPinDialog } from "@/components/DebugPinDialog";
 import {
   DiagnosticsDrawer,
@@ -1572,22 +1572,28 @@ export function FindartChatPortal() {
     const companies = docsQuery.data?.companies ?? [];
     if (companies.length === 0) return null;
     return (
-      <select
-        aria-label="발행사 필터"
-        value={companyFilter}
-        onChange={(e) => {
-          setCompanyFilter(e.target.value);
-          setDocQuery((prev) => ({ ...prev, offset: 0 }));
-        }}
-        className="h-10 w-full max-w-full cursor-pointer truncate rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-800 hover:border-slate-400 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4354] sm:w-auto sm:max-w-[180px] dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:hover:border-[#475d75] dark:hover:bg-[#1c2836] dark:focus-visible:outline-[#56a8c8]"
-      >
-        <option value="전체">전체 발행사</option>
-        {companies.map((company) => (
-          <option key={company} value={company}>
-            {company}
-          </option>
-        ))}
-      </select>
+      <div className="relative w-full sm:w-auto sm:max-w-[180px]">
+        <select
+          aria-label="발행사 필터"
+          value={companyFilter}
+          onChange={(e) => {
+            setCompanyFilter(e.target.value);
+            setDocQuery((prev) => ({ ...prev, offset: 0 }));
+          }}
+          className="h-9 w-full max-w-full cursor-pointer appearance-none truncate rounded-lg border border-slate-300 bg-white py-1.5 pl-3 pr-8 text-[13px] leading-normal text-slate-800 hover:border-slate-400 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4354] dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:hover:border-[#475d75] dark:hover:bg-[#1c2836] dark:focus-visible:outline-[#56a8c8]"
+        >
+          <option value="전체">전체 발행사</option>
+          {companies.map((company) => (
+            <option key={company} value={company}>
+              {company}
+            </option>
+          ))}
+        </select>
+        <ChevronDown
+          className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-slate-500 dark:text-[#94a3b8]"
+          aria-hidden="true"
+        />
+      </div>
     );
   }, [companyFilter, docsQuery.data?.companies]);
 
@@ -1603,13 +1609,13 @@ export function FindartChatPortal() {
       aria-label="점검 모드"
       title="점검 모드"
       onClick={handleToggleDebugMode}
-      className={`inline-flex min-h-10 min-w-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4354] sm:min-h-9 sm:min-w-0 dark:focus-visible:outline-[#56a8c8] ${
+      className={`inline-flex h-8 min-w-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4354] sm:px-2.5 dark:focus-visible:outline-[#56a8c8] ${
         debugMode
           ? "border border-[#1d4354]/30 bg-[#e9f2f6] font-semibold text-[#1d4354] hover:bg-[#dceaf0] dark:border-[#56a8c8]/40 dark:bg-[rgba(86,168,200,0.16)] dark:text-[#7cc4df] dark:hover:bg-[rgba(86,168,200,0.24)]"
           : "text-slate-700 hover:bg-slate-100 hover:text-slate-950 dark:text-[#cbd5e1] dark:hover:bg-[#16202b] dark:hover:text-[#e6edf3]"
       }`}
     >
-      <SlidersHorizontal className="size-3.5" aria-hidden="true" />
+      <SlidersHorizontal className="size-4 sm:size-3.5" aria-hidden="true" />
       <span className="hidden sm:inline">점검 모드</span>
     </button>
   );
@@ -1623,40 +1629,52 @@ export function FindartChatPortal() {
       >
         <label className="inline-flex max-w-full items-center gap-1.5">
           <span className="text-[11px] font-semibold text-slate-600 dark:text-[#94a3b8]">프로파일</span>
-          <select
-            aria-label="RAG 프로파일 선택"
-            value={selectedProfile}
-            onChange={(e) => setSelectedProfile(e.target.value as RagProfile)}
-            className="h-9 max-w-full cursor-pointer rounded-lg border border-[#1d4354]/30 bg-[#e9f2f6] px-2.5 font-mono text-xs font-semibold text-[#1d4354] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4354] dark:border-[#56a8c8]/40 dark:bg-[#16202b] dark:text-[#7cc4df] dark:focus-visible:outline-[#56a8c8]"
-          >
-            {availableProfiles.map((prof) => (
-              <option key={prof} value={prof}>
-                {prof}
-              </option>
-            ))}
-          </select>
+          <div className="relative max-w-full">
+            <select
+              aria-label="RAG 프로파일 선택"
+              value={selectedProfile}
+              onChange={(e) => setSelectedProfile(e.target.value as RagProfile)}
+              className="h-8 max-w-full cursor-pointer appearance-none rounded-lg border border-[#1d4354]/30 bg-[#e9f2f6] py-1.5 pl-2.5 pr-7 font-mono text-xs font-semibold leading-normal text-[#1d4354] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4354] dark:border-[#56a8c8]/40 dark:bg-[#16202b] dark:text-[#7cc4df] dark:focus-visible:outline-[#56a8c8]"
+            >
+              {availableProfiles.map((prof) => (
+                <option key={prof} value={prof}>
+                  {prof}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              className="pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 text-[#1d4354] dark:text-[#7cc4df]"
+              aria-hidden="true"
+            />
+          </div>
         </label>
         <label className="inline-flex max-w-full items-center gap-1.5">
           <span className="text-[11px] font-semibold text-slate-600 dark:text-[#94a3b8]">추론 모드</span>
-          <select
-            aria-label="추론 모드 선택"
-            value={selectedThinkingMode}
-            onChange={(e) => {
-              const nextMode = e.target.value as ThinkingMode;
-              thinkingModeEditedRef.current = true;
-              setSelectedThinkingMode(nextMode);
-              if (isPublicThinkingPreset(nextMode)) {
-                setLastPublicPreset(nextMode);
-              }
-            }}
-            className="h-9 max-w-full cursor-pointer rounded-lg border border-[#1d4354]/30 bg-[#e9f2f6] px-2.5 text-xs font-semibold text-[#1d4354] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4354] dark:border-[#56a8c8]/40 dark:bg-[#16202b] dark:text-[#7cc4df] dark:focus-visible:outline-[#56a8c8]"
-          >
-            {THINKING_MODE_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+          <div className="relative max-w-full">
+            <select
+              aria-label="추론 모드 선택"
+              value={selectedThinkingMode}
+              onChange={(e) => {
+                const nextMode = e.target.value as ThinkingMode;
+                thinkingModeEditedRef.current = true;
+                setSelectedThinkingMode(nextMode);
+                if (isPublicThinkingPreset(nextMode)) {
+                  setLastPublicPreset(nextMode);
+                }
+              }}
+              className="h-8 max-w-full cursor-pointer appearance-none rounded-lg border border-[#1d4354]/30 bg-[#e9f2f6] py-1.5 pl-2.5 pr-7 text-xs font-semibold leading-normal text-[#1d4354] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4354] dark:border-[#56a8c8]/40 dark:bg-[#16202b] dark:text-[#7cc4df] dark:focus-visible:outline-[#56a8c8]"
+            >
+              {THINKING_MODE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              className="pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 text-[#1d4354] dark:text-[#7cc4df]"
+              aria-hidden="true"
+            />
+          </div>
         </label>
       </div>
     ) : null;
@@ -1685,7 +1703,8 @@ export function FindartChatPortal() {
       <RagChatWorkspace
         brandName="FinDart"
         brandSubtitle="기업 공시 도우미"
-        assistantName="FinDart 공시 도우미"
+        assistantName="FinDart"
+        showTurnStatusBadge={false}
         welcomeEyebrow="DART 기업 공시 질의응답"
         welcomeTitle="어떤 공시 내용이 궁금하신가요?"
         welcomeDescription="주요 상장사의 사업보고서·기업지배구조보고서·투자설명서를 바탕으로 사실과 수치를 근거 원문과 함께 안내합니다."
@@ -1787,6 +1806,8 @@ export function FindartChatPortal() {
                         ? () => handleRetryDiagnosticsFetch(currentThreadId, turn.traceId!)
                         : undefined
                     }
+                    answerStatus={turn.status}
+                    statusLabel={turn.statusLabel}
                     thinkingText={turn.thinking}
                     traceId={turn.traceId}
                     langfuseTraceUrl={turn.langfuseTraceUrl}

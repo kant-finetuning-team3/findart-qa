@@ -40,6 +40,9 @@ try {
     platform: "node",
     target: "node22",
     sourcemap: "inline",
+    banner: {
+      js: 'import { createRequire as __esbuildCreateRequire } from "node:module"; const require = __esbuildCreateRequire(import.meta.url);',
+    },
     outExtension: { ".js": ".mjs" },
     alias: {
       "@": srcDir,

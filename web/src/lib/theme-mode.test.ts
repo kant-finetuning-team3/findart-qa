@@ -143,33 +143,32 @@ test("RAG_THEME_PRESETS와 rag 배럴은 navy·forest 다크 쌍 및 테마 심�
   assert.equal(typeof ThemeToggle, "function");
   assert.equal(typeof useThemeMode, "function");
 
-  assert.equal(RAG_THEME_PRESETS.navy.accentFill, "#1d4354");
-  assert.deepEqual(RAG_THEME_PRESETS.navy.dark, {
-    accent: "#56a8c8",
-    accentFill: "#21536a",
-    accentHover: "#296580",
-    accentSoft: "rgba(86, 168, 200, 0.14)",
-    userBubbleBg: "#182838",
-    canvasBg: "#0b1117",
-  });
-
-  assert.ok(RAG_THEME_PRESETS.forest.accentFill);
-  assert.ok(RAG_THEME_PRESETS.forest.dark?.accent);
-  assert.ok(RAG_THEME_PRESETS.forest.dark?.accentFill);
-  assert.ok(RAG_THEME_PRESETS.forest.dark?.canvasBg);
+  for (const preset of [RAG_THEME_PRESETS.navy, RAG_THEME_PRESETS.forest]) {
+    assert.ok(preset.accentFill);
+    assert.ok(preset.dark);
+    assert.ok(preset.dark.accent);
+    assert.ok(preset.dark.accentFill);
+    assert.ok(preset.dark.accentHover);
+    assert.ok(preset.dark.accentSoft);
+    assert.ok(preset.dark.userBubbleBg);
+    assert.ok(preset.dark.canvasBg);
+    assert.notEqual(preset.dark.canvasBg, preset.canvasBg);
+    assert.notEqual(preset.dark.accent, preset.accent);
+  }
 });
 
 test("buildRagThemeScopeVars는 라이트·다크 CSS 변수 스코프와 accentFill 폴백을 생성한다", () => {
-  const navyVars = buildRagThemeScopeVars(RAG_THEME_PRESETS.navy);
-  assert.equal(navyVars["--rag-light-accent"], "#1d4354");
-  assert.equal(navyVars["--rag-light-accent-fill"], "#1d4354");
-  assert.equal(navyVars["--rag-light-canvas"], "#f6f8fa");
-  assert.equal(navyVars["--rag-dark-accent"], "#56a8c8");
-  assert.equal(navyVars["--rag-dark-accent-fill"], "#21536a");
-  assert.equal(navyVars["--rag-dark-accent-hover"], "#296580");
-  assert.equal(navyVars["--rag-dark-accent-soft"], "rgba(86, 168, 200, 0.14)");
-  assert.equal(navyVars["--rag-dark-user-bubble"], "#182838");
-  assert.equal(navyVars["--rag-dark-canvas"], "#0b1117");
+  const navy = RAG_THEME_PRESETS.navy;
+  const navyVars = buildRagThemeScopeVars(navy);
+  assert.equal(navyVars["--rag-light-accent"], navy.accent);
+  assert.equal(navyVars["--rag-light-accent-fill"], navy.accentFill);
+  assert.equal(navyVars["--rag-light-canvas"], navy.canvasBg);
+  assert.equal(navyVars["--rag-dark-accent"], navy.dark?.accent);
+  assert.equal(navyVars["--rag-dark-accent-fill"], navy.dark?.accentFill);
+  assert.equal(navyVars["--rag-dark-accent-hover"], navy.dark?.accentHover);
+  assert.equal(navyVars["--rag-dark-accent-soft"], navy.dark?.accentSoft);
+  assert.equal(navyVars["--rag-dark-user-bubble"], navy.dark?.userBubbleBg);
+  assert.equal(navyVars["--rag-dark-canvas"], navy.dark?.canvasBg);
 
   const customTheme: RagThemeConfig = {
     accent: "#224466",

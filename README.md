@@ -121,7 +121,7 @@ QA의 `question_id`는 원본 질문 `id`이며, `expected_document_ids`로 근�
 
 데이터 준비(`data/prepared/rag_documents.jsonl`)가 끝난 뒤 서비스 의존성을 설치해 FastAPI 백엔드와 Vite 프론트엔드를 로컬에서 바로 시연할 수 있습니다.
 
-서비스 설정은 **2계층 YAML 프로파일**([`configs/service/base.yaml`](configs/service/base.yaml) + `local.yaml` / `production.yaml` / `test.yaml`)과 **6키 비밀 전용 `.env`**([`.env.example`](.env.example): `FINDART_ENV`, `HF_CALL_TOKEN`, `OPENAI_API_KEY`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `DEBUG_PIN`)로 완전 분리되어 있습니다. 튜터 14B 엔드포인트 인증은 단일 키 `HF_CALL_TOKEN`만 사용하며, 활성 프로파일에 필수인 비밀이나 YAML 설정이 누락·오타이면 앱 기동 시점(`ServiceSettings.load()`)에 즉시 `ConfigValidationError`로 Fail-Fast 중단됩니다.
+서비스 설정은 `configs/service/`의 **2계층 YAML 프로파일**([`base.yaml`](configs/service/base.yaml) + 환경별 프로파일)과 **6키 비밀 전용 `.env`**([`.env.example`](.env.example))로 분리되어 있습니다. 활성 프로파일에 필요한 비밀 키나 YAML 설정이 누락·오타이면 앱 기동 시점에 즉시 중단(Fail-Fast)됩니다.
 
 ```bash
 # 1) Python 3.12(.python-version) 단일 가상환경(.venv) + 프론트엔드 의존성 설치
@@ -144,8 +144,7 @@ make verify-hf
 
 *(전체 Make 타깃 목록은 `make` 또는 `make help`로 확인할 수 있습니다. `make check`로 린트·타입체크·빌드·회귀·서비스·프론트엔드·채점표 전수 검증을 한 번에 실행하며, `make lint`·`make format`·`make test-e2e`로 개별 검사 및 Playwright E2E 검증을 실행할 수 있습니다.)*
 
-기본 실연동 모드는 [`configs/service/base.yaml`](configs/service/base.yaml)에 정의된 팀 합의 2-Stage Post-Think(`adaptive_postthink`, 명시 모델 `v14_a1_postthink_dual`, 베이스 `qwen3-14b-base`; `qwen3-14b-base` 미존재 시 단일 모델 `b512g_fallback` 자동 폴백)이며 vLLM `8192` 컨텍스트 가드·HTTP 400 자동 클램핑과 Cold-Start 재시도를 내장합니다. 프로덕션 단일 컨테이너 빌드(`web/dist` 통합 서빙) 및 `my-cloud` ARM64 원격 배포([`deployment/deploy_my_cloud.sh`](deployment/deploy_my_cloud.sh)) 절차는 [프로덕션 배포 가이드](deployment/README.md)를 참고합니다.
-
-답변 근거 UX는 백엔드(`src/service/orchestrator.py`)가 단일 공시 내 5행 초과로 떨어진 비연속 발췌 구간을 `excerpt_index`·`excerpt_label` 포함 개별 `SourceCitation`으로 분리하고, 프론트엔드(`web/`)가 동일 공시 발췌를 접이식 번호 트리(`1-1`, `1-2`)로 묶어 표시하며 `dedupeCitationMeta`로 중복 메타 배지를 제거합니다. 발췌를 클릭하면 `FindartSourcePanel`이 기본 `공시 원문` 탭으로 열려 연속 하이라이트 밴드 상단 배지(`block: "start"`) 위치로 즉시 스크롤되고, 같은 공시의 다른 발췌는 보조 하이라이트 및 상단 점프 칩으로 바로 이동할 수 있으며 모바일(`< lg`) 터치 타깃(`min-h-10`/`min-h-9`)을 확보합니다. 또한 공시 마크다운 파서(`web/src/components/rag/markdownParser.ts`)와 `RagMarkdown`이 `H1`~`H6` 제목, 원화 `\숫자`를 보존하는 CommonMark 이스케이프 해제, 꺾쇠(`<...>`) URL 링크 파싱, `- \-` 이중 불릿 정제, `<br>` 줄바꿈, 헤더 없는 잘린 표 조각 폴백, 넓은 표 가로 스크롤 힌트(`↔ 좌우 스크롤`)·우측 페이드·`keep-all`, 스니펫·라벨 정제를 처리합니다. 데스크톱에서는 그립 핸들로 우측 원문 패널을 `380px`~`780px`(기본 `540px`) 범위로 드래그 리사이즈할 수 있으며, `FindartChatPortal` 점검 모드 컨트롤은 `headerSubBar`로 분리되어 헤더 공간을 유지합니다.
-
-스트리밍 실행은 2단계 재개 가능 프로토콜(`POST /api/v1/chat/runs` → `GET /api/v1/chat/runs/{run_id}/stream`, `POST /api/v1/chat/runs/{run_id}/cancel`)과 `X-Run-Token`·`Last-Event-ID`/`after` 시퀀스 재생을 사용해 브라우저 새로고침이나 스레드 전환 중에도 백그라운드 14B 생성과 SQLite 저장을 유지하며, 버퍼 만료 시 `GET /api/v1/threads/{thread_id}` SQLite 폴백으로 완료 답변을 자동 복구합니다(`configs/service/base.yaml`의 `service.run_ttl_sec`, `max_buffered_runs`, `stream_heartbeat_sec`). 또한 모든 완료·오류 턴의 PII 마스킹된 진단 정보(`ChatDiagnostics` + `<think>`)는 SQLite에 스레드 TTL(24h)과 함께 보관되며, 일반 모드 응답에서는 비노출을 유지한 채 `점검 모드` 진입·스레드 전환 시 `GET /api/v1/threads/{thread_id}/diagnostics`(`X-Debug-Pin` 인증)로 일괄 온디맨드 조회합니다. 상세 규약은 [레포 구조와 설계 원칙](docs/architecture.md#4-모델-제출--복원--서비스-응답-최소-규약)을 참고합니다.
+- **14B 추론 연동**: 팀 합의 2-Stage Post-Think 기본 실연동, 단일 모델 자동 폴백, 컨텍스트 가드 및 Cold-Start 재시도를 지원합니다.
+- **근거·원문 탐색 UX**: 동일 공시의 비연속 발췌를 계층 번호 트리로 묶어 표시하고, 원문 뷰어 하이라이트·점프·표 가로 스크롤로 근거를 바로 확인할 수 있습니다.
+- **재개 가능 스트리밍 · 진단**: 백그라운드 Run 프로토콜과 SQLite 영속화로 새로고침·스레드 전환 시에도 답변을 복구하며, 점검 모드에서 PII 마스킹된 진단과 `<think>`를 온디맨드 조회합니다.
+- **상세 계약 · 배포**: API·응답·설정·보안 계약은 [레포 구조와 설계 원칙](docs/architecture.md#4-모델-제출--복원--서비스-응답-최소-규약), 프로덕션 단일 컨테이너·`my-cloud` ARM64 배포 절차는 [프로덕션 배포 가이드](deployment/README.md)를 참고합니다.

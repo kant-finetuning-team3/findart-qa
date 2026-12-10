@@ -270,6 +270,7 @@ function renderMarkdownBlock(
       const colCount = block.hasHeader
         ? block.headers.length
         : Math.max(0, ...block.rows.map((r) => r.cells.length));
+      const isEmpty = !block.rows.some((row) => row.cells.some((cell) => cell.trim()));
       const colIndexes = Array.from({ length: colCount }, (_, i) => i);
       const targetSpan = highlightTarget
         ? normalizeLineSpan(highlightTarget.span ?? highlightTarget.lineSpan)
@@ -289,6 +290,11 @@ function renderMarkdownBlock(
       return (
         <ScrollableMarkdownTable key={key} highlighted={Boolean(highlightTarget)}>
           <table className="w-full min-w-[360px] border-collapse text-left text-[13px] [overflow-wrap:break-word]">
+            {isEmpty ? (
+              <caption className="caption-bottom px-3 py-2 text-left text-xs text-slate-600">
+                표시할 데이터 행이 없습니다.
+              </caption>
+            ) : null}
             {block.hasHeader && block.headers.length > 0 ? (
               <thead>
                 <tr

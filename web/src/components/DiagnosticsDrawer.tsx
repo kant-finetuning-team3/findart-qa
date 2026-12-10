@@ -12,9 +12,9 @@ import {
   Layers,
   Loader2,
   RefreshCw,
-  Timer,
 } from "lucide-react";
 import type { ChatDiagnostics } from "@/lib/rag-api";
+import { LatencyDetails } from "./LatencyDetails";
 
 export type DiagnosticsFetchStatus = "ready" | "loading" | "unavailable" | "error";
 
@@ -288,45 +288,10 @@ export function DiagnosticsDrawer({
                   </dl>
                 </div>
 
-                {/* 지연 시간 분해 */}
-                <div className="rounded-lg border border-slate-200/80 bg-slate-50/70 p-2.5">
-                  <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
-                    <Timer className="size-3" aria-hidden="true" />
-                    <span>지연 시간 분해 (ms)</span>
-                  </p>
-                  <dl className="mt-1.5 grid gap-1 text-[12px]">
-                    <div className="flex items-center justify-between gap-2">
-                      <dt className="text-slate-500">retrieval</dt>
-                      <dd className="font-mono font-semibold text-slate-900 tabular-nums">
-                        {formatMs(diagnostics.latency_breakdown?.retrieval_ms)}
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <dt className="text-slate-500">luna</dt>
-                      <dd className="font-mono font-semibold text-slate-900 tabular-nums">
-                        {formatMs(diagnostics.latency_breakdown?.luna_ms)}
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <dt className="text-slate-500">ttft</dt>
-                      <dd className="font-mono font-semibold text-slate-900 tabular-nums">
-                        {formatMs(diagnostics.latency_breakdown?.ttft_ms)}
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <dt className="text-slate-500">generation</dt>
-                      <dd className="font-mono font-semibold text-slate-900 tabular-nums">
-                        {formatMs(diagnostics.latency_breakdown?.generation_ms)}
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between gap-2 border-t border-slate-200 pt-1">
-                      <dt className="font-semibold text-slate-700">total</dt>
-                      <dd className="font-mono font-bold text-[#1d4354] tabular-nums">
-                        {formatMs(effectiveTotalMs)}
-                      </dd>
-                    </div>
-                  </dl>
-                </div>
+                <LatencyDetails
+                  breakdown={diagnostics.latency_breakdown}
+                  totalMs={effectiveTotalMs}
+                />
               </div>
 
               {/* 2. Standalone Query & Tracked Slots */}

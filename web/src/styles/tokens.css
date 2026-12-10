@@ -1,6 +1,7 @@
 /* O're Web Kit — Design Tokens (FinDart QA 기업 공시 팔레트) */
 :root {
   --kit-primary: #1d4354;
+  --kit-primary-fill: #1d4354;
   --kit-primary-hover: #14303d;
   --kit-primary-tint: #e9f2f6;
   --kit-primary-ring: rgba(29, 67, 84, 0.2);
@@ -19,6 +20,7 @@
 
 [data-kit-theme="findart"] {
   --kit-primary: #1d4354;
+  --kit-primary-fill: #1d4354;
   --kit-primary-hover: #14303d;
   --kit-primary-tint: #e9f2f6;
   --kit-primary-ring: rgba(29, 67, 84, 0.2);
@@ -33,4 +35,21 @@
   --kit-radius-badge: 6px;
   --kit-control-h: 40px;
   --kit-shell-top: 0px;
+}
+
+/* FinDart QA 딥 슬레이트-네이비 다크 팔레트 */
+:root.dark,
+.dark[data-kit-theme="findart"] {
+  --kit-primary: #56a8c8;
+  --kit-primary-fill: #21536a;
+  --kit-primary-hover: #296580;
+  --kit-primary-tint: rgba(86, 168, 200, 0.14);
+  --kit-primary-ring: rgba(86, 168, 200, 0.32);
+  --kit-canvas: #0b1117;
+  --kit-surface: #111922;
+  --kit-surface-muted: #16202b;
+  --kit-border: #243242;
+  --kit-border-strong: #334457;
+  --kit-ink: #e6edf3;
+  --kit-ink-muted: #94a3b8;
 }

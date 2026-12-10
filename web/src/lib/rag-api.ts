@@ -26,6 +26,7 @@ export { RagDocClientError, RagRunStreamError };
 
 export const ChatStatusSchema = z.enum([
   "sufficient",
+  "general",
   "clarify",
   "evidence_insufficient",
   "model_call_failed",
@@ -944,6 +945,8 @@ export function mapChatStatusToRagStatus(
   switch (status) {
     case "sufficient":
       return { status: "answered", label: "근거 충족" };
+    case "general":
+      return { status: "general", label: "안내" };
     case "clarify":
       return { status: "needs_clarification", label: "추가 확인 필요" };
     case "evidence_insufficient":
@@ -1329,6 +1332,17 @@ export function applyStreamEvent(
         traceId: event.data.trace_id || state.traceId,
       };
     case "done":
+      return {
+        ...state,
+        answer: event.data.answer || state.answer,
+        thinking: event.data.thinking ?? state.thinking,
+        sources: event.data.sources,
+        diagnostics: event.data.diagnostics ?? state.diagnostics,
+        langfuseTraceUrl: event.data.langfuse_trace_url ?? state.langfuseTraceUrl,
+        traceId: event.data.trace_id || state.traceId,
+        profile: event.data.profile ?? state.profile,
+        status: event.data.status,
+      };
     case "error":
       return {
         ...state,

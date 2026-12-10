@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -45,6 +47,40 @@ _PRECISION_SYSTEM_INSTRUCTIONS = (
     "   - confidence='medium' 또는 'low' (2~3개 문서 각각의 핵심 줄만 발췌): 질문에 회사명이 생략되었거나, 회계정책·일반 사업내용처럼 2~3개 후보 문서 모두 답이 될 수 있을 때는 절대 1개만 찍지 말고 유력한 2~3개 문서 각각의 핵심 line_ranges를 모두 담으세요.\n"
     "   - generation_mode는 단순 단일 수치·사실 조회면 'p0lock', 비율·증감 계산·비교·다중 항목 나열·원인 서술이면 'b512g'로 지정하세요."
 )
+
+# 서비스 모드 전용 비공시 잡담 판별 지침(batch_eval의 _PRECISION_SYSTEM_INSTRUCTIONS는 절대 불변)
+_PRECISION_SERVICE_OUT_OF_SCOPE_ADDENDUM = (
+    "\n5) 서비스 모드 전용 비공시 잡담 판별(out_of_scope):\n"
+    "   - 질문이 기업 공시·재무·사업·지배구조와 무관한 일반 일상 대화나 잡담(예: 날씨, 식사, 코딩, 일반 상식, 농담 등)이면 "
+    "추가 도구 호출 없이 즉시 commit_evidence(evidences=[], confidence='high', sufficiency='out_of_scope', "
+    "generation_mode='p0lock', clarify_message='<친절한 한국어 공시 도우미 안내 문장>')를 호출하세요.\n"
+    "   - 단, 특정 기업·공시·재무·경영 항목에 관한 질문인데 보유 문서에 근거가 없는 경우에는 "
+    "절대 'out_of_scope'를 사용하지 말고 기존대로 sufficiency='insufficient'를 사용하세요."
+)
+_PRECISION_SERVICE_SYSTEM_INSTRUCTIONS = (
+    _PRECISION_SYSTEM_INSTRUCTIONS + _PRECISION_SERVICE_OUT_OF_SCOPE_ADDENDUM
+)
+_DEFAULT_OUT_OF_SCOPE_MESSAGE = (
+    "저는 한국 기업공시(DART) 분석 도우미 FinDart입니다. 공시나 재무 관련 질문에 답변해 드릴 수 있어요. "
+    "확인하고 싶은 기업명과 공시 항목(예: 매출액, 영업이익, 배당 현황 등)을 알려주시면 원문을 찾아 안내해 드리겠습니다."
+)
+
+logger = logging.getLogger(__name__)
+
+# 서버 경고 로그에서 인증 토큰이 평문으로 노출되지 않도록 마스킹하는 패턴
+_SECRET_TOKEN_RE = re.compile(
+    r"(?:Bearer\s+\S+|(?:hf_|sk-|pk-lf-|sk-lf-)[A-Za-z0-9_\-*]+)",
+    re.IGNORECASE,
+)
+
+
+def _mask_secret_tokens(text: str, *, max_chars: int = 400) -> str:
+    """예외 메시지에서 인증 토큰 패턴을 <REDACTED>로 마스킹하고 길이를 제한한다."""
+    compact = " ".join((text or "").split())
+    masked = _SECRET_TOKEN_RE.sub("<REDACTED>", compact)
+    if len(masked) > max_chars:
+        return masked[:max_chars].rstrip() + "…"
+    return masked
 
 
 def _compact_json(obj: Any) -> str:
@@ -101,6 +137,7 @@ class PrecisionToolClient:
         self._lock = threading.Lock()
         self._transport = transport
         self.tools = build_precision_tool_schemas()
+        self.service_tools = build_precision_tool_schemas(include_out_of_scope=True)
 
     def _get_client(self) -> Any:
         with self._lock:
@@ -130,6 +167,7 @@ class PrecisionToolClient:
         force_commit: bool = False,
         use_cache: bool = True,
         corpus_rev: int = 0,
+        service_mode: bool = False,
     ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         """단일 도구 추론 스텝을 호출해 출력 항목 목록과 지연·토큰 텔레메트리를 반환한다."""
         tool_choice: Any = (
@@ -140,15 +178,26 @@ class PrecisionToolClient:
             if reasoning_effort in {"medium", "high"}
             else self.max_output_tokens
         )
+        # service_mode=False(batch_eval)에서는 prec-v2 캐시 키·프롬프트·4종 도구 스키마를 100% 불변 유지한다.
+        cache_version = "prec-v2-svc" if service_mode else "prec-v2"
+        instructions = (
+            _PRECISION_SERVICE_SYSTEM_INSTRUCTIONS
+            if service_mode
+            else _PRECISION_SYSTEM_INSTRUCTIONS
+        )
+        active_tools = self.service_tools if service_mode else self.tools
+        prompt_cache_key = (
+            "findart-precision-tools-svc-v1" if service_mode else "findart-precision-tools-v1"
+        )
         req_sig = {
-            "v": "prec-v2",
+            "v": cache_version,
             "corpus_rev": int(corpus_rev),
             "model": self.model,
             "effort": reasoning_effort,
-            "instructions": _PRECISION_SYSTEM_INSTRUCTIONS,
+            "instructions": instructions,
             "history": history,
             "tool_choice": tool_choice,
-            "tools": self.tools,
+            "tools": active_tools,
             "max_output_tokens": token_limit,
         }
         cache_file = None
@@ -165,20 +214,20 @@ class PrecisionToolClient:
                 history=history,
                 reasoning_effort=reasoning_effort,
                 force_commit=force_commit,
-                tools=self.tools,
+                tools=active_tools,
             )
         else:
             client = self._get_client()
             kwargs: dict[str, Any] = {
                 "model": self.model,
-                "instructions": _PRECISION_SYSTEM_INSTRUCTIONS,
+                "instructions": instructions,
                 "input": history,
-                "tools": self.tools,
+                "tools": active_tools,
                 "tool_choice": tool_choice,
                 "parallel_tool_calls": not force_commit,
                 "store": False,
                 "max_output_tokens": token_limit,
-                "prompt_cache_key": "findart-precision-tools-v1",
+                "prompt_cache_key": prompt_cache_key,
             }
             if reasoning_effort:
                 kwargs["reasoning"] = {"effort": reasoning_effort}
@@ -302,7 +351,14 @@ class PrecisionSpanWorkflow:
 
     def _after_route(self, state: PrecisionState) -> str:
         action = state["routing_plan"]["action"]
-        if action in {"confirm", "redisplay", "zero_catalog", "clarify", "clarify_metric"}:
+        if action in {
+            "general",
+            "confirm",
+            "redisplay",
+            "zero_catalog",
+            "clarify",
+            "clarify_metric",
+        }:
             return "non_search"
         return "search"
 
@@ -385,14 +441,24 @@ class PrecisionSpanWorkflow:
         history = list(state.get("history") or [])
         telem = dict(state.get("telemetry") or {})
 
+        service_mode = state.get("mode", "batch_eval") == "service"
         try:
             output_items, meta = self.tool_client.call_step(
                 history=history,
                 reasoning_effort=effort,
                 force_commit=force_commit,
                 corpus_rev=int(state.get("corpus_rev", self.corpus_rev)),
+                service_mode=service_mode,
             )
         except Exception as exc:
+            # 운영자가 API 인증 오류·타임아웃 폴백을 즉시 인지할 수 있도록 토큰 마스킹 경고 로그를 남긴다.
+            logger.warning(
+                "H5 Luna 호출 실패로 검색 폴백 전환 (mode=%s, step=%d, error=%s): %s",
+                state.get("mode", "batch_eval"),
+                next_step,
+                type(exc).__name__,
+                _mask_secret_tokens(str(exc)),
+            )
             telem["fallback_error"] = type(exc).__name__
             return {
                 "step": next_step,
@@ -584,6 +650,31 @@ class PrecisionSpanWorkflow:
                         all_ret_ids.remove(did)
                     all_ret_ids.insert(0, did)
             all_ret_ids = all_ret_ids[:5]
+
+        # 서비스 모드에서 비공시 일반 잡담(out_of_scope)으로 판별되면 안내 응답으로 단락 처리한다.
+        if (
+            committed
+            and not state.get("fallback_triggered")
+            and committed.get("sufficiency") == "out_of_scope"
+            and state.get("mode", "batch_eval") == "service"
+        ):
+            telem = dict(state.get("telemetry") or {})
+            telem["confidence"] = str(committed.get("confidence") or "high")
+            telem["committed_docs"] = 0
+            telem["out_of_scope"] = True
+            return {
+                "status": "general",
+                "generation_mode": "p0lock",
+                "final_payload": {
+                    "question": state["question"],
+                    "messages": [],
+                    "contexts": [],
+                    "retrieved_document_ids": [],
+                    "clarify_message": committed.get("clarify_message")
+                    or _DEFAULT_OUT_OF_SCOPE_MESSAGE,
+                },
+                "telemetry": telem,
+            }
 
         # 서비스 모드에서 근거 부족(insufficient) 판정 시 저관련 문서를 14B에 강제 주입하지 않고 기권한다.
         if (

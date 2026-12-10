@@ -280,7 +280,7 @@ ci = [
     { name = "ruff" },
 ]
 dev = [
-    { name = "findart-qa", extra = ["dense-local", "experiments", "service"] },
+    { name = "findart-qa", extra = ["dense-local", "e2e", "experiments", "service"] },
     { name = "ruff" },
 ]
 lint = [
@@ -313,7 +313,7 @@ ci = [
     { name = "ruff", specifier = ">=0.11" },
 ]
 dev = [
-    { name = "findart-qa", extras = ["experiments", "service", "dense-local"] },
+    { name = "findart-qa", extras = ["experiments", "service", "dense-local", "e2e"] },
     { name = "ruff", specifier = ">=0.11" },
 ]
 lint = [{ name = "ruff", specifier = ">=0.11" }]

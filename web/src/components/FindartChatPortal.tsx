@@ -604,10 +604,7 @@ export function FindartChatPortal() {
                 cancelled: false,
                 lastEventSeq: nextSeq(turn.lastEventSeq),
                 answer: ev.data.answer || turn.answer,
-                citations:
-                  ev.data.sources.length > 0
-                    ? mapSourcesToCitations(ev.data.sources)
-                    : turn.citations,
+                citations: mapSourcesToCitations(ev.data.sources),
                 status: mapped.status,
                 statusLabel: mapped.label,
                 traceId: ev.data.trace_id,

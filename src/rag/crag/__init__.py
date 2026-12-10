@@ -26,7 +26,7 @@ from src.rag.crag.precision_graph import (
     PrecisionState,
     PrecisionToolClient,
 )
-from src.rag.crag.routing_v2 import route_query
+from src.rag.crag.routing_v2 import classify_general_utterance, route_query
 from src.rag.crag.semantic_indexer import (
     DocumentSemanticTag,
     SemanticStructureDB,
@@ -82,6 +82,7 @@ __all__ = [
     "build_chunks",
     "build_dense_encoder",
     "build_precision_tool_schemas",
+    "classify_general_utterance",
     "deterministic_fallback_tag",
     "expand_document_context",
     "format_focused_numbered_preview",

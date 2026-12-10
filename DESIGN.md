@@ -11,6 +11,7 @@ FinDart QA 기업 공시 질의응답 챗봇(`web/`)의 시각·인터랙션·�
 - **Primary Accent (FinDart Navy):** `#1d4354` (hover `#14303d`, soft tint `#e9f2f6`, user bubble `#edf3f7`, text-on-accent `#ffffff`)
 - **Semantic Status:**
   - `sufficient` (근거 충족): `#15803d` / soft `#f0fdf4`
+  - `general` (안내): `#1d4354` / soft `#e9f2f6`
   - `clarify` (추가 확인 필요): `#b45309` / soft `#fffbeb`
   - `evidence_insufficient` (근거 부족): `#475569` / soft `#f1f5f9`
   - `model_call_failed` / `blocked` (오류·차단): `#b91c1c` / soft `#fef2f2`

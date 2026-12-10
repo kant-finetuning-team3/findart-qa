@@ -1463,7 +1463,7 @@ class OverlaySearchSnapshot:
     catalog: OverlayCatalogView
     sem_db: SemanticStructureDB
     hybrid_retriever: OverlayHybridRetriever
-    bm25_assembler: OverlayBM25Assembler
+    bm25_assembler: BM25RetrieverAssembler | OverlayBM25Assembler
     workflow: PrecisionSpanWorkflow | None
     active_doc_ids: frozenset[str]
     all_docs_by_id: Mapping[str, ResolvedDocumentMeta]
@@ -1817,11 +1817,15 @@ class OverlayCorpusEngine:
             masked_base_indices=masked_base_indices,
             compiled_overlay_docs=compiled_list,
         )
-        bm25_view = OverlayBM25Assembler(
-            base_bm25=self.base_bm25,
-            masked_base_ids=masked_base_ids,
-            compiled_overlay_docs=compiled_list,
-            baseline=self.baseline,
+        bm25_view: BM25RetrieverAssembler | OverlayBM25Assembler = (
+            self.base_bm25
+            if not compiled_list
+            else OverlayBM25Assembler(
+                base_bm25=self.base_bm25,
+                masked_base_ids=masked_base_ids,
+                compiled_overlay_docs=compiled_list,
+                baseline=self.baseline,
+            )
         )
         workflow_view = (
             PrecisionSpanWorkflow(

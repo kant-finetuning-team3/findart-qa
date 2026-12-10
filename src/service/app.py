@@ -10,13 +10,15 @@ import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal, NoReturn
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from starlette.datastructures import UploadFile
 
 from src.service.config import ServiceSettings
+from src.service.document_overlay import DocumentOverlayError
 from src.service.orchestrator import AVAILABLE_PROFILES, FinDartChatOrchestrator
 from src.service.run_manager import (
     ChatRunManager,
@@ -32,7 +34,13 @@ from src.service.schemas import (
     CompaniesResponse,
     DebugPinVerifyRequest,
     DebugPinVerifyResponse,
+    DocumentCatalogResponse,
+    DocumentCreateRequest,
+    DocumentMutationResponse,
+    DocumentParseResponse,
     DocumentResponse,
+    DocumentStatusRequest,
+    DocumentUpdateRequest,
     FeedbackRequest,
     FeedbackResponse,
     HealthResponse,
@@ -47,6 +55,8 @@ logger = logging.getLogger(__name__)
 
 _RESERVED_SPA_PREFIXES = ("api", "docs", "redoc", "openapi.json")
 PUBLIC_THINKING_PRESETS: frozenset[str] = frozenset({"postthink_b512g", "p0lock"})
+_MULTIPART_OVERHEAD_BYTES = 4096
+_UPLOAD_READ_CHUNK_BYTES = 65_536
 _INITIALIZING_REASON = "공시 코퍼스·검색 인덱스를 초기화하고 있습니다. 잠시 후 다시 시도해 주세요."
 _INIT_FAILED_REASON = (
     "공시 코퍼스 초기화에 실패해 서비스를 준비하지 못했습니다. 잠시 후 다시 시도해 주세요."
@@ -255,6 +265,27 @@ def create_app(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="점검 모드 비밀번호 인증이 필요합니다.",
             )
+
+    def _enforce_document_write_guard(
+        request: Request,
+        orch: FinDartChatOrchestrator,
+    ) -> None:
+        """문서 쓰기 활성화 여부와 DEBUG_PIN(레이트리밋 포함) 인증을 순차 검증한다."""
+        if not resolved_settings.documents.write_enabled:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="현재 환경에서는 공시 문서 편집 기능이 비활성화되어 있습니다.",
+            )
+        if resolved_settings.require_debug_pin and not resolved_settings.secrets.get_debug_pin():
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="점검 모드 비밀번호 인증이 필요합니다.",
+            )
+        _enforce_debug_pin_guard(request, orch)
+
+    def _raise_document_http_error(exc: DocumentOverlayError) -> NoReturn:
+        """Overlay 도메인 예외를 대응하는 HTTP 상태 코드와 한국어 메시지로 변환한다."""
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
     cookie_name = resolved_settings.session_cookie_name
     cookie_max_age = resolved_settings.thread_ttl_hours * 3600
@@ -592,6 +623,130 @@ def create_app(
                 detail=str(exc),
             ) from exc
 
+    @application.get("/api/v1/docs", response_model=DocumentCatalogResponse)
+    async def list_documents(
+        company: str | None = Query(default=None, max_length=120),
+        doc_type: str | None = Query(default=None, max_length=120),
+        q: str | None = Query(default=None, max_length=200),
+        status_filter: Literal["published", "withdrawn", "all"] | None = Query(
+            default=None,
+            alias="status",
+        ),
+        offset: int = Query(default=0, ge=0),
+        limit: int = Query(default=20, ge=1, le=100),
+    ) -> DocumentCatalogResponse:
+        """공개 공시 문서 목록을 발행사·공시유형·키워드·상태 필터와 페이지네이션으로 조회한다."""
+        orch = _get_ready_orchestrator()
+        return orch.list_documents(
+            company=company,
+            doc_type=doc_type,
+            q=q,
+            status=status_filter,
+            offset=offset,
+            limit=limit,
+        )
+
+    @application.post(
+        "/api/v1/docs",
+        response_model=DocumentMutationResponse,
+        status_code=status.HTTP_201_CREATED,
+    )
+    async def create_document(
+        payload: DocumentCreateRequest,
+        request: Request,
+    ) -> DocumentMutationResponse:
+        """점검 모드 인증 후 신규 공시 문서를 단건 증분 임베딩·등록한다."""
+        orch = _get_ready_orchestrator()
+        _enforce_document_write_guard(request, orch)
+        try:
+            return await orch.create_document(payload)
+        except DocumentOverlayError as exc:
+            _raise_document_http_error(exc)
+
+    @application.post("/api/v1/docs/parse", response_model=DocumentParseResponse)
+    async def parse_document_upload(
+        request: Request,
+    ) -> DocumentParseResponse:
+        """점검 모드 인증 후 업로드된 .md/.txt/.pdf 파일을 용량 사전·스트리밍 검사로 안전하게 파싱한다."""
+        orch = _get_ready_orchestrator()
+        _enforce_document_write_guard(request, orch)
+        max_bytes = resolved_settings.documents.max_upload_bytes
+
+        # 전체 요청 본문을 메모리에 적재하기 전에 Content-Length 헤더로 초과 업로드를 즉시 거절한다.
+        raw_content_length = request.headers.get("content-length")
+        if raw_content_length is not None:
+            try:
+                content_length = int(raw_content_length.strip())
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="유효하지 않은 Content-Length 헤더입니다.",
+                ) from exc
+            if content_length < 0:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="유효하지 않은 Content-Length 헤더입니다.",
+                )
+            if content_length > max_bytes + _MULTIPART_OVERHEAD_BYTES:
+                raise HTTPException(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    detail=(
+                        f"업로드 파일 크기({content_length:,}바이트)가 허용 상한"
+                        f"({max_bytes:,}바이트)을 초과했습니다."
+                    ),
+                )
+
+        try:
+            form = await request.form()
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="multipart/form-data 형식의 파일 업로드 요청이 필요합니다.",
+            ) from exc
+
+        try:
+            uploaded = form.get("file")
+            if not isinstance(uploaded, UploadFile):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="업로드할 파일(file) 필드가 누락되었습니다.",
+                )
+            filename = uploaded.filename or ""
+            chunks: list[bytes] = []
+            total_read = 0
+            chunk_size = min(_UPLOAD_READ_CHUNK_BYTES, max_bytes + 1)
+            while True:
+                chunk = await uploaded.read(chunk_size)
+                if not chunk:
+                    break
+                total_read += len(chunk)
+                if total_read > max_bytes:
+                    raise HTTPException(
+                        status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                        detail=f"업로드 파일 크기가 허용 상한({max_bytes:,}바이트)을 초과했습니다.",
+                    )
+                chunks.append(chunk)
+            raw_bytes = b"".join(chunks)
+        finally:
+            await form.close()
+
+        try:
+            return await orch.parse_uploaded_document(filename, raw_bytes)
+        except DocumentOverlayError as exc:
+            _raise_document_http_error(exc)
+
+    @application.post("/api/v1/docs/reset", response_model=DocumentMutationResponse)
+    async def reset_documents(
+        request: Request,
+    ) -> DocumentMutationResponse:
+        """점검 모드 인증 후 모든 Overlay 변경 내역을 초기화하고 기본 공시로 원복한다."""
+        orch = _get_ready_orchestrator()
+        _enforce_document_write_guard(request, orch)
+        try:
+            return await orch.reset_documents()
+        except DocumentOverlayError as exc:
+            _raise_document_http_error(exc)
+
     @application.get("/api/v1/docs/{document_id}", response_model=DocumentResponse)
     async def get_document(document_id: str) -> DocumentResponse:
         """온디맨드 공시 원문 마크다운·메타데이터·섹션 목차를 조회한다."""
@@ -603,6 +758,50 @@ def create_app(
                 detail="공시 문서를 찾을 수 없습니다.",
             )
         return doc
+
+    @application.put("/api/v1/docs/{document_id}", response_model=DocumentMutationResponse)
+    async def update_document(
+        document_id: str,
+        payload: DocumentUpdateRequest,
+        request: Request,
+    ) -> DocumentMutationResponse:
+        """점검 모드 인증 후 기존 공시(Base ID 유지) 또는 신규 공시 본문·메타를 증분 수정한다."""
+        orch = _get_ready_orchestrator()
+        _enforce_document_write_guard(request, orch)
+        try:
+            return await orch.update_document(document_id, payload)
+        except DocumentOverlayError as exc:
+            _raise_document_http_error(exc)
+
+    @application.patch(
+        "/api/v1/docs/{document_id}/status",
+        response_model=DocumentMutationResponse,
+    )
+    async def set_document_status(
+        document_id: str,
+        payload: DocumentStatusRequest,
+        request: Request,
+    ) -> DocumentMutationResponse:
+        """점검 모드 인증 후 공시 문서의 게시/사용 중단 상태를 즉시 전환한다."""
+        orch = _get_ready_orchestrator()
+        _enforce_document_write_guard(request, orch)
+        try:
+            return await orch.set_document_status(document_id, payload.status)
+        except DocumentOverlayError as exc:
+            _raise_document_http_error(exc)
+
+    @application.delete("/api/v1/docs/{document_id}", response_model=DocumentMutationResponse)
+    async def delete_or_restore_document(
+        document_id: str,
+        request: Request,
+    ) -> DocumentMutationResponse:
+        """점검 모드 인증 후 신규 문서는 영구 삭제하고 수정·중단된 기본 공시는 원본으로 복원한다."""
+        orch = _get_ready_orchestrator()
+        _enforce_document_write_guard(request, orch)
+        try:
+            return await orch.delete_or_restore_document(document_id)
+        except DocumentOverlayError as exc:
+            _raise_document_http_error(exc)
 
     @application.get("/api/v1/companies", response_model=CompaniesResponse)
     async def list_companies() -> CompaniesResponse:

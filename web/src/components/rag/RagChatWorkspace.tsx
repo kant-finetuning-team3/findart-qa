@@ -1603,7 +1603,7 @@ export function RagChatWorkspace({
                     noValidate
                   >
                     <div
-                      className={`flex items-end gap-2 rounded-2xl border bg-white px-4 py-3 shadow-xs transition-colors focus-within:border-slate-500 ${
+                      className={`rounded-2xl border bg-white px-4 pt-3 pb-2.5 shadow-xs transition-colors focus-within:border-slate-500 ${
                         inputError ? "border-red-500" : "border-slate-300"
                       }`}
                     >
@@ -1639,46 +1639,49 @@ export function RagChatWorkspace({
                           }
                         }}
                         placeholder={inputPlaceholder}
-                        className="block max-h-[160px] min-h-[36px] flex-1 resize-none border-0 bg-transparent py-1 text-[15px] leading-relaxed text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                        className="block max-h-[160px] min-h-[32px] w-full resize-none border-0 bg-transparent text-[15px] leading-relaxed text-slate-900 placeholder:text-slate-400 focus:outline-none"
                       />
 
-                      {isRunning && onCancelRun ? (
-                        <button
-                          type="button"
-                          onClick={onCancelRun}
-                          className="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-slate-300 bg-slate-100 px-3 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-200"
-                        >
-                          <Square className="size-3 fill-current" aria-hidden="true" />
-                          <span>중단</span>
-                        </button>
-                      ) : (
-                        <button
-                          type="submit"
-                          disabled={isSendDisabled}
-                          style={isSendDisabled ? undefined : { backgroundColor: theme.accent }}
-                          className={`inline-flex min-h-9 shrink-0 items-center gap-1 rounded-xl px-3.5 text-xs font-semibold transition-colors ${
-                            isSendDisabled
-                              ? "cursor-not-allowed bg-slate-200 text-slate-400"
-                              : "cursor-pointer text-white hover:opacity-90"
-                          }`}
-                        >
-                          <span>전송</span>
-                          <ArrowUp className="size-3.5" aria-hidden="true" />
-                        </button>
-                      )}
+                      {inputError ? (
+                        <p role="alert" className="mt-1.5 text-xs font-medium text-red-700">
+                          {inputError}
+                        </p>
+                      ) : null}
+
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
+                          {composerControls}
+                        </div>
+                        {isRunning && onCancelRun ? (
+                          <button
+                            type="button"
+                            onClick={onCancelRun}
+                            className="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-slate-300 bg-slate-100 px-3 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-200"
+                          >
+                            <Square className="size-3 fill-current" aria-hidden="true" />
+                            <span>중단</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="submit"
+                            disabled={isSendDisabled}
+                            style={isSendDisabled ? undefined : { backgroundColor: theme.accent }}
+                            className={`inline-flex min-h-9 shrink-0 items-center gap-1 rounded-xl px-3.5 text-xs font-semibold transition-colors ${
+                              isSendDisabled
+                                ? "cursor-not-allowed bg-slate-200 text-slate-400"
+                                : "cursor-pointer text-white hover:opacity-90"
+                            }`}
+                          >
+                            <span>전송</span>
+                            <ArrowUp className="size-3.5" aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </form>
-                  {inputError ? (
-                    <p role="alert" className="mt-1.5 text-xs font-medium text-red-700">
-                      {inputError}
-                    </p>
-                  ) : null}
-                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 px-0.5 text-[11px] text-slate-400">
-                    <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-                      {composerControls}
-                      <span className="hidden sm:inline">Enter 전송 · Shift+Enter 줄바꿈</span>
-                    </div>
-                    <span className="hidden sm:inline">수록된 공시 원문 기준으로 안내합니다</span>
+                  <div className="mt-2 hidden items-center justify-between gap-2 px-1 text-[11px] text-slate-400 sm:flex">
+                    <span>Enter 전송 · Shift+Enter 줄바꿈</span>
+                    <span>수록된 공시 원문 기준으로 안내합니다</span>
                   </div>
                 </div>
               </footer>

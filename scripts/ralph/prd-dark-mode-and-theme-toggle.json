@@ -1,0 +1,74 @@
+{
+  "project": "findart-qa",
+  "branchName": "ralph/dark-mode-and-theme-toggle",
+  "sourcePrd": "tasks/prd-dark-mode-and-theme-toggle.md",
+  "description": "FinDart QA 시스템 기본 다크/라이트 모드, FOUC 방지 부트 스크립트, 현대적 헤더 ThemeToggle 팝오버, 딥 슬레이트-네이비 다크 팔레트 및 공용 RAG 블록·FinDart 전용 UI 전면 다크 대응",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "FinDart 다크 토큰(tokens.css·index.css·index.html), themeMode.ts·ThemeToggle 도입 및 Node 단위 테스트",
+      "description": "FinDart 사용자로서, 별도 설정 없이 내 OS의 다크/라이트 모드를 깜빡임 없이 자동으로 따르고 원할 때 헤더 아이콘 팝오버에서 시스템 설정/라이트/다크를 즉시 전환하고 싶다.",
+      "acceptanceCriteria": [
+        "web/index.html <head>에 FOUC 방지 동기 인라인 스크립트를 추가해 localStorage[\"kit-theme-mode\"]와 prefers-color-scheme을 평가하고 html .dark 클래스·data-theme-mode·data-resolved-theme·color-scheme을 즉시 적용한다(유효하지 않은 값/예외 시 \"system\" 폴백).",
+        "web/src/index.css에 @custom-variant dark (&:where(.dark, .dark *));을 선언하고 web/src/styles/tokens.css에 :root.dark 및 .dark[data-kit-theme=\"findart\"] 딥 슬레이트-네이비 다크 토큰(#0b1117/#111922/#16202b, #243242, #e6edf3, #56a8c8, #21536a)을 정의한다.",
+        "oraeweb-kit 계약과 동일한 web/src/components/rag/themeMode.ts 및 web/src/components/rag/ThemeToggle.tsx를 구현한다(Sun/Moon 현재 밝기 아이콘 트리거 + 시스템 설정/라이트/다크 3옵션 팝오버 메뉴, role=\"menu\"/menuitemradio, aria-checked, Escape/외부 클릭 닫기, ArrowUp/ArrowDown 탐색, OS 실시간 추종).",
+        "web/src/lib/theme-mode.test.ts 및 web/src/components/rag/ThemeToggle.test.tsx를 작성해 기본 system 해석, OS 분기, 스토리지 폴백, DOM 동기화 및 ThemeToggle ARIA/전환 계약을 검증하고 통과시킨다.",
+        "Typecheck passes"
+      ],
+      "priority": 1,
+      "tier": "standard",
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-002",
+      "title": "공용 RAG 블록 6종 및 web/src/components/ui/* 다크모드 포팅 + RagChatWorkspace 헤더 ThemeToggle 기본 통합",
+      "description": "FinDart 공시 챗봇 사용자로서, 채팅 화면·사이드바·입력창·마크다운 재무표·인용 트리·원문 패널·공시 문서 스튜디오·사용 안내 모달 전체가 다크 모드에서 일관된 딥 슬레이트-네이비 톤으로 표시되길 원한다.",
+      "acceptanceCriteria": [
+        "web/src/components/rag/types.ts 및 index.ts에 RagThemeConfig의 선택적 accentFill·dark 필드와 RAG_THEME_PRESETS.navy(딥 슬레이트-네이비 다크 쌍)/forest 다크 쌍 및 테마 심볼 re-export를 반영한다.",
+        "web/src/components/rag/RagChatWorkspace.tsx에 --rag-* CSS 변수 스코프 주입과 헤더 우측 끝(사용 안내 옆) ThemeToggle 기본 내장(enableThemeToggle = true)을 적용하면서 기존 FinDart 전용 확장 props(submitDisabled, statusBanner, headerExtra, headerSubBar, composerControls 내부 툴바, renderTurnFooter, renderSourcePanel, citationGroupBy, citationNumbering)를 100% 보존한다.",
+        "RagMarkdown.tsx(재무표·넓은 표 우측 스크롤 페이드/힌트 배지·연속 하이라이트 밴드 다크 고대비 포함), RagCitationTree.tsx, RagSourcePanel.tsx, RagDocumentStudio.tsx, RagUsageGuideDialog.tsx 및 web/src/components/ui/{badge,button,card,input}.tsx 전체에 다크 모드를 적용한다.",
+        "npm --prefix web test(Tailwind v4 line-clamp-* + block 병용 금지 회귀 가드 포함)가 모두 통과한다.",
+        "Typecheck passes",
+        "Build passes"
+      ],
+      "priority": 2,
+      "tier": "hard",
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-003",
+      "title": "FinDart 전용 UI 6종 전면 다크모드 적용 및 DESIGN.md 다크 토큰 문서화",
+      "description": "일반 사용자와 점검 모드 담당자로서, Thinking 알약 칩·답변 상태 배지·형제 발췌 점프 칩·점검 모드 드로어·PIN 모달까지 FinDart 전용 화면 전반이 다크 모드에서 자연스럽게 보이길 원한다.",
+      "acceptanceCriteria": [
+        "web/src/components/FindartChatPortal.tsx의 점검 모드 버튼, headerSubBar, 준비 상태 배너, 답변 상태 배지 6종, 오류/중단 안내에 다크 모드 고대비 스타일을 적용한다.",
+        "web/src/components/FindartSourcePanel.tsx의 패널 헤더, 형제 발췌 점프 칩, 연속 하이라이트 밴드, 온디맨드 로딩/오류 상태에 다크 모드를 적용한다.",
+        "web/src/components/DiagnosticsDrawer.tsx, LatencyDetails.tsx, DebugPinDialog.tsx 및 ThinkingPresetToggle.tsx(다크 ON/OFF 알약 칩 톤)에 다크 모드를 적용하고 ThinkingPresetToggle.test.tsx 포함 전체 web 테스트가 통과한다.",
+        "DESIGN.md의 1. Color Tokens 섹션에 FinDart 딥 슬레이트-네이비 다크 모드 토큰 표와 시스템 기본 추종·대비율(>= 4.5:1) 기준을 추가한다.",
+        "Typecheck passes",
+        "Build passes"
+      ],
+      "priority": 3,
+      "tier": "standard",
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-004",
+      "title": "다크/라이트/시스템 모드 Playwright E2E 스모크 추가 및 전체 검증(make check)",
+      "description": "팀 개발자로서, OS 다크/라이트 추종, 헤더 팝오버 전환, 새로고침 영속화, 기존 localStorage 대화·runToken 격리, 데스크톱/모바일 무오버플로가 자동화된 E2E와 전체 게이트에서 지속적으로 검증되길 원한다.",
+      "acceptanceCriteria": [
+        "tests_service/test_e2e_demo_smoke.py에 OS prefers-color-scheme 다크/라이트 자동 추종, 헤더 ThemeToggle 팝오버 3옵션 전환 및 reload 영속화, 다크 모드 1440x1080 및 390x844 무오버플로·콘솔 오류 0건·기존 대화/runToken localStorage 비저장 유지 검증을 추가한다.",
+        "루트 전체 검증 명령 make check가 통과한다.",
+        "REQUIRE_E2E=1 make test-e2e가 통과한다.",
+        "Typecheck passes",
+        "Build passes"
+      ],
+      "priority": 4,
+      "tier": "standard",
+      "passes": false,
+      "notes": ""
+    }
+  ]
+}

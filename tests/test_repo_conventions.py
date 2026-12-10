@@ -18,6 +18,29 @@ ROOT = Path(__file__).resolve().parents[1]
 _MARKDOWN_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 _HEADING_LINE_RE = re.compile(r"^#{1,6}\s+(.+?)\s*#*$")
 _FENCE_LINE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+_INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
+# README·아키텍처 문서 본문에 누수되면 안 되는 CSS/Tailwind/DOM·픽셀 구현 토큰 정규식
+_CSS_UTILITY_RE = re.compile(
+    r"(?:"
+    r"\b(?:min|max)-[hw]-(?:\d+|\[[^\]]+\])"
+    r"|-?m[xytrbl]?-\d+"
+    r"|\bp[xytrbl]?-\[\d+px\]"
+    r"|\bborder-[trbl]-\[\d+px\]"
+    r"|\bword-break\s*:\s*keep-all\b|\bkeep-all\b"
+    r"|\bselect-none\b"
+    r"|\bline-clamp-\d+\b"
+    r"|scrollIntoView\("
+    r"|data-active-highlight"
+    r"|block:\s*[\"']start[\"']"
+    r")"
+)
+_PIXEL_VALUE_RE = re.compile(r"\b\d{2,4}px\b")
+# README 본문에서 금지하는 깊은 내부 구현 모듈 경로 정규식
+_DEEP_INTERNAL_PATH_RE = re.compile(
+    r"`(?:web/src|frontend/src|client/src|src/[a-zA-Z0-9_-]+)/[^`\s]+\.(?:py|ts|tsx|js|jsx|css)`"
+)
+_MAX_README_PARAGRAPH_CHARS = 420
+_MAX_README_PARAGRAPH_CODE_TOKENS = 9
 _HANGUL_RE = re.compile(r"[가-힣]")
 _ASCII_WORD_RE = re.compile(r"\b[A-Za-z]{3,}\b")
 _DIRECTIVE_PREFIXES = ("noqa", "type:", "fmt:", "pylint:", "pragma:")
@@ -226,6 +249,118 @@ def _strip_fenced_code_blocks(text: str) -> str:
         if not in_fence:
             out.append(line)
     return "\n".join(out)
+
+
+def _strip_fenced_code_blocks_preserve_lines(text: str) -> str:
+    """펜스 코드 블록 내부를 빈 줄로 치환해 원본 줄 번호를 유지한다."""
+    out: list[str] = []
+    in_fence = False
+    fence_char = ""
+    fence_len = 0
+    for line in text.splitlines():
+        match = _FENCE_LINE_RE.match(line)
+        if match:
+            token = match.group(1)
+            stripped = line.strip()
+            if not in_fence:
+                in_fence = True
+                fence_char = token[0]
+                fence_len = len(token)
+                out.append("")
+                continue
+            if (
+                token[0] == fence_char
+                and len(token) >= fence_len
+                and stripped == fence_char * len(stripped)
+            ):
+                in_fence = False
+                out.append("")
+                continue
+        out.append("" if in_fence else line)
+    return "\n".join(out)
+
+
+def _iter_markdown_prose_paragraphs(text: str) -> list[tuple[int, str]]:
+    """코드 블록·표·목록·헤딩·인용문을 제외한 일반 산문 문단과 시작 줄 번호를 추출한다."""
+    clean = _strip_fenced_code_blocks_preserve_lines(text)
+    paragraphs: list[tuple[int, str]] = []
+    buf: list[str] = []
+    start_line = 0
+
+    def _flush() -> None:
+        nonlocal buf, start_line
+        if buf:
+            paragraphs.append((start_line, " ".join(s.strip() for s in buf)))
+            buf = []
+            start_line = 0
+
+    for lineno, raw in enumerate(clean.splitlines(), start=1):
+        stripped = raw.strip()
+        if not stripped:
+            _flush()
+            continue
+        if (
+            stripped.startswith("#")
+            or stripped.startswith("|")
+            or stripped.startswith(">")
+            or stripped.startswith("<!--")
+            or re.match(r"^(?:[-*+]|\d+\.)\s+", stripped)
+            or re.match(r"^[-*_]{3,}$", stripped)
+        ):
+            _flush()
+            continue
+        if not buf:
+            start_line = lineno
+        buf.append(stripped)
+    _flush()
+    return paragraphs
+
+
+def _find_readme_hygiene_violations(
+    text: str,
+    *,
+    max_paragraph_chars: int = _MAX_README_PARAGRAPH_CHARS,
+    max_paragraph_code_tokens: int = _MAX_README_PARAGRAPH_CODE_TOKENS,
+) -> list[str]:
+    """README.md의 벽 텍스트·인라인 코드 과밀·CSS/픽셀·내부 구현 경로 누수를 탐지한다."""
+    violations: list[str] = []
+    for start_line, para in _iter_markdown_prose_paragraphs(text):
+        if len(para) > max_paragraph_chars:
+            violations.append(
+                f"L{start_line} [wall-of-text] 단일 문단 {len(para)}자 "
+                f"(상한 {max_paragraph_chars}자)"
+            )
+        code_tokens = _INLINE_CODE_RE.findall(para)
+        if len(code_tokens) >= max_paragraph_code_tokens:
+            violations.append(
+                f"L{start_line} [dense-code] 인라인 코드 토큰 {len(code_tokens)}개 "
+                f"(허용 기준 {max_paragraph_code_tokens}개 미만)"
+            )
+
+    clean = _strip_fenced_code_blocks_preserve_lines(text)
+    for lineno, line in enumerate(clean.splitlines(), start=1):
+        css_hits = _CSS_UTILITY_RE.findall(line)
+        px_hits = _PIXEL_VALUE_RE.findall(line)
+        if css_hits or px_hits:
+            tokens = ", ".join(dict.fromkeys(css_hits + px_hits))
+            violations.append(f"L{lineno} [ui-tmi] {tokens}")
+        deep_hits = _DEEP_INTERNAL_PATH_RE.findall(line)
+        if deep_hits:
+            violations.append(f"L{lineno} [internal-path] {', '.join(deep_hits)}")
+    return violations
+
+
+def _find_architecture_ui_leak_violations(text: str) -> list[str]:
+    """docs/architecture.md 본문의 CSS/Tailwind 유틸리티 및 픽셀 구현 누수를 탐지한다."""
+    violations: list[str] = []
+    clean = _strip_fenced_code_blocks_preserve_lines(text)
+    for lineno, line in enumerate(clean.splitlines(), start=1):
+        css_hits = _CSS_UTILITY_RE.findall(line)
+        px_hits = _PIXEL_VALUE_RE.findall(line)
+        if css_hits or px_hits:
+            tokens = ", ".join(dict.fromkeys(css_hits + px_hits))
+            violations.append(f"L{lineno} [ui-tmi] {tokens}")
+    return violations
 
 
 def _extract_markdown_heading_slugs(text: str) -> set[str]:
@@ -1048,6 +1183,87 @@ class RepositoryConventionsTest(unittest.TestCase):
         self.assertEqual(
             _collect_ci_run_commands(sample_ci),
             ["uv run ruff check src scripts tests tests_service", "npm --prefix web test"],
+        )
+
+    def test_doc_hygiene_guardrails_detect_synthetic_violations_and_enforce_docs(self):
+        """문서 위생 검사 헬퍼가 합성 위반을 정확히 탐지하고 실제 README·아키텍처 문서가 위반 0건인지 검증한다."""
+        # 1) 합성 위반 샘플: 장문 벽 텍스트(420자 초과)
+        wall_sample = "# 제목\n\n" + ("공시 요약 문장입니다. " * 40) + "\n"
+        wall_hits = _find_readme_hygiene_violations(wall_sample)
+        self.assertTrue(
+            any("[wall-of-text]" in item for item in wall_hits),
+            f"장문 벽 텍스트를 탐지하지 못했습니다: {wall_hits}",
+        )
+
+        # 2) 합성 위반 샘플: 단일 문단 인라인 코드 과밀(9개 이상)
+        dense_sample = "# 제목\n\n" + " ".join(f"`tok{i}`" for i in range(9)) + " 설명입니다.\n"
+        dense_hits = _find_readme_hygiene_violations(dense_sample)
+        self.assertTrue(
+            any("[dense-code]" in item for item in dense_hits),
+            f"인라인 코드 과밀 문단을 탐지하지 못했습니다: {dense_hits}",
+        )
+
+        # 3) 합성 위반 샘플: README 본문 CSS 유틸리티·픽셀 및 깊은 내부 구현 경로 누수
+        readme_leak_sample = (
+            "# 제목\n\n"
+            "- 버튼 높이는 `min-h-10`과 `390px` 뷰포트를 기준으로 `-mx-4` 여백을 둔다.\n"
+            "- 세부 파서는 `web/src/components/rag/markdownParser.ts`와 "
+            "`src/service/orchestrator.py`에 구현한다.\n"
+        )
+        readme_leak_hits = _find_readme_hygiene_violations(readme_leak_sample)
+        self.assertTrue(
+            any("[ui-tmi]" in item for item in readme_leak_hits),
+            f"README CSS/픽셀 누수를 탐지하지 못했습니다: {readme_leak_hits}",
+        )
+        self.assertTrue(
+            any("[internal-path]" in item for item in readme_leak_hits),
+            f"README 깊은 내부 구현 경로 누수를 탐지하지 못했습니다: {readme_leak_hits}",
+        )
+
+        # 4) 합성 위반 샘플: docs/architecture.md 본문 CSS 유틸리티·픽셀·DOM 구현 누수
+        arch_leak_sample = (
+            "## 계약\n\n"
+            "- 패널은 `border-l-[3px]` 스타일과 `540px` 너비로 `scrollIntoView(` 호출을 수행한다.\n"
+        )
+        arch_leak_hits = _find_architecture_ui_leak_violations(arch_leak_sample)
+        self.assertTrue(
+            any("[ui-tmi]" in item for item in arch_leak_hits),
+            f"아키텍처 문서 CSS/픽셀 누수를 탐지하지 못했습니다: {arch_leak_hits}",
+        )
+
+        # 5) 정상 샘플: 펜스 코드 블록 내부나 간결한 산문은 오탐 없이 통과해야 한다
+        clean_sample = (
+            "# 프로젝트\n\n"
+            "간결한 온보딩 요약과 `make dev` 명령을 안내합니다.\n\n"
+            "```text\n"
+            "web/src/App.tsx  # 코드 블록 내부 트리는 허용\n"
+            "390px min-h-10\n"
+            "```\n"
+        )
+        self.assertEqual(_find_readme_hygiene_violations(clean_sample), [])
+        self.assertEqual(_find_architecture_ui_leak_violations(clean_sample), [])
+
+        # 6) 실제 저장소 README.md 및 docs/architecture.md 위반 0건 단언
+        readme_path = ROOT / "README.md"
+        arch_path = ROOT / "docs" / "architecture.md"
+        self.assertTrue(readme_path.is_file(), "루트 README.md가 필요합니다")
+        self.assertTrue(arch_path.is_file(), "docs/architecture.md가 필요합니다")
+
+        readme_violations = _find_readme_hygiene_violations(readme_path.read_text(encoding="utf-8"))
+        self.assertEqual(
+            readme_violations,
+            [],
+            "README.md 문서 위생 위반이 발견되었습니다:\n" + "\n".join(readme_violations),
+        )
+
+        arch_violations = _find_architecture_ui_leak_violations(
+            arch_path.read_text(encoding="utf-8")
+        )
+        self.assertEqual(
+            arch_violations,
+            [],
+            "docs/architecture.md CSS/픽셀 구현 누수가 발견되었습니다:\n"
+            + "\n".join(arch_violations),
         )
 
 

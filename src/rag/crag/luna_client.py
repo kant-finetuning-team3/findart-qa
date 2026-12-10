@@ -10,17 +10,10 @@ import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Literal
-from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field
 
-_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
-
-
-def _is_loopback_url(url: str) -> bool:
-    """URL 호스트가 로컬 루프백(127.0.0.1/localhost/::1)인지 판별한다."""
-    host = (urlparse(url).hostname or "").strip().lower()
-    return host in _LOOPBACK_HOSTS
+from src.evaluation import is_loopback_url
 
 
 class StageAPlan(BaseModel):
@@ -185,7 +178,7 @@ class LunaClient:
                 if resolved_base_url:
                     resolved_base_url_str = str(resolved_base_url)
                     client_kwargs["base_url"] = resolved_base_url_str
-                    if _is_loopback_url(resolved_base_url_str):
+                    if is_loopback_url(resolved_base_url_str):
                         # 로컬 루프백 서버 호출은 시스템 HTTP_PROXY 영향을 받지 않도록 trust_env=False를 적용한다.
                         client_kwargs["http_client"] = httpx.Client(trust_env=False)
                 self._client = OpenAI(**client_kwargs)

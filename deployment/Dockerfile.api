@@ -44,7 +44,9 @@ RUN if [ "$INSTALL_DENSE_LOCAL" = "true" ]; then \
     fi
 
 COPY src/ ./src/
-COPY configs/ ./configs/
+COPY configs/service/ ./configs/service/
+COPY configs/sft-baseline/ ./configs/sft-baseline/
+COPY configs/sft-postthink/ ./configs/sft-postthink/
 
 RUN if [ "$INSTALL_DENSE_LOCAL" = "true" ]; then \
         uv sync --locked --no-dev --extra service --extra dense-local; \

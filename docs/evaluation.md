@@ -37,8 +37,8 @@
 - SFT 전후 효과를 측정하는 최종 RAG 비교는 문항당 검색을 한 번 실행해 모델에 실제로 전달하는 지문과 순서를 확정한 뒤(`scripts/prepare_rag_eval.py build-inputs`), 기본 모델과 SFT 모델이 그 입력을 함께 사용한다. 모델 입력에 포함된 문서 제목 헤더(`문서 제목: ...`)는 `predictions.jsonl`의 `contexts[i]["text"]`에도 동일하게 포함해 Judge와 모델의 관측 입력을 일치시킨다.
 - RAG 평가 해석 시 공식 전체 분모 점수 외에 `score.json`/`comparison.json`의 `rag_breakdown`(회수율 · 근거충분 독해율 · 근거부족 무환각 기권율)과 `clean_subset`(원천 헤더 절단 불능 문항 제외 집계)을 함께 확인해 검색 한계와 독해·환각 억제 효과를 분리 판독한다.
 - Judge 모델이나 채점 기준이 바뀌면 저장한 기준·후보 답변을 모두 새 설정으로 다시 채점한다.
-- 실행 ID마다 아래 메타데이터를 연결한다:
-  - 코드 커밋, 데이터·문항 목록 버전 및 ID 해시
-  - 색인·검색 설정과 문맥 조립·프롬프트·생성 설정
-  - 기본 모델 리비전, 사용한 SFT 어댑터 버전, Judge 모델·리비전 및 채점 기준 버전
+- 실행 ID마다 공용 `src.evaluation.build_run_metadata()`(`src/evaluation/io.py`) 계약에 따라 아래 메타데이터를 기록·연결한다(`packet.json`의 최상위 `run_metadata`, `scripts/prepare_rag_eval.py` 매니페스트, 개인 실험 `run.json` 공통):
+  - `run_id`, `created_at_utc`, `code_commit`(`current_git_commit()`), 데이터·문항 목록 버전 및 `ids_sha256`
+  - 색인·검색 설정(`corpus_sha256`, `bm25_k1`, `bm25_b` 등)과 문맥 조립·프롬프트·생성 설정
+  - `model_meta`(기본 모델 리비전, 사용한 SFT 어댑터 버전) 및 Judge 모델·리비전·채점 기준 버전
 - Langfuse에 실험을 기록할 때는 **Dataset(고정 문항 집합) → Experiment Run(설정/체크포인트 1개) → Trace(문항 처리 1건)** 계층을 사용하며, 점수는 `findart_grade`, `findart_coverage`, `findart_grounding` 이름과 채점 버전을 `trace_id`에 연결한다. ([Langfuse Score SDK](https://langfuse.com/docs/evaluation/evaluation-methods/scores-via-sdk))

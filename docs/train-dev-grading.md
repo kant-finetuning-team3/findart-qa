@@ -1,12 +1,12 @@
 # 공통 채점 CLI 안내 (`scripts/evaluate.py`)
 
-팀원이 저장한 모델 답변 JSONL을 [공통 채점 기준](judge.md)에 맞춰 로컬(Bash/WSL, Python 3.10+)에서 채점·비교하는 실행 절차다.
+팀원이 저장한 모델 답변 JSONL을 [공통 채점 기준](judge.md)에 맞춰 로컬(Bash/WSL, Python 3.12)에서 채점·비교하는 실행 절차다.
 
 ## 1. 데이터와 채점표 검증
 
 ```bash
-python3 scripts/prepare_findart.py
-python3 scripts/evaluate.py check-key
+uv run python scripts/prepare_findart.py
+uv run python scripts/evaluate.py check-key
 ```
 
 공통 채점표에는 고유 문항 `13,315`개, 공시 지문 `905`개, 필수 사실 `22,643`개가 있다. `check-key`는 준비된 후보와 문항 ID·질문·지문·근거 행을 대조하고 Train/Dev와 Test의 ID·지문 겹침을 검사한다. `human_reviewed`는 채점표에 검토자가 기록된 문항 수다.
@@ -30,8 +30,8 @@ E=data/evaluation/dev-run-01
 mkdir -p "$E"
 printf '%s\n' '[1, 2]' > "$E/dev-ids.json"
 KEY="$E/dev-key.json"
-python3 scripts/evaluate.py select-key --split dev --ids "$E/dev-ids.json" --out "$KEY"
-python3 scripts/evaluate.py check-key --key "$KEY"
+uv run python scripts/evaluate.py select-key --split dev --ids "$E/dev-ids.json" --out "$KEY"
+uv run python scripts/evaluate.py check-key --key "$KEY"
 ```
 
 - `--ids`를 생략할 때 기본 세트:
@@ -46,17 +46,17 @@ python3 scripts/evaluate.py check-key --key "$KEY"
 
 ```bash
 # 개인 무누수 RAG Dev 세트 추출(Test·Calibration 및 팀 합의 v14 학습 공시 그룹 자동 격리)
-python3 scripts/prepare_rag_eval.py select-dev-ids \
+uv run python scripts/prepare_rag_eval.py select-dev-ids \
   --exclude-ids configs/sft-postthink/v14_train_ids.json \
   --count 120 --seed 20261208 --max-per-group 5 \
   --out data/experiments/<github-id>/my-rag-dev-120.json
 
 # 고정 RAG 평가 입력(top1_p0 + top3_multidoc) 생성
-python3 scripts/prepare_rag_eval.py build-inputs \
+uv run python scripts/prepare_rag_eval.py build-inputs \
   --split dev --ids data/experiments/<github-id>/my-rag-dev-120.json --preset both
 
 # 최종 RAG Test 200 입력 생성(--ids 생략 시 configs/evaluation/v1/sets/test-200.json 자동 사용)
-python3 scripts/prepare_rag_eval.py build-inputs --split test --preset both
+uv run python scripts/prepare_rag_eval.py build-inputs --split test --preset both
 ```
 
 ## 3. 모델 답변 저장
@@ -78,12 +78,12 @@ python3 scripts/prepare_rag_eval.py build-inputs --split test --preset both
 `JUDGE_URL`(전체 `/v1/chat/completions` 주소), `JUDGE_MODEL`, `JUDGE_REVISION`을 설정하고, 인증이 필요하면 `FINDART_JUDGE_TOKEN` 환경변수를 지정한다.
 
 ```bash
-python3 scripts/evaluate.py prepare --mode rag --key "$KEY" \
+uv run python scripts/evaluate.py prepare --mode rag --key "$KEY" \
   --predictions "$E/predictions.jsonl" --out "$E/packet.json"
-python3 scripts/evaluate.py judge --packet "$E/packet.json" \
+uv run python scripts/evaluate.py judge --packet "$E/packet.json" \
   --endpoint "$JUDGE_URL" --model "$JUDGE_MODEL" --revision "$JUDGE_REVISION" \
   --out "$E/judge.json"
-python3 scripts/evaluate.py score --packet "$E/packet.json" \
+uv run python scripts/evaluate.py score --packet "$E/packet.json" \
   --reviews "$E/judge.json" --out "$E/score.json"
 ```
 
@@ -94,20 +94,20 @@ python3 scripts/evaluate.py score --packet "$E/packet.json" \
 
 ```bash
 # 보정 패널을 앵커(6)와 Hold-out 검증셋(나머지)으로 겹치지 않게 분리
-python3 scripts/evaluate.py split-anchors \
+uv run python scripts/evaluate.py split-anchors \
   --panel "$E/human_panel.json" \
   --anchors-out "$E/anchors.json" --eval-out "$E/eval_panel.json"
 
 # pure_llm 모드로 채점 및 점수 산출
-python3 scripts/evaluate.py judge --packet "$E/packet.json" \
+uv run python scripts/evaluate.py judge --packet "$E/packet.json" \
   --judge-mode pure_llm --anchors "$E/anchors.json" \
   --endpoint "$JUDGE_URL" --model "$JUDGE_MODEL" --revision "$JUDGE_REVISION" \
   --out "$E/pure.judge.json"
-python3 scripts/evaluate.py score --packet "$E/packet.json" \
+uv run python scripts/evaluate.py score --packet "$E/packet.json" \
   --reviews "$E/pure.judge.json" --out "$E/pure.score.json"
 
 # Hold-out 보정 패널 대비 일치율·Cohen's κ·게이트 통과 여부 검증
-python3 scripts/evaluate.py calibrate --panel "$E/eval_panel.json" \
+uv run python scripts/evaluate.py calibrate --panel "$E/eval_panel.json" \
   --score "$E/pure.score.json" --strict-gate --out "$E/cal_report.json"
 ```
 
@@ -116,7 +116,7 @@ python3 scripts/evaluate.py calibrate --panel "$E/eval_panel.json" \
 어댑터만 바꾼 SFT 비교는 `--scope sft`, 검색·프롬프트까지 바꾼 비교는 `--scope pipeline`을 사용한다.
 
 ```bash
-python3 scripts/evaluate.py compare \
+uv run python scripts/evaluate.py compare \
   --base "$E/base.score.json" \
   --candidate "$E/sft.score.json" \
   --scope sft --out "$E/comparison.json"
@@ -125,10 +125,10 @@ python3 scripts/evaluate.py compare \
 `review_needed.question_ids`나 팀원이 제보한 문항(`issues.json`, 정수 ID 배열)이 있으면 사후 검토 시트를 생성·작성한 뒤 `--human`으로 반영한다.
 
 ```bash
-python3 scripts/evaluate.py human-sheet --packet "$E/sft.packet.json" --ids "$E/issues.json" --out "$E/sft.human.json"
+uv run python scripts/evaluate.py human-sheet --packet "$E/sft.packet.json" --ids "$E/issues.json" --out "$E/sft.human.json"
 # 시트 작성 규약(reviewed_by, reason, grade, coverage, grounding, evidence)은 docs/judge.md 참고
-python3 scripts/evaluate.py score --packet "$E/sft.packet.json" --reviews "$E/sft.judge.json" --human "$E/sft.human.json" --out "$E/sft.corrected.score.json"
-python3 scripts/evaluate.py compare --base "$E/base.score.json" --candidate "$E/sft.corrected.score.json" --scope sft --out "$E/corrected-comparison.json"
+uv run python scripts/evaluate.py score --packet "$E/sft.packet.json" --reviews "$E/sft.judge.json" --human "$E/sft.human.json" --out "$E/sft.corrected.score.json"
+uv run python scripts/evaluate.py compare --base "$E/base.score.json" --candidate "$E/sft.corrected.score.json" --scope sft --out "$E/corrected-comparison.json"
 ```
 
 - 나중에 다른 문항을 추가 정정할 때는 `--human`을 반복해 이전 시트와 새 시트를 함께 전달한다. 같은 문항을 다시 고치면 최신 시트 하나만 전달한다. 직접 수작업으로만 채점할 때는 `score`에 `--reviews` 없이 `--human`만 전달할 수 있다.

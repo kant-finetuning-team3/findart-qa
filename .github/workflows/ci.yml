@@ -58,3 +58,6 @@ jobs:
 
       - name: Run mock HF endpoint verifier
         run: uv run python scripts/verify_live_hf_endpoint.py --mock-local
+
+      # 참고: `uv run python scripts/evaluate.py check-key`는 Git에서 제외되는 대용량
+      # `data/prepared/` 원천 데이터셋을 필요로 하므로 CI에서는 생략하고 로컬 `make check`에서 검증한다.

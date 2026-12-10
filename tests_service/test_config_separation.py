@@ -479,17 +479,49 @@ class ServiceConfigSeparationTest(unittest.TestCase):
             for line in copy_lines
             if line
             in {
-                "COPY configs/ ./configs/",
-                "COPY configs/ /app/configs/",
                 "COPY configs/service ./configs/service",
+                "COPY configs/service/ ./configs/service/",
                 "COPY configs/service /app/configs/service",
+                "COPY configs/service/ /app/configs/service/",
             }
         ]
         self.assertEqual(
             len(matching),
             1,
-            f"Dockerfile.api에 configs 복사 지시어가 중복 없이 정확히 1개 있어야 합니다: {copy_lines}",
+            f"Dockerfile.api에 configs/service 복사 지시어가 중복 없이 정확히 1개 있어야 합니다: {copy_lines}",
         )
+        self.assertNotIn("COPY configs/ ./configs/", copy_lines)
+        self.assertNotIn("COPY configs/ /app/configs/", copy_lines)
+        self.assertTrue(
+            any("configs/sft-baseline" in line for line in copy_lines),
+            f"Dockerfile.api에 configs/sft-baseline 복사가 누락되었습니다: {copy_lines}",
+        )
+        self.assertTrue(
+            any("configs/sft-postthink" in line for line in copy_lines),
+            f"Dockerfile.api에 configs/sft-postthink 복사가 누락되었습니다: {copy_lines}",
+        )
+
+    def test_deployment_loopback_healthchecks_bypass_proxy(self) -> None:
+        """compose.production.yaml과 deploy_my_cloud.sh의 루프백 헬스체크는 ProxyHandler({})로 프록시를 우회해야 한다."""
+        expected_expr = (
+            "urllib.request.build_opener(urllib.request.ProxyHandler({}))."
+            "open('http://127.0.0.1:8000/api/health/ready', timeout=5)"
+        )
+        compose_text = (REPO_ROOT / "deployment" / "compose.production.yaml").read_text(
+            encoding="utf-8"
+        )
+        deploy_sh_text = (REPO_ROOT / "deployment" / "deploy_my_cloud.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(expected_expr, compose_text)
+        self.assertIn(expected_expr, deploy_sh_text)
+
+    def test_makefile_check_includes_verify_hf_mock(self) -> None:
+        """Makefile의 check 타깃은 verify-hf-mock을 포함해야 한다."""
+        makefile_text = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
+        check_lines = [line for line in makefile_text.splitlines() if line.startswith("check:")]
+        self.assertEqual(len(check_lines), 1)
+        self.assertIn("verify-hf-mock", check_lines[0])
 
     def test_load_llm_only_uses_base_yaml_and_requires_only_hf_call_token(self) -> None:
         """ServiceSettings.load_llm_only()는 프로파일 비밀 없이 base.yaml과 HF_CALL_TOKEN만으로 로드되어야 한다."""

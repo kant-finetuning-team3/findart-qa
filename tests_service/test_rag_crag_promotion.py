@@ -478,6 +478,52 @@ class RagCragPromotionTest(unittest.TestCase):
             self.assertNotIn("http_client", captured_kwargs[1])
             self.assertEqual(mock_httpx_client.call_count, 0)
 
+    def test_build_dense_encoder_ignores_dense_backend_env(self):
+        """build_dense_encoder는 비표준 DENSE_BACKEND 환경변수를 무시하고 명시 인자·dense_cfg만 사용한다."""
+        fake_st_cls = MagicMock()
+        fake_model = MagicMock()
+        fake_model.get_embedding_dimension.return_value = 4
+        fake_st_cls.return_value = fake_model
+
+        fake_torch = SimpleNamespace(
+            cuda=SimpleNamespace(is_available=lambda: False),
+            float32="torch.float32",
+            bfloat16="torch.bfloat16",
+        )
+        fake_st_mod = SimpleNamespace(SentenceTransformer=fake_st_cls)
+
+        with (
+            patch.dict(os.environ, {"DENSE_BACKEND": "openai"}),
+            patch.dict(sys.modules, {"torch": fake_torch, "sentence_transformers": fake_st_mod}),
+        ):
+            enc = build_dense_encoder({"model": "nlpai-lab/KURE-v3", "dimensions": 4}, device="cpu")
+            self.assertIsInstance(enc, KureEncoder)
+
+    def test_shared_modules_reuse_evaluation_is_loopback_url(self):
+        """encoders, luna_client, llm_client는 중복 루프백 판별 함수 없이 src.evaluation.is_loopback_url을 재사용한다."""
+        repo_root = Path(__file__).resolve().parents[1]
+        for rel_path in (
+            "src/rag/crag/encoders.py",
+            "src/rag/crag/luna_client.py",
+            "src/service/llm_client.py",
+        ):
+            source = (repo_root / rel_path).read_text(encoding="utf-8")
+            self.assertNotIn("_LOOPBACK_HOSTS", source, f"{rel_path}에 중복 _LOOPBACK_HOSTS 존재")
+            self.assertNotIn(
+                "def _is_loopback_url", source, f"{rel_path}에 중복 _is_loopback_url 존재"
+            )
+            self.assertIn("is_loopback_url", source, f"{rel_path}에서 is_loopback_url 미참조")
+
+    def test_service_package_reexports_thread_diagnostics_response(self):
+        """src.service 패키지는 ThreadDiagnosticsResponse를 import 및 __all__로 공개 재노출해야 한다."""
+        import src.service as service_pkg
+        from src.service.schemas import ThreadDiagnosticsResponse
+
+        self.assertIn("ThreadDiagnosticsResponse", service_pkg.__all__)
+        self.assertIs(
+            getattr(service_pkg, "ThreadDiagnosticsResponse", None), ThreadDiagnosticsResponse
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

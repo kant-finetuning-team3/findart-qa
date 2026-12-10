@@ -36,7 +36,7 @@
 Oracle 프롬프트·생성 설정 실험은 같은 200개 ID와 같은 채점 설정으로 후보를 채점합니다. Release의 `score.common-200.json`과 후보 점수를 아래 경로에 두면 개선·회귀·보류 문항을 확인할 수 있습니다. 다른 Judge나 채점표를 쓸 경우에는 저장한 양쪽 답변을 같은 설정으로 다시 채점합니다. [채점 방법](../docs/judge.md)
 
 ```bash
-python3 scripts/evaluate.py compare \
+uv run python scripts/evaluate.py compare \
   --base data/evaluation/score.common-200.json \
   --candidate data/evaluation/candidate.score.json \
   --scope pipeline --out data/evaluation/comparison.json

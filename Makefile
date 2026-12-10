@@ -74,7 +74,7 @@ test: web-build ## 전체 테스트 실행 (web/dist 빌드 선행 + 공용 회�
 test-e2e: web-build ## Playwright 브라우저 E2E 스모크 강제 실행 (FINDART_REQUIRE_E2E=1)
 	FINDART_REQUIRE_E2E=1 uv run python -m unittest tests_service/test_e2e_demo_smoke.py -v
 
-check: lint web-build ## 전체 검증 (Ruff 린트·포맷 + 프론트 타입체크·빌드 + 전체 테스트 + 채점표 무결성)
+check: lint web-build verify-hf-mock ## 전체 검증 (Ruff 린트·포맷 + 프론트 타입체크·빌드 + 모의 HF 검증 + 전체 테스트 + 채점표 무결성)
 	npm --prefix web run typecheck
 	uv run python -m unittest discover -s tests -v
 	uv run python -m unittest discover -s tests_service -v

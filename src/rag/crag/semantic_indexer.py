@@ -432,6 +432,162 @@ class SemanticStructureDB:
         scored.sort(key=lambda pair: (-pair[0], pair[1]))
         return [self.get_doc_card(did) for _, did in scored[:limit]]
 
+    @classmethod
+    def from_sqlite(
+        cls,
+        catalog: StructureCatalog,
+        db_path: Path | str,
+    ) -> SemanticStructureDB:
+        """지정 경로의 유효한 시맨틱 SQLite에서 외부 API 호출 없이 태그를 즉시 로드한다."""
+        path = Path(db_path)
+        validate_semantic_sqlite(path)
+
+        table_tags_by_doc: dict[str, list[TableSemanticTag]] = {}
+        tags_by_doc: dict[str, tuple[DocumentSemanticTag, str]] = {}
+        with closing(sqlite3.connect(path)) as db:
+            for did, tid, t_sum in db.execute(
+                "SELECT document_id, table_id, table_summary FROM table_semantic ORDER BY document_id, table_id"
+            ):
+                table_tags_by_doc.setdefault(str(did), []).append(
+                    TableSemanticTag(table_id=int(tid), table_summary=str(t_sum or ""))
+                )
+
+            for (
+                did,
+                doc_summary,
+                periods_json,
+                scopes_json,
+                entities_json,
+                source_mode,
+            ) in db.execute(
+                "SELECT document_id, doc_summary, periods_json, scopes_json, entities_json, source_mode "
+                "FROM doc_semantic"
+            ):
+                doc_id = str(did)
+                tag = DocumentSemanticTag(
+                    doc_summary=str(doc_summary or ""),
+                    periods=list(json.loads(periods_json or "[]")),
+                    scopes=list(json.loads(scopes_json or "[]")),
+                    entities=list(json.loads(entities_json or "[]")),
+                    table_tags=table_tags_by_doc.get(doc_id, []),
+                )
+                tags_by_doc[doc_id] = (tag, str(source_mode or "fallback"))
+
+        # 카탈로그에 있으나 SQLite에 누락된 문서는 외부 API 호출 없이 결정론적 fallback으로 보완한다.
+        for filing in catalog.filings:
+            if filing.document_id not in tags_by_doc:
+                tags_by_doc[filing.document_id] = (deterministic_fallback_tag(filing), "fallback")
+
+        return cls(catalog, tags_by_doc, db_path=None)
+
+    @classmethod
+    def load_for_runtime(
+        cls,
+        catalog: StructureCatalog,
+        db_path: Path | str,
+    ) -> SemanticStructureDB:
+        """서비스 런타임용 시맨틱 DB 로더: 유효한 SQLite는 즉시 로드하고 없을 때만 fallback 생성한다."""
+        path = Path(db_path)
+        if path.is_file():
+            return cls.from_sqlite(catalog, path)
+        return load_or_build_semantic_db(
+            catalog,
+            {},
+            use_llm=False,
+            db_path=path,
+            force_rebuild=True,
+        )
+
+
+_REQUIRED_DOC_SEMANTIC_COLS: frozenset[str] = frozenset(
+    {
+        "document_id",
+        "doc_summary",
+        "periods_json",
+        "scopes_json",
+        "entities_json",
+        "source_mode",
+    }
+)
+_REQUIRED_TABLE_SEMANTIC_COLS: frozenset[str] = frozenset(
+    {"document_id", "table_id", "table_summary"}
+)
+
+
+def validate_semantic_sqlite(
+    db_path: Path | str,
+    *,
+    expected_doc_ids: set[str] | None = None,
+) -> dict[str, Any]:
+    """시맨틱 SQLite 파일의 스키마·JSON 컬럼·문서 커버리지를 검증하고 요약 통계를 반환한다."""
+    path = Path(db_path)
+    if not path.is_file():
+        raise FileNotFoundError(f"시맨틱 SQLite 파일을 찾을 수 없습니다: {path}")
+
+    try:
+        with closing(sqlite3.connect(path)) as db:
+            tables = {
+                str(row[0])
+                for row in db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            }
+            missing_tables = {"doc_semantic", "table_semantic"} - tables
+            if missing_tables:
+                raise ValueError(
+                    f"시맨틱 SQLite 필수 테이블이 누락되었습니다({path}): {sorted(missing_tables)}"
+                )
+
+            doc_cols = {
+                str(row[1]) for row in db.execute("PRAGMA table_info(doc_semantic)").fetchall()
+            }
+            if not _REQUIRED_DOC_SEMANTIC_COLS.issubset(doc_cols):
+                missing_cols = sorted(_REQUIRED_DOC_SEMANTIC_COLS - doc_cols)
+                raise ValueError(f"doc_semantic 필수 컬럼이 누락되었습니다({path}): {missing_cols}")
+
+            tbl_cols = {
+                str(row[1]) for row in db.execute("PRAGMA table_info(table_semantic)").fetchall()
+            }
+            if not _REQUIRED_TABLE_SEMANTIC_COLS.issubset(tbl_cols):
+                missing_cols = sorted(_REQUIRED_TABLE_SEMANTIC_COLS - tbl_cols)
+                raise ValueError(
+                    f"table_semantic 필수 컬럼이 누락되었습니다({path}): {missing_cols}"
+                )
+
+            doc_ids: set[str] = set()
+            llm_count = 0
+            fallback_count = 0
+            for did, p_json, s_json, e_json, mode in db.execute(
+                "SELECT document_id, periods_json, scopes_json, entities_json, source_mode "
+                "FROM doc_semantic"
+            ):
+                doc_ids.add(str(did))
+                for raw_json in (p_json, s_json, e_json):
+                    parsed = json.loads(raw_json or "[]")
+                    if not isinstance(parsed, list):
+                        raise ValueError(f"시맨틱 JSON 컬럼이 배열이 아닙니다({did})")
+                if str(mode) == "llm":
+                    llm_count += 1
+                else:
+                    fallback_count += 1
+
+            table_count = int(db.execute("SELECT COUNT(*) FROM table_semantic").fetchone()[0])
+    except sqlite3.DatabaseError as exc:
+        raise ValueError(f"유효하지 않은 SQLite 파일입니다({path}): {exc}") from exc
+
+    if not doc_ids:
+        raise ValueError(f"doc_semantic 테이블에 레코드가 없습니다: {path}")
+
+    missing_doc_ids = sorted(expected_doc_ids - doc_ids) if expected_doc_ids else []
+    return {
+        "db_path": str(path),
+        "doc_count": len(doc_ids),
+        "table_count": table_count,
+        "llm_count": llm_count,
+        "fallback_count": fallback_count,
+        "missing_doc_ids": missing_doc_ids,
+    }
+
 
 def load_or_build_semantic_db(
     catalog: StructureCatalog,
@@ -443,11 +599,17 @@ def load_or_build_semantic_db(
     cache_dir: Path | None = None,
     api_key: str | None = None,
     base_url: str | None = None,
+    force_rebuild: bool = False,
+    transport: Any | None = None,
 ) -> SemanticStructureDB:
     """캐시된 시맨틱 태그를 로드하거나 누락 문서를 태깅해 통합 SQLite DB를 반환한다."""
     raw_out = Path(cfg.get("output_root", "runtime/rag_crag"))
     out_root = raw_out if raw_out.is_absolute() else (_REPO_ROOT / raw_out)
     resolved_db_path = Path(db_path) if db_path is not None else (out_root / "catalog_v2.sqlite3")
+
+    # 오프라인(use_llm=False) 모드에서 유효한 SQLite가 이미 있고 강제 재생성이 아니면 즉시 로드한다.
+    if not use_llm and not force_rebuild and resolved_db_path.is_file():
+        return SemanticStructureDB.from_sqlite(catalog, resolved_db_path)
 
     # 먼저 기본 구조 테이블을 지정 SQLite 파일에 보장한다.
     if not resolved_db_path.is_file():
@@ -466,6 +628,7 @@ def load_or_build_semantic_db(
         cache_dir=resolved_cache_dir,
         api_key=api_key,
         base_url=base_url,
+        transport=transport,
     )
     tags = tagger.tag_all(catalog.filings, workers=workers)
     return SemanticStructureDB(catalog, tags, db_path=resolved_db_path)

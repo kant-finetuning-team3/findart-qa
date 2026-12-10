@@ -27,7 +27,7 @@ llm:
   # UI·로그·진단 패널 표기용 모델 버전 식별자
   model_version: "qwen3-14b-postthink-v14"
   # 추론 모드: postthink_b512g | adaptive_postthink | b512g | p0lock | endpoint_default
-  thinking_mode: "adaptive_postthink"
+  thinking_mode: "postthink_b512g"
   # 1단계 사고과정 토큰 상한
   think_budget: 512
   # 2단계 최종 답변 토큰 상한
@@ -58,6 +58,8 @@ rag:
   dense_backend: "kure"
   # 밀집 임베딩 모델 식별자
   dense_model: "nlpai-lab/KURE-v3"
+  # H5 Precision-Span 도구 호출 reasoning effort 정책: none | low | medium | high | tiered
+  h5_effort: "low"
 
 observability:
   # Langfuse 트레이싱 활성화 여부 (true일 때 LANGFUSE_PUBLIC_KEY/SECRET_KEY 필수)
@@ -94,5 +96,7 @@ paths:
   static_dir: "web/dist"
   # 밀집 임베딩 벡터 캐시 경로
   dense_cache_dir: "runtime/vectors"
+  # H5 시맨틱+구조 통합 SQLite 카탈로그 경로
+  semantic_db_path: "runtime/catalog_v2.sqlite3"
   # 사용자 지정 RAG 설정 파일 경로 (null이면 기본 내장 구성 사용)
   rag_config_path: null

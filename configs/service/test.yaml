@@ -11,6 +11,7 @@ llm:
 rag:
   default_profile: "bm25_top3"
   dense_backend: "none"
+  h5_effort: "none"
 
 observability:
   langfuse_enabled: false
@@ -18,3 +19,6 @@ observability:
 
 security:
   require_debug_pin: false
+
+paths:
+  semantic_db_path: "runtime/test_catalog_v2.sqlite3"

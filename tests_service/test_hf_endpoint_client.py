@@ -236,7 +236,7 @@ class HFEndpointConfigTest(unittest.TestCase):
         self.assertEqual(local_cfg.luna_model, "gpt-6-luna")
         self.assertEqual(local_cfg.tutor_llm_model, "v14_a1_postthink_dual")
         self.assertEqual(local_cfg.tutor_llm_base_model, "qwen3-14b-base")
-        self.assertEqual(local_cfg.tutor_llm_thinking_mode, "adaptive_postthink")
+        self.assertEqual(local_cfg.tutor_llm_thinking_mode, "postthink_b512g")
         self.assertEqual(local_cfg.tutor_llm_think_budget, 512)
         self.assertEqual(local_cfg.tutor_llm_answer_budget, 768)
         self.assertEqual(local_cfg.tutor_llm_max_model_len, 8192)

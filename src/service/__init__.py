@@ -8,6 +8,7 @@ from src.service.app import create_app
 from src.service.config import (
     ConfigValidationError,
     EnvNameLiteral,
+    H5EffortLiteral,
     LLMFileConfig,
     ObservabilityFileConfig,
     PathsFileConfig,
@@ -117,6 +118,7 @@ __all__ = [
     "FeedbackRequest",
     "FeedbackResponse",
     "FinDartChatOrchestrator",
+    "H5EffortLiteral",
     "HealthReadyResponse",
     "HealthResponse",
     "LLMFileConfig",

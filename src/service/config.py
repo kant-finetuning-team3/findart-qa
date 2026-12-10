@@ -23,6 +23,7 @@ EnvNameLiteral = Literal["local", "production", "test"]
 RagProfileLiteral = Literal["adaptive_crag", "hybrid_no_luna", "bm25_top3"]
 TutorProviderLiteral = Literal["openai_compat", "mock"]
 DenseBackendLiteral = Literal["kure", "openai", "none"]
+H5EffortLiteral = Literal["none", "low", "medium", "high", "tiered"]
 ThinkingModeLiteral = Literal[
     "postthink_b512g",
     "adaptive_postthink",
@@ -156,7 +157,7 @@ class LLMFileConfig(BaseModel):
     model: str = "v14_a1_postthink_dual"
     base_model: str = "qwen3-14b-base"
     model_version: str = "qwen3-14b-postthink-v14"
-    thinking_mode: ThinkingModeLiteral = "adaptive_postthink"
+    thinking_mode: ThinkingModeLiteral = "postthink_b512g"
     think_budget: int = Field(default=512, ge=1)
     answer_budget: int = Field(default=768, ge=1)
     max_model_len: int = Field(default=8192, ge=256)
@@ -194,6 +195,7 @@ class RAGFileConfig(BaseModel):
     luna_model: str = "gpt-6-luna"
     dense_backend: DenseBackendLiteral = "kure"
     dense_model: str = "nlpai-lab/KURE-v3"
+    h5_effort: H5EffortLiteral = "low"
 
 
 class ObservabilityFileConfig(BaseModel):
@@ -242,6 +244,7 @@ class PathsFileConfig(BaseModel):
     runtime_dir: Path = Field(default_factory=lambda: Path("runtime"))
     static_dir: Path = Field(default_factory=lambda: Path("web/dist"))
     dense_cache_dir: Path | None = Field(default_factory=lambda: Path("runtime/vectors"))
+    semantic_db_path: Path = Field(default_factory=lambda: Path("runtime/catalog_v2.sqlite3"))
     rag_config_path: Path | None = None
 
     @field_validator("dense_cache_dir", "rag_config_path", mode="before")
@@ -459,7 +462,7 @@ class ServiceSettings(BaseModel):
     # (예: tutor_llm_provider='mock', tutor_llm_thinking_mode='postthink_b512g',
     # 디버그 PIN 비활성 require_debug_pin=False, langfuse_host=None, dense_cache_dir=None).
     # 실제 서비스 기동 시에는 반드시 ServiceSettings.load()를 통해 configs/service/base.yaml
-    # (운영 기본값: provider='openai_compat', thinking_mode='adaptive_postthink',
+    # (운영 기본값: provider='openai_compat', thinking_mode='postthink_b512g',
     # require_debug_pin=True 등)과 환경별 오버레이를 로드해 적용한다.
     env_name: EnvNameLiteral = "local"
     file_config: ServiceFileConfig | None = None
@@ -485,11 +488,13 @@ class ServiceSettings(BaseModel):
     tutor_llm_temperature: float = Field(default=0.0, ge=0.0, le=2.0)
     tutor_llm_extra_body: dict[str, Any] = Field(default_factory=dict)
 
-    # Luna(Stage A/B) 및 원격 임베딩 설정
+    # Luna(Stage A/B), H5 Precision-Span 및 원격 임베딩 설정
     luna_model: str = "gpt-6-luna"
     dense_backend: DenseBackendLiteral = "kure"
     dense_model: str = "nlpai-lab/KURE-v3"
     dense_cache_dir: Path | None = None
+    rag_h5_effort: H5EffortLiteral = "low"
+    semantic_db_path: Path = Field(default_factory=lambda: Path("runtime/catalog_v2.sqlite3"))
 
     # Langfuse 관측성 설정 (런타임 네트워크 장애 시 fail-open 유지)
     langfuse_enabled: bool = True
@@ -685,6 +690,8 @@ class ServiceSettings(BaseModel):
             dense_backend=file_cfg.rag.dense_backend,
             dense_model=file_cfg.rag.dense_model,
             dense_cache_dir=file_cfg.paths.dense_cache_dir,
+            rag_h5_effort=file_cfg.rag.h5_effort,
+            semantic_db_path=file_cfg.paths.semantic_db_path,
             langfuse_enabled=file_cfg.observability.langfuse_enabled,
             langfuse_host=file_cfg.observability.langfuse_host,
             langfuse_project_id=file_cfg.observability.langfuse_project_id,

@@ -34,6 +34,7 @@ from src.rag.crag.semantic_indexer import (
     TableSemanticTag,
     deterministic_fallback_tag,
     load_or_build_semantic_db,
+    validate_semantic_sqlite,
 )
 from src.rag.crag.span_assembler import (
     assemble_line_span_excerpt,
@@ -89,4 +90,5 @@ __all__ = [
     "normalize_line_for_search",
     "route_query",
     "tokenize_hybrid_lexical",
+    "validate_semantic_sqlite",
 ]

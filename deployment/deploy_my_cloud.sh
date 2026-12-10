@@ -4,6 +4,9 @@ set -euo pipefail
 
 HOST="my-cloud"
 REMOTE_DIR="/opt/findart-qa/app"
+REMOTE_RUNTIME_DIR="/opt/findart-qa/runtime"
+REMOTE_SEMANTIC_DB_PATH="${REMOTE_RUNTIME_DIR}/catalog_v2.sqlite3"
+SYNC_SEMANTIC_DB=""
 DRY_RUN=false
 RELOAD_CADDY=false
 HEALTH_URL="https://findart.29232923.xyz/api/health/ready"
@@ -18,6 +21,7 @@ usage() {
   --host <ssh-host>         SSH 접속 호스트 (기본값: my-cloud)
   --remote-dir <path>       원격 프로젝트 경로 (기본값: /opt/findart-qa/app)
   --reload-caddy            배포 후 oraeweb-caddy 설정 검증 및 리로드 수행
+  --sync-semantic-db <path> 로컬 시맨틱 SQLite를 원격 /opt/findart-qa/runtime/catalog_v2.sqlite3로 동기화
   --health-url <url>        외부 헬스체크 URL (기본값: https://findart.29232923.xyz/api/health/ready)
   --dry-run                 실제 원격 변경 없이 실행 예정 명령만 출력
   -h, --help                도움말 출력
@@ -37,6 +41,14 @@ while [[ $# -gt 0 ]]; do
     --reload-caddy)
       RELOAD_CADDY=true
       shift
+      ;;
+    --sync-semantic-db)
+      if [[ $# -lt 2 || -z "$2" ]]; then
+        echo "오류: --sync-semantic-db 옵션에는 로컬 SQLite 경로가 필요합니다." >&2
+        exit 2
+      fi
+      SYNC_SEMANTIC_DB="$2"
+      shift 2
       ;;
     --health-url)
       HEALTH_URL="$2"
@@ -95,6 +107,16 @@ run_cmd() {
 echo "==> [1/4] 코드 동기화 (원격 deployment/.env 보존): ${HOST}:${REMOTE_DIR}"
 run_cmd ssh "${HOST}" "mkdir -p '${REMOTE_DIR}'"
 run_cmd rsync "${RSYNC_ARGS[@]}" "${REPO_ROOT}/" "${HOST}:${REMOTE_DIR}/"
+
+if [[ -n "${SYNC_SEMANTIC_DB}" ]]; then
+  if [[ ! -f "${SYNC_SEMANTIC_DB}" ]]; then
+    echo "오류: 로컬 시맨틱 SQLite 파일을 찾을 수 없습니다: ${SYNC_SEMANTIC_DB}" >&2
+    exit 1
+  fi
+  echo "==> [1.5/4] 시맨틱 SQLite 동기화: ${SYNC_SEMANTIC_DB} -> ${HOST}:${REMOTE_SEMANTIC_DB_PATH}"
+  run_cmd ssh "${HOST}" "mkdir -p '${REMOTE_RUNTIME_DIR}'"
+  run_cmd rsync -az "${SYNC_SEMANTIC_DB}" "${HOST}:${REMOTE_SEMANTIC_DB_PATH}"
+fi
 
 echo "==> [2/4] 원격 deployment/.env 확인 및 ARM64 Docker Compose 빌드·기동"
 REMOTE_COMPOSE_CMD="set -euo pipefail

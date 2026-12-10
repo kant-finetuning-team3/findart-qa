@@ -16,3 +16,4 @@ paths:
   runtime_dir: "/opt/findart-qa/runtime"
   static_dir: "/app/web/dist"
   dense_cache_dir: "/opt/findart-qa/runtime/dense-cache"
+  semantic_db_path: "/opt/findart-qa/runtime/catalog_v2.sqlite3"

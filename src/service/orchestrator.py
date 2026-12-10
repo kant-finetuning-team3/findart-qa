@@ -20,7 +20,12 @@ from src.baseline import load_baseline
 from src.evaluation.io import require, rows, text_hash, unique
 from src.rag import BM25RetrieverAssembler
 from src.rag.crag.encoders import DenseEncoder
-from src.rag.crag.graph import AdaptiveCRAGWorkflow
+
+try:
+    from src.rag.crag.graph import AdaptiveCRAGWorkflow  # type: ignore[import-not-found]
+except ModuleNotFoundError:
+    # US-003에서 PrecisionSpanWorkflow로 교체하기 전까지 src.service 패키지 import를 보존한다.
+    AdaptiveCRAGWorkflow = None  # type: ignore[assignment]
 from src.rag.crag.hybrid_retriever import DocCandidate, HybridContextualRetriever
 from src.rag.crag.luna_client import LunaClient
 from src.rag.crag.structure_db import FilingStructure, StructureCatalog

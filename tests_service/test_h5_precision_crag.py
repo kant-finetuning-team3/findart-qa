@@ -1,0 +1,500 @@
+"""승격된 공용 H5 Precision-Span (v6+v7) CRAG 코어 단위 회귀 테스트."""
+
+from __future__ import annotations
+
+import json
+import os
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+import httpx
+import numpy as np
+
+from src.rag.crag import (
+    DenseEncoder,
+    DocCandidate,
+    DocumentSemanticTag,
+    HybridContextualRetriever,
+    PrecisionSpanWorkflow,
+    PrecisionToolClient,
+    SemanticStructureDB,
+    SemanticTagger,
+    StructureCatalog,
+    TableSemanticTag,
+    assemble_line_span_excerpt,
+    assemble_multidoc_payload,
+    assemble_precision_payload,
+    assemble_small_to_big_excerpt,
+    deterministic_fallback_tag,
+    route_query,
+)
+
+
+def _sample_docs() -> list[dict]:
+    """H5 Precision-Span 검증용 합성 공시 문서 목록을 반환한다."""
+    hmm_text = "\n".join(
+        [
+            "## 1. 사업부문별 매출액",
+            "(단위 : 백만원, %)",
+            "| 사업부문 | 당기 매출액 | 당기 비중 | 전기 매출액 |",
+            "| --- | ---: | ---: | ---: |",
+            "| 컨테이너 | 10,147,727 | 86.73 | 6,964,576 |",
+            "| 벌크 | 1,337,434 | 11.43 | 1,243,093 |",
+            "| 기타(*) | 215,063 | 1.84 | 193,300 |",
+            "| 합계 | 11,700,224 | 100.00 | 8,400,969 |",
+            "(*) 터미널운영사업 및 임대사업 포함",
+            "## 2. 기타 무관한 장문 설명",
+            "이 문단은 선박 연료유 가격 변동과 무관한 일반 관리 규정 안내입니다." * 10,
+        ]
+    )
+    other_text = "\n".join(
+        [
+            "## 1. 타사 실적",
+            "(단위 : 억원)",
+            "| 구분 | 2024년 |",
+            "| --- | ---: |",
+            "| 반도체 | 300,000 |",
+        ]
+    )
+    return [
+        {
+            "document_id": "doc_hmm",
+            "text": hmm_text,
+            "source_references": [
+                {"source_doc_id": 2001, "company": "HMM", "doc_type": "사업보고서"}
+            ],
+        },
+        {
+            "document_id": "doc_other",
+            "text": other_text,
+            "source_references": [
+                {"source_doc_id": 5001, "company": "삼성전자", "doc_type": "사업보고서"}
+            ],
+        },
+    ]
+
+
+class _FakeDenseEncoder:
+    """외부 네트워크 없이 DenseEncoder 프로토콜을 만족하는 결정론적 테스트 인코더."""
+
+    model_name = "fake-dense"
+    dimensions = 8
+    dtype = "float32"
+
+    def _embed(self, text: str) -> np.ndarray:
+        vec = np.zeros(8, dtype=np.float32)
+        if "기타" in text or "컨테이너" in text or "HMM" in text:
+            vec[0] = 1.0
+        if "반도체" in text or "삼성전자" in text:
+            vec[1] = 1.0
+        if float(np.linalg.norm(vec)) == 0.0:
+            vec[2] = 1.0
+        return vec / np.linalg.norm(vec)
+
+    def encode_passages(self, texts: list[str]) -> np.ndarray:
+        """지문 목록을 정규화된 2차원 float32 행렬로 변환한다."""
+        return np.vstack([self._embed(t) for t in texts]).astype(np.float32, copy=False)
+
+    def encode_query(self, query: str) -> np.ndarray:
+        """단일 질의를 정규화된 1차원 float32 벡터로 변환한다."""
+        return self._embed(query)
+
+
+class H5PrecisionCragTest(unittest.TestCase):
+    """공용 src/rag/crag H5 Precision-Span (v6+v7) 승격 계약을 검증한다."""
+
+    def _build_env(self, tmp_dir: Path):
+        docs = _sample_docs()
+        catalog = StructureCatalog(docs)
+        tags = {
+            "doc_hmm": (
+                DocumentSemanticTag(
+                    doc_summary="HMM 사업부문별 당기·전기 매출액 및 비중 현황",
+                    periods=["2024", "당기", "전기"],
+                    scopes=["연결"],
+                    entities=["컨테이너", "벌크", "기타", "터미널운영"],
+                    table_tags=[
+                        TableSemanticTag(
+                            table_id=0,
+                            table_summary="사업부문별 당기·전기 매출액 및 비중(백만원)",
+                        )
+                    ],
+                ),
+                "llm",
+            ),
+            "doc_other": (deterministic_fallback_tag(catalog.filings[1]), "fallback"),
+        }
+        sem_db = SemanticStructureDB(catalog, tags)
+        cfg = {
+            "dense": {
+                "backend": "kure",
+                "model": "fake-dense",
+                "revision": "1",
+                "dimensions": 8,
+                "max_tokens": 512,
+                "batch_size": 4,
+            },
+            "chunking": {"block_lines": 6, "stride": 3},
+            "retrieval": {
+                "bm25_k1": 1.2,
+                "bm25_b": 0.9,
+                "branch_depth": 10,
+                "rrf_constant": 60,
+                "bm25_weight": 0.5,
+                "dense_weight": 0.5,
+                "top_k": 5,
+            },
+            "resolution": {
+                "min_similarity": 0.65,
+                "min_margin": 0.15,
+                "adjacent_key_cost": 0.45,
+            },
+        }
+        enc = _FakeDenseEncoder()
+        self.assertIsInstance(enc, DenseEncoder)
+        retriever = HybridContextualRetriever(
+            catalog,
+            cfg,
+            chunk_strategy="blocks",
+            vector_cache_dir=tmp_dir / "vectors",
+            use_dense=True,
+            dense_encoder=enc,
+            sem_db=sem_db,
+        )
+        return catalog, sem_db, retriever, cfg
+
+    def test_legacy_h3_graph_removed_and_h5_public_exports_present(self):
+        """구 Bounded H3 graph.py는 제거되고 H5 공개 심볼이 src.rag.crag에서 export되어야 한다."""
+        import src.rag.crag as crag_pkg
+
+        pkg_dir = Path(__file__).resolve().parents[1] / "src" / "rag" / "crag"
+        self.assertFalse((pkg_dir / "graph.py").exists())
+        self.assertFalse(hasattr(crag_pkg, "AdaptiveCRAGWorkflow"))
+        for sym in (
+            "PrecisionSpanWorkflow",
+            "PrecisionToolClient",
+            "PrecisionToolExecutor",
+            "SemanticStructureDB",
+            "SemanticTagger",
+            "assemble_line_span_excerpt",
+            "assemble_precision_payload",
+            "build_dense_encoder",
+        ):
+            self.assertIn(sym, crag_pkg.__all__)
+            self.assertTrue(hasattr(crag_pkg, sym))
+
+    def test_long_range_inherited_unit_line_and_scope_lines_preserved_in_excerpt(self):
+        """표 직전 5줄 바깥 단위줄(inherited_unit_line)과 문서 상단 연결/별도 기준줄(scope_lines)이 자동 상속되어야 한다."""
+        doc_text = "\n".join(
+            [
+                "## 1. 요약 연결재무제표 현황",
+                "(단위 : 백만원)",
+                "당사는 글로벌 사업 확장으로 매출이 성장하였습니다.",
+                "## 가. 부문별 주요 실적",
+                "아래는 당기 부문별 세부 현황입니다.",
+                "매출은 국내 및 해외 법인 합산으로 집계되었습니다.",
+                "세부 사업 부문 구성은 전년과 동일합니다.",
+                "특이 사항은 주석을 참고하시기 바랍니다.",
+                "| 부문 | 제56기 | 제55기 |",
+                "| --- | --- | --- |",
+                "| 반도체 | 12,340 | 10,120 |",
+                "| 가전 | 5,670 | 5,400 |",
+            ]
+        )
+        catalog = StructureCatalog(
+            [
+                {
+                    "document_id": "doc_unit_inherit",
+                    "text": doc_text,
+                    "source_references": [
+                        {"source_doc_id": 77, "company": "삼성전자", "doc_type": "사업보고서"}
+                    ],
+                }
+            ]
+        )
+        filing = catalog.filings_by_id["doc_unit_inherit"]
+        self.assertEqual(len(filing.tables), 1)
+        # 직전 5줄 바깥의 공통 단위줄이 unit_line을 덮어쓰지 않고 inherited_unit_line으로 상속되어야 한다.
+        self.assertIsNone(filing.tables[0].unit_line)
+        self.assertEqual(filing.tables[0].inherited_unit_line, 1)
+        self.assertIn(0, filing.scope_lines)
+        self.assertIn(1, filing.doc_unit_lines)
+        # 동일 마크다운 '##' 헤더여도 한국어 번호 위계(1. < 가.)로 상위·하위 조상 경로가 유지되어야 한다.
+        self.assertEqual(filing.line_section_ancestors[10], (0, 3))
+
+        excerpt, _ = assemble_line_span_excerpt(
+            filing,
+            [[9, 12]],
+            "삼성전자 반도체 제56기 매출은?",
+            max_chars=1200,
+            span_policy="balanced",
+        )
+        self.assertIn("(단위 : 백만원)", excerpt)
+        self.assertIn("연결재무제표", excerpt)
+
+    def test_routing_avoids_process_node_false_positive_and_retriever_exposes_raw_scores(self):
+        """공정어(1bnm 등) 오탐 방지 및 DocCandidate 원시 bm25_score/dense_score 노출을 검증한다."""
+        with TemporaryDirectory() as tmp:
+            catalog, _, retriever, cfg = self._build_env(Path(tmp))
+            plan = route_query(
+                "1bnm LPDDR5X의 동작 속도와 전력 효율은?",
+                {},
+                catalog,
+                cfg,
+                mode="batch_eval",
+            )
+            self.assertIsNone(plan.get("company"))
+
+            sr = retriever.search("HMM 2024년 컨테이너 매출액", top_k=3)
+            self.assertTrue(sr["candidates"])
+            c0 = sr["candidates"][0]
+            self.assertGreater(c0.bm25_score, 0.0)
+            self.assertGreater(c0.dense_score, 0.0)
+
+    def test_assembler_scattered_table_row_harvest_and_single_doc_rollover_cap(self):
+        """대형 표 분산 일치 행 수확과 1~2문서 축소 시 7,000자 캡 롤오버를 검증한다."""
+        rows = ["| 번호 | 항목 | 설명 |", "| --- | --- | --- |"]
+        for i in range(1, 45):
+            if i == 2:
+                rows.append("| 2 | SRS 3.0 개선 | 제81기 전방 충돌 방지 및 운전 편의성 향상 |")
+            elif i == 42:
+                rows.append("| 42 | LFA 2 개선 | 제80기 차선 유지 보조 및 횡방향 제어 성능 향상 |")
+            else:
+                rows.append(f"| {i} | 일반항목{i} | " + ("일반공정관리내용" * 15) + " |")
+        doc_text = "\n".join(rows)
+        catalog = StructureCatalog(
+            [
+                {
+                    "document_id": "doc_kia",
+                    "text": doc_text,
+                    "source_references": [
+                        {"source_doc_id": 10, "company": "기아", "doc_type": "사업보고서"}
+                    ],
+                }
+            ]
+        )
+        filing = catalog.filings_by_id["doc_kia"]
+        ex, _ = assemble_small_to_big_excerpt(
+            filing,
+            "제81기 SRS 3.0과 제80기 LFA 2 개선 사항 비교",
+            [],
+            max_chars=2400,
+        )
+        self.assertIn("SRS 3.0 개선", ex)
+        self.assertIn("LFA 2 개선", ex)
+
+        cand = DocCandidate(
+            doc_idx=0,
+            document_id="doc_kia",
+            rrf_score=1.0,
+            bm25_rank=1,
+            dense_rank=1,
+            top_chunks=[],
+            source_references=[{"source_doc_id": 10, "company": "기아", "doc_type": "사업보고서"}],
+        )
+        payload = assemble_multidoc_payload(
+            [cand],
+            catalog,
+            "SRS 3.0과 LFA 2 비교",
+            top_n=3,
+            total_budget=10800,
+            max_doc_chars=5200,
+        )
+        self.assertIn("LFA 2 개선", payload["contexts"][0]["text"])
+        self.assertGreater(len(payload["contexts"][0]["excerpt"]), 5200)
+
+    def test_service_abstain_gate_blocks_insufficient_without_affecting_batch_eval(self):
+        """service+abstain_on_insufficient=True 시 status='abstain'·contexts=[] 단락, batch_eval 미차단을 검증한다."""
+        with TemporaryDirectory() as tmp:
+            _, sem_db, retriever, cfg = self._build_env(Path(tmp))
+
+            def insuff_transport(*, history, reasoning_effort, force_commit, tools):
+                return (
+                    [
+                        {
+                            "type": "function_call",
+                            "call_id": "call_insuff",
+                            "name": "commit_evidence",
+                            "arguments": json.dumps(
+                                {
+                                    "evidences": [],
+                                    "confidence": "low",
+                                    "sufficiency": "insufficient",
+                                    "generation_mode": "p0lock",
+                                    "clarify_message": None,
+                                },
+                                ensure_ascii=False,
+                            ),
+                        }
+                    ],
+                    {"input_tokens": 100, "output_tokens": 20, "reasoning_tokens": 0},
+                )
+
+            wf = PrecisionSpanWorkflow(
+                sem_db,
+                retriever,
+                cfg,
+                tool_client=PrecisionToolClient(transport=insuff_transport),
+            )
+
+            # 1) service 모드(기본 abstain_on_insufficient=True) -> 단락 기권
+            out_svc = wf.run_question(
+                "HMM 2030년 우주선 매출은 얼마인가?",
+                mode="service",
+                run_options={
+                    "effort": "low",
+                    "max_steps": 2,
+                    "span_policy": "balanced",
+                    "abstain_on_insufficient": True,
+                },
+            )
+            self.assertEqual(out_svc["status"], "abstain")
+            self.assertEqual(out_svc["final_payload"]["contexts"], [])
+            self.assertTrue(out_svc["final_payload"].get("clarify_message"))
+            self.assertTrue(out_svc["telemetry"].get("abstained"))
+
+            # 2) batch_eval 모드 -> 기존 폴백 경로 미차단
+            out_batch = wf.run_question(
+                "HMM 2024년 해운 매출액은?",
+                mode="batch_eval",
+                run_options={"effort": "low", "max_steps": 2, "span_policy": "balanced"},
+            )
+            self.assertEqual(out_batch["status"], "ok")
+            self.assertTrue(out_batch["final_payload"]["contexts"])
+
+    def test_precision_workflow_fast_path_and_multistep_tool_loop(self):
+        """PrecisionSpanWorkflow의 Fast-Path 1스텝 및 read_lines+query_struct_db 다단계 루프를 검증한다."""
+        with TemporaryDirectory() as tmp:
+            _, sem_db, retriever, cfg = self._build_env(Path(tmp))
+            step_counter = {"n": 0}
+
+            def multistep_transport(*, history, reasoning_effort, force_commit, tools):
+                step_counter["n"] += 1
+                if step_counter["n"] == 1:
+                    return (
+                        [
+                            {
+                                "type": "function_call",
+                                "call_id": "r1",
+                                "name": "read_lines",
+                                "arguments": json.dumps(
+                                    {"doc_id": "doc_hmm", "start_line": 1, "end_line": 9}
+                                ),
+                            },
+                            {
+                                "type": "function_call",
+                                "call_id": "q1",
+                                "name": "query_struct_db",
+                                "arguments": json.dumps(
+                                    {
+                                        "company": "HMM",
+                                        "period": None,
+                                        "keyword": "터미널운영",
+                                        "doc_ids": None,
+                                    }
+                                ),
+                            },
+                        ],
+                        {"input_tokens": 400, "output_tokens": 50, "reasoning_tokens": 0},
+                    )
+                return (
+                    [
+                        {
+                            "type": "function_call",
+                            "call_id": "c2",
+                            "name": "commit_evidence",
+                            "arguments": json.dumps(
+                                {
+                                    "evidences": [
+                                        {
+                                            "doc_id": "doc_hmm",
+                                            "line_ranges": [{"start_line": 7, "end_line": 9}],
+                                            "reason": "기타·합계·각주 확인",
+                                        }
+                                    ],
+                                    "confidence": "high",
+                                    "sufficiency": "sufficient",
+                                    "generation_mode": "b512g",
+                                    "clarify_message": None,
+                                }
+                            ),
+                        }
+                    ],
+                    {"input_tokens": 700, "output_tokens": 60, "reasoning_tokens": 15},
+                )
+
+            wf = PrecisionSpanWorkflow(
+                sem_db,
+                retriever,
+                cfg,
+                tool_client=PrecisionToolClient(transport=multistep_transport),
+            )
+            out = wf.run_question(
+                "HMM 전기 기타 매출 비중 계산해줘",
+                mode="service",
+                run_options={"effort": "tiered", "max_steps": 3, "span_policy": "ultra_tight"},
+            )
+            self.assertEqual(out["status"], "ok")
+            self.assertEqual(out["generation_mode"], "b512g")
+            self.assertEqual(out["telemetry"]["steps"], 2)
+            self.assertEqual(out["telemetry"]["tools_used"], ["read_lines", "query_struct_db"])
+            self.assertEqual(len(out["final_payload"]["contexts"]), 1)
+            ctx_text = out["final_payload"]["contexts"][0]["text"]
+            self.assertIn("터미널운영사업", ctx_text)
+            self.assertNotIn("선박 연료유", ctx_text)
+
+    def test_precision_client_and_semantic_tagger_loopback_hygiene_and_no_env_base_url(self):
+        """PrecisionToolClient와 SemanticTagger는 루프백에서 trust_env=False를 쓰고 비허용 OPENAI_BASE_URL을 무시한다."""
+        captured: list[dict] = []
+
+        class _FakeOpenAI:
+            def __init__(self, **kwargs):
+                captured.append(dict(kwargs))
+
+        real_httpx_client = httpx.Client
+        with (
+            patch.dict(os.environ, {"OPENAI_BASE_URL": "http://ambient.invalid/v1"}, clear=False),
+            patch("openai.OpenAI", side_effect=_FakeOpenAI),
+            patch("httpx.Client", wraps=real_httpx_client),
+        ):
+            # base_url 미지정 시 비허용 OPENAI_BASE_URL 환경변수를 읽지 않아야 한다.
+            c_no_url = PrecisionToolClient(api_key="sk-test")
+            c_no_url._get_client()
+            self.assertNotIn("base_url", captured[-1])
+
+            # 루프백 base_url 지정 시 trust_env=False httpx.Client가 주입되어야 한다.
+            c_loop = PrecisionToolClient(api_key="sk-test", base_url="http://127.0.0.1:8000/v1")
+            c_loop._get_client()
+            http_c1 = captured[-1].get("http_client")
+            self.assertIsNotNone(http_c1)
+            self.assertFalse(getattr(http_c1, "_trust_env", True))
+            http_c1.close()
+
+            tagger_loop = SemanticTagger(api_key="sk-test", base_url="http://localhost:8000/v1")
+            tagger_loop._get_client()
+            http_c2 = captured[-1].get("http_client")
+            self.assertIsNotNone(http_c2)
+            self.assertFalse(getattr(http_c2, "_trust_env", True))
+            http_c2.close()
+
+    def test_assemble_precision_payload_high_confidence_keeps_single_doc(self):
+        """high 확신도 단일 회사 질문은 타사 후보 노이즈를 제거하고 1개 문서만 유지해야 한다."""
+        with TemporaryDirectory() as tmp:
+            catalog, _, _, _ = self._build_env(Path(tmp))
+            payload = assemble_precision_payload(
+                [
+                    {"doc_id": "doc_hmm", "line_ranges": [[7, 7]], "reason": "정답"},
+                    {"doc_id": "doc_other", "line_ranges": [[5, 5]], "reason": "타사"},
+                ],
+                catalog,
+                "HMM 전기 기타 매출 비중은?",
+                confidence="high",
+            )
+            self.assertEqual(len(payload["contexts"]), 1)
+            self.assertEqual(payload["contexts"][0]["document_id"], "doc_hmm")
+
+
+if __name__ == "__main__":
+    unittest.main()

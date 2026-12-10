@@ -7,9 +7,25 @@ from src.service.threads.repository import (
     hash_session_token,
     mask_diagnostics_payload,
 )
+from src.service.threads.schemas import (
+    ThreadDeleteResponse,
+    ThreadDiagnosticsResponse,
+    ThreadListResponse,
+    ThreadResponse,
+    ThreadSummaryRecord,
+    ThreadTurnRecord,
+)
+from src.service.threads.service import ThreadService
 
 __all__ = [
+    "ThreadDeleteResponse",
+    "ThreadDiagnosticsResponse",
+    "ThreadListResponse",
     "ThreadRepository",
+    "ThreadResponse",
+    "ThreadService",
+    "ThreadSummaryRecord",
+    "ThreadTurnRecord",
     "hash_session_token",
     "mask_diagnostics_payload",
 ]

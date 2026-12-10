@@ -18,6 +18,8 @@ import numpy as np
 
 from src.rag import BM25RetrieverAssembler
 from src.rag.crag.precision_graph import PrecisionToolClient
+from src.service.chat.events import SSEEvent
+from src.service.chat.schemas import ChatRequest, ChatResponse, SourceCitation
 from src.service.config import ServiceSettings
 from src.service.infra.llm import (
     DeterministicMockTutorLLM,
@@ -25,11 +27,7 @@ from src.service.infra.llm import (
     OpenAICompatTutorLLM,
     ThinkStreamSplitter,
 )
-from src.service.orchestrator import (
-    FinDartChatOrchestrator,
-    SSEEvent,
-)
-from src.service.schemas import ChatRequest, ChatResponse, SourceCitation
+from src.service.orchestrator import FinDartChatOrchestrator
 
 
 def _sample_docs() -> list[dict[str, Any]]:
@@ -1458,7 +1456,7 @@ class NonContiguousExcerptSplittingTest(unittest.TestCase):
 
     def test_owner_isolation_retry_turn_feedback_sync_and_orphan_reconcile(self) -> None:
         """오케스트레이터의 owner_token_hash 격리, retry_turn_id 제자리 갱신, 피드백 동기화, 고아 running 턴 정리를 검증한다."""
-        from src.service.schemas import FeedbackRequest
+        from src.service.feedback.schemas import FeedbackRequest
         from src.service.threads.repository import hash_session_token
 
         owner_a = hash_session_token("orch-session-a")

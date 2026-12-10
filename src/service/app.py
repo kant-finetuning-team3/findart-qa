@@ -17,6 +17,18 @@ from fastapi import FastAPI, Header, HTTPException, Query, Request, Response, st
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.datastructures import UploadFile
 
+from src.service.chat.run_manager import (
+    ChatRunManager,
+    RunCapacityError,
+    RunForbiddenError,
+    RunNotFoundError,
+)
+from src.service.chat.schemas import (
+    ChatRequest,
+    ChatResponse,
+    ChatRunCancelResponse,
+    ChatRunCreateResponse,
+)
 from src.service.config import ServiceSettings
 from src.service.documents import (
     CompaniesResponse,
@@ -29,30 +41,21 @@ from src.service.documents import (
     DocumentStatusRequest,
     DocumentUpdateRequest,
 )
+from src.service.feedback import FeedbackRequest, FeedbackResponse
 from src.service.infra.rate_limit import extract_client_ip
 from src.service.orchestrator import AVAILABLE_PROFILES, FinDartChatOrchestrator
-from src.service.run_manager import (
-    ChatRunManager,
-    RunCapacityError,
-    RunForbiddenError,
-    RunNotFoundError,
-)
-from src.service.schemas import (
-    ChatRequest,
-    ChatResponse,
-    ChatRunCancelResponse,
-    ChatRunCreateResponse,
+from src.service.system import (
     DebugPinVerifyRequest,
     DebugPinVerifyResponse,
-    FeedbackRequest,
-    FeedbackResponse,
     HealthResponse,
+)
+from src.service.threads import (
     ThreadDeleteResponse,
     ThreadDiagnosticsResponse,
     ThreadListResponse,
     ThreadResponse,
+    hash_session_token,
 )
-from src.service.threads.repository import hash_session_token
 
 logger = logging.getLogger(__name__)
 

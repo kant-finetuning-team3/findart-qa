@@ -5,6 +5,28 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from src.service.app import create_app
+from src.service.chat import (
+    CandidateTelemetry,
+    ChatDiagnostics,
+    ChatRequest,
+    ChatResponse,
+    ChatRunCancelResponse,
+    ChatRunCreateResponse,
+    ChatRunManager,
+    ChatStatus,
+    LatencyBreakdown,
+    RagProfile,
+    RunCapacityError,
+    RunEvent,
+    RunForbiddenError,
+    RunNotFoundError,
+    RunStatus,
+    RunTerminalInfo,
+    SourceCitation,
+    SSEEvent,
+    SSEEventName,
+    ThinkingMode,
+)
 from src.service.config import (
     ConfigValidationError,
     EnvNameLiteral,
@@ -30,6 +52,12 @@ from src.service.documents import (
     DocumentOverlayError,
     DocumentResponse,
     DocumentService,
+)
+from src.service.feedback import (
+    FeedbackRating,
+    FeedbackRequest,
+    FeedbackResponse,
+    FeedbackService,
 )
 from src.service.infra.llm import (
     ContextOverflowInfo,
@@ -63,45 +91,23 @@ from src.service.infra.tracing import (
 from src.service.orchestrator import (
     AVAILABLE_PROFILES,
     FinDartChatOrchestrator,
-    SSEEvent,
-    SSEEventName,
 )
-from src.service.run_manager import (
-    ChatRunManager,
-    RunCapacityError,
-    RunEvent,
-    RunForbiddenError,
-    RunNotFoundError,
-    RunTerminalInfo,
-)
-from src.service.schemas import (
-    CandidateTelemetry,
-    ChatDiagnostics,
-    ChatRequest,
-    ChatResponse,
-    ChatRunCancelResponse,
-    ChatRunCreateResponse,
-    ChatStatus,
+from src.service.system import (
     DebugPinVerifyRequest,
     DebugPinVerifyResponse,
-    FeedbackRating,
-    FeedbackRequest,
-    FeedbackResponse,
     HealthReadyResponse,
     HealthResponse,
-    LatencyBreakdown,
-    RagProfile,
-    RunStatus,
-    SourceCitation,
-    ThinkingMode,
+)
+from src.service.threads import (
     ThreadDeleteResponse,
     ThreadDiagnosticsResponse,
     ThreadListResponse,
     ThreadResponse,
+    ThreadService,
     ThreadSummaryRecord,
     ThreadTurnRecord,
+    hash_session_token,
 )
-from src.service.threads.repository import hash_session_token
 
 __all__ = [
     "AVAILABLE_PROFILES",
@@ -130,6 +136,7 @@ __all__ = [
     "FeedbackRating",
     "FeedbackRequest",
     "FeedbackResponse",
+    "FeedbackService",
     "FinDartChatOrchestrator",
     "H5EffortLiteral",
     "HealthReadyResponse",
@@ -172,6 +179,7 @@ __all__ = [
     "ThreadDiagnosticsResponse",
     "ThreadListResponse",
     "ThreadResponse",
+    "ThreadService",
     "ThreadSummaryRecord",
     "ThreadTurnRecord",
     "TurnTraceHandle",

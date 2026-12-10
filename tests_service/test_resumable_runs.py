@@ -15,6 +15,12 @@ import httpx
 from pydantic import ValidationError
 
 from src.service.app import create_app
+from src.service.chat.run_manager import ChatRunManager
+from src.service.chat.schemas import (
+    ChatRunCancelResponse,
+    ChatRunCreateResponse,
+    RunStatus,
+)
 from src.service.config import (
     ServiceFileConfig,
     ServiceMetaConfig,
@@ -27,12 +33,6 @@ from src.service.infra.llm import (
     OpenAICompatTutorLLM,
 )
 from src.service.orchestrator import FinDartChatOrchestrator
-from src.service.run_manager import ChatRunManager
-from src.service.schemas import (
-    ChatRunCancelResponse,
-    ChatRunCreateResponse,
-    RunStatus,
-)
 
 
 def _sample_docs() -> list[dict[str, Any]]:
@@ -880,7 +880,7 @@ class ResumableRunsIntegrationTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.01)
 
         # 최대 2건 보관 정책에 따라 가장 오래된 r1은 제거되고 r2·r3는 유지된다.
-        from src.service.run_manager import RunNotFoundError
+        from src.service.chat.run_manager import RunNotFoundError
 
         with self.assertRaises(RunNotFoundError):
             manager.subscribe(r1.run_id, run_token=r1.run_token)

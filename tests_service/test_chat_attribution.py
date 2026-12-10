@@ -1,15 +1,15 @@
-"""결정론적 사후 근거 귀속 및 근거 부재 감지·보정(src/service/attribution.py) 단위 테스트."""
+"""결정론적 사후 근거 귀속 및 근거 부재 감지·보정(src/service/chat/attribution.py) 단위 테스트."""
 
 from __future__ import annotations
 
 import unittest
 
-from src.service.attribution import (
+from src.service.chat.attribution import (
     attribute_sources_to_answer,
     enrich_short_no_evidence_answer,
     is_no_evidence_answer,
 )
-from src.service.schemas import ChatResponse, SourceCitation
+from src.service.chat.schemas import ChatResponse, SourceCitation
 
 
 def _make_source(

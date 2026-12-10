@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from src.rag.parsing import strip_particle
-from src.service.schemas import SourceCitation
+from src.service.chat.schemas import SourceCitation
 
 # 짧은 근거 부재 단답에 덧붙이는 구체화 안내 문구
 _NO_EVIDENCE_GUIDANCE = (

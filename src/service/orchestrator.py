@@ -13,7 +13,7 @@ from contextlib import aclosing, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any, Literal
 
 from src.baseline import load_baseline
 from src.evaluation.io import require, rows, text_hash, unique
@@ -26,10 +26,21 @@ from src.rag.crag.routing_v2 import classify_general_utterance, route_query
 from src.rag.crag.semantic_indexer import SemanticStructureDB
 from src.rag.crag.structure_db import FilingStructure, StructureCatalog, is_table_divider
 from src.rag.parsing import is_heading_line, is_unit_line
-from src.service.attribution import (
+from src.service.chat.attribution import (
     attribute_sources_to_answer,
     enrich_short_no_evidence_answer,
     is_no_evidence_answer,
+)
+from src.service.chat.events import RunTerminalInfo, SSEEvent
+from src.service.chat.schemas import (
+    CandidateTelemetry,
+    ChatDiagnostics,
+    ChatRequest,
+    ChatResponse,
+    ChatStatus,
+    LatencyBreakdown,
+    RagProfile,
+    SourceCitation,
 )
 from src.service.config import ServiceSettings
 from src.service.documents import (
@@ -49,41 +60,18 @@ from src.service.documents import (
     OverlayHybridRetriever,
     OverlaySearchSnapshot,
 )
+from src.service.feedback import FeedbackRequest, FeedbackResponse, FeedbackService
 from src.service.infra.llm import ModelCallError, TutorLLMClient, build_tutor_llm
 from src.service.infra.storage import ServiceStorage
 from src.service.infra.tracing import ServiceTracer
-from src.service.schemas import (
-    CandidateTelemetry,
-    ChatDiagnostics,
-    ChatRequest,
-    ChatResponse,
-    ChatStatus,
-    FeedbackRequest,
-    FeedbackResponse,
-    LatencyBreakdown,
-    RagProfile,
-    SourceCitation,
+from src.service.threads import (
     ThreadDiagnosticsResponse,
     ThreadListResponse,
     ThreadResponse,
-    ThreadSummaryRecord,
+    ThreadService,
 )
 
-if TYPE_CHECKING:
-    from src.service.run_manager import RunTerminalInfo
-
 logger = logging.getLogger(__name__)
-
-SSEEventName = Literal[
-    "status",
-    "sources",
-    "thinking_delta",
-    "delta",
-    "diagnostics",
-    "done",
-    "error",
-    "cancelled",
-]
 
 AVAILABLE_PROFILES: tuple[RagProfile, ...] = (
     "adaptive_crag",
@@ -103,19 +91,6 @@ _REDISPLAY_GUIDE = (
     "다음은 직전 대화에서 조회한 공시 근거입니다. "
     "사용자의 재정리 요청에 맞춰 제공된 근거만 사용해 답변하세요."
 )
-
-
-@dataclass(frozen=True)
-class SSEEvent:
-    """FastAPI SSE 응답과 테스트가 공유하는 구조화 스트림 이벤트."""
-
-    event: SSEEventName
-    data: dict[str, Any]
-
-    def to_sse_wire(self) -> str:
-        """표준 text/event-stream 포맷(event + data + 빈 줄)으로 직렬화한다."""
-        payload = json.dumps(self.data, ensure_ascii=False)
-        return f"event: {self.event}\ndata: {payload}\n\n"
 
 
 @dataclass
@@ -632,6 +607,12 @@ class FinDartChatOrchestrator:
             engine_provider=lambda: self.overlay_engine,
             catalog_provider=lambda: self.catalog,
             on_snapshot_updated=self.sync_snapshot_views,
+        )
+        self.thread_service: ThreadService = ThreadService(self.storage.threads)
+        self.feedback_service: FeedbackService = FeedbackService(
+            self.storage.feedback,
+            self.storage.threads,
+            self.tracer,
         )
         self._baseline: dict[str, Any] = load_baseline()
 
@@ -2340,11 +2321,8 @@ class FinDartChatOrchestrator:
         return await self.document_service.parse_uploaded_document(filename, raw_bytes)
 
     def list_threads(self, owner_token_hash: str) -> ThreadListResponse:
-        """세션 해시가 소유한 스레드 경량 요약 목록을 SQLite에서 조회한다."""
-        items = self.storage.list_threads(owner_token_hash)
-        return ThreadListResponse(
-            threads=[ThreadSummaryRecord.model_validate(item) for item in items]
-        )
+        """ThreadService로 세션 소유 스레드 경량 요약 목록 조회를 위임한다."""
+        return self.thread_service.list_threads(owner_token_hash)
 
     def get_thread(
         self,
@@ -2353,18 +2331,12 @@ class FinDartChatOrchestrator:
         owner_token_hash: str | None = None,
         active_run_ids: Iterable[str] | None = None,
     ) -> ThreadResponse | None:
-        """세션 소유권을 검증하고 필요 시 고아 running 턴을 정리한 뒤 스레드 상태를 조회한다."""
-        if owner_token_hash is not None and not self.storage.is_thread_owned_by(
+        """ThreadService로 소유권 검증·고아 턴 정리 포함 스레드 조회를 위임한다."""
+        return self.thread_service.get_thread(
             thread_id,
-            owner_token_hash,
-        ):
-            return None
-        if active_run_ids is not None:
-            self.storage.reconcile_orphaned_running_turns(thread_id, active_run_ids)
-        data = self.storage.get_thread(thread_id, owner_token_hash=owner_token_hash)
-        if data is None:
-            return None
-        return ThreadResponse.model_validate(data)
+            owner_token_hash=owner_token_hash,
+            active_run_ids=active_run_ids,
+        )
 
     def get_thread_diagnostics(
         self,
@@ -2372,28 +2344,10 @@ class FinDartChatOrchestrator:
         *,
         owner_token_hash: str | None = None,
     ) -> ThreadDiagnosticsResponse | None:
-        """SQLite에서 지정 스레드의 trace_id별 진단 정보를 소유권 확인 후 안전하게 반환한다."""
-        data = self.storage.get_thread_diagnostics(thread_id, owner_token_hash=owner_token_hash)
-        if data is None:
-            return None
-        validated: dict[str, ChatDiagnostics] = {}
-        raw_map = data.get("diagnostics_by_trace") or {}
-        if isinstance(raw_map, dict):
-            for trace_key, raw_diag in raw_map.items():
-                try:
-                    validated[str(trace_key)] = ChatDiagnostics.model_validate(raw_diag)
-                except Exception as exc:
-                    logger.warning(
-                        "저장된 턴 진단 검증 실패로 항목을 건너뜁니다 (thread_id=%s, trace_id=%s): %s",
-                        thread_id,
-                        trace_key,
-                        exc,
-                    )
-        return ThreadDiagnosticsResponse(
-            thread_id=str(data["thread_id"]),
-            diagnostics_by_trace=validated,
-            updated_at=str(data["updated_at"]),
-            expires_at=str(data["expires_at"]),
+        """ThreadService로 스레드별 온디맨드 진단 조회를 위임한다."""
+        return self.thread_service.get_thread_diagnostics(
+            thread_id,
+            owner_token_hash=owner_token_hash,
         )
 
     def delete_thread(
@@ -2402,8 +2356,8 @@ class FinDartChatOrchestrator:
         *,
         owner_token_hash: str | None = None,
     ) -> bool:
-        """SQLite에서 소유권이 일치하는 지정 스레드를 삭제한다."""
-        return self.storage.delete_thread(thread_id, owner_token_hash=owner_token_hash)
+        """ThreadService로 소유권 일치 스레드 삭제를 위임한다."""
+        return self.thread_service.delete_thread(thread_id, owner_token_hash=owner_token_hash)
 
     def record_feedback(
         self,
@@ -2411,31 +2365,8 @@ class FinDartChatOrchestrator:
         *,
         owner_token_hash: str | None = None,
     ) -> FeedbackResponse:
-        """사용자 피드백을 Langfuse 점수로 내보내고 SQLite 피드백 테이블 및 소유 턴에 반영한다."""
-        exported = self.tracer.record_feedback(
-            trace_id=request.trace_id,
-            rating=request.rating,
-            comment=request.comment,
-            thread_id=request.thread_id,
-        )
-        feedback_id = self.storage.save_feedback(
-            trace_id=request.trace_id,
-            thread_id=request.thread_id,
-            rating=request.rating,
-            comment=request.comment,
-            langfuse_exported=exported,
-        )
-        if owner_token_hash is not None:
-            self.storage.update_turn_feedback(
-                request.trace_id,
-                request.rating,
-                owner_token_hash=owner_token_hash,
-                thread_id=request.thread_id,
-            )
-        return FeedbackResponse(
-            ok=True,
-            feedback_id=feedback_id,
-            trace_id=request.trace_id,
-            rating=request.rating,
-            langfuse_exported=exported,
+        """FeedbackService로 피드백 저장·Langfuse 전송·턴 동기화를 위임한다."""
+        return self.feedback_service.record_feedback(
+            request,
+            owner_token_hash=owner_token_hash,
         )

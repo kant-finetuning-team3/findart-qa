@@ -3,11 +3,14 @@
 FinDart QA 기업 공시 질의응답 챗봇(`web/`)의 시각·인터랙션·카피 기준입니다. `oraeweb-kit`의 `RAG_THEME_PRESETS.navy` 금융·기업공시 팔레트를 기본으로 삼고, 재무제표 표 가독성과 근거 원문 대조 경험을 최우선으로 설계합니다.
 
 ## 1. Color Tokens
+최초 진입 시 OS 시스템 설정(`prefers-color-scheme`)을 기본값(`"system"`)으로 자동 추종하며, 헤더 테마 메뉴에서 `시스템 설정 / 라이트 / 다크`를 즉시 전환할 수 있다(`localStorage["kit-theme-mode"]`, `web/index.html` 동기 부트 스크립트로 FOUC 방지). 라이트·다크 양 모드 모두 본문·재무표·상태 배지 대비율 `>= 4.5:1`을 유지한다.
+
+### Light Tokens (`:root`, `[data-kit-theme="findart"]`)
 - **Canvas Background:** `#f6f8fa` (`--kit-canvas`)
-- **Surface / Card:** `#ffffff` (보조 패널·사이드바 `#f4f7f9`)
-- **Text Primary:** `#0f172a` (`slate-900`) — 본문 대비율 `>= 4.5:1` 유지
-- **Text Secondary / Muted:** `#475569` (`slate-600`) / `#64748b` (`slate-500`)
-- **Border / Divider:** `#e2e8f0` (`slate-200`), 강조 구분선 `#cbd5e1` (`slate-300`)
+- **Surface / Card:** `#ffffff` (`--kit-surface`, 보조 패널·사이드바 `#f4f7f9` / `--kit-surface-muted`)
+- **Text Primary:** `#0f172a` (`--kit-ink`, `slate-900`) — 본문 대비율 `>= 4.5:1` 유지
+- **Text Secondary / Muted:** `#475569` (`--kit-ink-muted`, `slate-600`) / `#64748b` (`slate-500`)
+- **Border / Divider:** `#e2e8f0` (`--kit-border`), 강조 구분선 `#cbd5e1` (`--kit-border-strong`)
 - **Primary Accent (FinDart Navy):** `#1d4354` (hover `#14303d`, soft tint `#e9f2f6`, user bubble `#edf3f7`, text-on-accent `#ffffff`)
 - **Semantic Status:**
   - `sufficient` (근거 충족): `#15803d` / soft `#f0fdf4`
@@ -15,6 +18,27 @@ FinDart QA 기업 공시 질의응답 챗봇(`web/`)의 시각·인터랙션·�
   - `clarify` (추가 확인 필요): `#b45309` / soft `#fffbeb`
   - `evidence_insufficient` (근거 부족): `#475569` / soft `#f1f5f9`
   - `model_call_failed` / `blocked` (오류·차단): `#b91c1c` / soft `#fef2f2`
+
+### Dark Tokens — 딥 슬레이트-네이비 (`:root.dark`, `.dark[data-kit-theme="findart"]`)
+| 역할 | CSS 변수 | 값 | 비고 |
+| --- | --- | --- | --- |
+| Canvas Background | `--kit-canvas` | `#0b1117` | 페이지 배경·원문 패널 바탕 |
+| Surface / Card | `--kit-surface` | `#111922` | 헤더·사이드바·카드·표 본문 |
+| Surface Muted / Elevated | `--kit-surface-muted` | `#16202b` | 입력창·팝오버·보조 칩·표 헤더 |
+| Border / Divider | `--kit-border` / `--kit-border-strong` | `#243242` / `#334457` | 기본/강조 1px 경계선 |
+| Text Primary | `--kit-ink` | `#e6edf3` | `#111922` 대비 `>= 14:1` |
+| Text Secondary / Muted | `--kit-ink-muted` | `#94a3b8` | `#111922` 대비 `>= 6.8:1` |
+| Primary Accent (Text / Icon) | `--kit-primary` | `#56a8c8` | 링크·활성 아이콘·인용 텍스트 (`>= 6.5:1`) |
+| Primary Fill (Button) | `--kit-primary-fill` / `--kit-primary-hover` | `#21536a` / `#296580` | 주 버튼 배경 (text-on-accent `#ffffff`, `>= 7.5:1`) |
+| Primary Soft Tint / Ring | `--kit-primary-tint` / `--kit-primary-ring` | `rgba(86, 168, 200, 0.14)` / `rgba(86, 168, 200, 0.32)` | 활성 배지·하이라이트·포커스 링 |
+| User Bubble | `--rag-user-bubble` | `#182838` | 사용자 질문 말풍선 |
+
+- **Dark Semantic Status (고대비 `>= 4.5:1`):**
+  - `sufficient` (근거 충족): `emerald-300` / soft `emerald-500/15`
+  - `general` (안내): `#7cc4df` / soft `rgba(86, 168, 200, 0.16)`
+  - `clarify` (추가 확인 필요): `amber-300` / soft `amber-500/15`
+  - `evidence_insufficient` (근거 부족): `#cbd5e1` / soft `#16202b`
+  - `model_call_failed` / `blocked` (오류·차단): `red-300` / soft `red-500/15`
 
 ## 2. Typography Tokens
 - **Sans Font:** `"Pretendard Variable", Pretendard, "Noto Sans KR", system-ui, -apple-system, sans-serif`

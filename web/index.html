@@ -6,6 +6,34 @@
     <meta name="robots" content="noindex, nofollow" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>FinDart · 기업 공시 도우미</title>
+    <script>
+      (function () {
+        var key = "kit-theme-mode";
+        var mode = "system";
+        try {
+          var stored = window.localStorage.getItem(key);
+          if (stored === "system" || stored === "light" || stored === "dark") {
+            mode = stored;
+          }
+        } catch (_err) {
+          mode = "system";
+        }
+        var prefersDark = false;
+        try {
+          prefersDark =
+            typeof window.matchMedia === "function" &&
+            window.matchMedia("(prefers-color-scheme: dark)").matches;
+        } catch (_err) {
+          prefersDark = false;
+        }
+        var resolved = mode === "system" ? (prefersDark ? "dark" : "light") : mode;
+        var root = document.documentElement;
+        root.classList.toggle("dark", resolved === "dark");
+        root.dataset.themeMode = mode;
+        root.dataset.resolvedTheme = resolved;
+        root.style.colorScheme = resolved;
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

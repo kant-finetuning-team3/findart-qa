@@ -1,6 +1,7 @@
 /* O're Web Kit — Design Tokens (FinDart QA 기업 공시 팔레트) */
 :root {
   --kit-primary: #1d4354;
+  --kit-primary-fill: #1d4354;
   --kit-primary-hover: #14303d;
   --kit-primary-tint: #e9f2f6;
   --kit-primary-ring: rgba(29, 67, 84, 0.2);
@@ -15,10 +16,17 @@
   --kit-radius-badge: 6px;
   --kit-control-h: 40px;
   --kit-shell-top: 0px;
+  --rag-accent: var(--kit-primary);
+  --rag-accent-fill: var(--kit-primary-fill);
+  --rag-accent-hover: var(--kit-primary-hover);
+  --rag-accent-soft: var(--kit-primary-tint);
+  --rag-user-bubble: #edf3f7;
+  --rag-canvas: var(--kit-canvas);
 }
 
 [data-kit-theme="findart"] {
   --kit-primary: #1d4354;
+  --kit-primary-fill: #1d4354;
   --kit-primary-hover: #14303d;
   --kit-primary-tint: #e9f2f6;
   --kit-primary-ring: rgba(29, 67, 84, 0.2);
@@ -33,4 +41,53 @@
   --kit-radius-badge: 6px;
   --kit-control-h: 40px;
   --kit-shell-top: 0px;
+  --rag-accent: var(--kit-primary);
+  --rag-accent-fill: var(--kit-primary-fill);
+  --rag-accent-hover: var(--kit-primary-hover);
+  --rag-accent-soft: var(--kit-primary-tint);
+  --rag-user-bubble: #edf3f7;
+  --rag-canvas: var(--kit-canvas);
+}
+
+/* FinDart QA 딥 슬레이트-네이비 다크 팔레트 */
+:root.dark,
+.dark[data-kit-theme="findart"] {
+  --kit-primary: #56a8c8;
+  --kit-primary-fill: #21536a;
+  --kit-primary-hover: #296580;
+  --kit-primary-tint: rgba(86, 168, 200, 0.14);
+  --kit-primary-ring: rgba(86, 168, 200, 0.32);
+  --kit-canvas: #0b1117;
+  --kit-surface: #111922;
+  --kit-surface-muted: #16202b;
+  --kit-border: #243242;
+  --kit-border-strong: #334457;
+  --kit-ink: #e6edf3;
+  --kit-ink-muted: #94a3b8;
+  --rag-accent: var(--kit-primary);
+  --rag-accent-fill: var(--kit-primary-fill);
+  --rag-accent-hover: var(--kit-primary-hover);
+  --rag-accent-soft: var(--kit-primary-tint);
+  --rag-user-bubble: #182838;
+  --rag-canvas: var(--kit-canvas);
+}
+
+/* RagChatWorkspace / RagDocumentStudio / RagSourcePanel 프리셋 스코프 변수 */
+[data-rag-theme-scope] {
+  --rag-accent: var(--rag-light-accent, var(--kit-primary));
+  --rag-accent-fill: var(--rag-light-accent-fill, var(--kit-primary-fill));
+  --rag-accent-hover: var(--rag-light-accent-hover, var(--kit-primary-hover));
+  --rag-accent-soft: var(--rag-light-accent-soft, var(--kit-primary-tint));
+  --rag-user-bubble: var(--rag-light-user-bubble, #edf3f7);
+  --rag-canvas: var(--rag-light-canvas, var(--kit-canvas));
+}
+
+.dark [data-rag-theme-scope],
+[data-rag-theme-scope].dark {
+  --rag-accent: var(--rag-dark-accent, var(--kit-primary));
+  --rag-accent-fill: var(--rag-dark-accent-fill, var(--kit-primary-fill));
+  --rag-accent-hover: var(--rag-dark-accent-hover, var(--kit-primary-hover));
+  --rag-accent-soft: var(--rag-dark-accent-soft, var(--kit-primary-tint));
+  --rag-user-bubble: var(--rag-dark-user-bubble, #182838);
+  --rag-canvas: var(--rag-dark-canvas, var(--kit-canvas));
 }

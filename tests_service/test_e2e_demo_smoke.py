@@ -1675,6 +1675,297 @@ class E2EDemoSmokeTests(unittest.TestCase):
                 server.should_exit = True
                 server_thread.join(timeout=5.0)
 
+    def test_playwright_theme_mode_toggle_and_dark_layout_smoke(self) -> None:
+        """Playwright로 OS 다크/라이트 자동 추종, 헤더 ThemeToggle 3옵션 전환·영속화, 다크 뷰포트 무오버플로 및 localStorage 격리를 검증한다."""
+        _ensure_playwright_or_skip(
+            self,
+            "Playwright 파이썬 패키지가 설치되지 않아 테마 전환·다크 모드 브라우저 스모크를 건너뜁니다.",
+        )
+        from playwright.sync_api import sync_playwright  # type: ignore[import-not-found]
+
+        with TemporaryDirectory() as tmp_raw, _LocalMockTutorServer() as mock_tutor:
+            app = self._build_app(Path(tmp_raw), mock_tutor.base_url)
+            port = _pick_free_port()
+            config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
+            server = uvicorn.Server(config)
+            server_thread = threading.Thread(target=server.run, daemon=True)
+            server_thread.start()
+            try:
+                deadline = time.time() + 10.0
+                while not server.started and time.time() < deadline:
+                    time.sleep(0.05)
+                self.assertTrue(server.started, "uvicorn 테스트 서버 기동 시간 초과")
+
+                with sync_playwright() as p:
+                    browser = _launch_chromium_or_skip(self, p)
+                    try:
+
+                        def read_theme_state(target_page: Any) -> dict[str, Any]:
+                            return target_page.evaluate(
+                                """() => ({
+                                    hasDark: document.documentElement.classList.contains('dark'),
+                                    mode: document.documentElement.dataset.themeMode ?? null,
+                                    resolved: document.documentElement.dataset.resolvedTheme ?? null,
+                                    colorScheme: document.documentElement.style.colorScheme || '',
+                                    stored: window.localStorage.getItem('kit-theme-mode'),
+                                })"""
+                            )
+
+                        def attach_error_collectors(
+                            target_page: Any,
+                        ) -> tuple[list[str], list[str]]:
+                            c_errors: list[str] = []
+                            p_errors: list[str] = []
+                            target_page.on(
+                                "console",
+                                lambda msg: (
+                                    c_errors.append(msg.text) if msg.type == "error" else None
+                                ),
+                            )
+                            target_page.on("pageerror", lambda err: p_errors.append(str(err)))
+                            return c_errors, p_errors
+
+                        # 1. OS prefers-color-scheme: light 기본 자동 추종 검증
+                        light_ctx = browser.new_context(
+                            color_scheme="light",
+                            viewport={"width": 1440, "height": 1080},
+                        )
+                        try:
+                            light_page = light_ctx.new_page()
+                            light_console, light_page_errors = attach_error_collectors(light_page)
+                            light_page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
+                            self.assertEqual(
+                                read_theme_state(light_page),
+                                {
+                                    "hasDark": False,
+                                    "mode": "system",
+                                    "resolved": "light",
+                                    "colorScheme": "light",
+                                    "stored": None,
+                                },
+                            )
+                            self.assertEqual(light_console, [], f"콘솔 오류: {light_console}")
+                            self.assertEqual(
+                                light_page_errors, [], f"페이지 예외: {light_page_errors}"
+                            )
+                        finally:
+                            light_ctx.close()
+
+                        # 2. OS prefers-color-scheme: dark 자동 추종 + 실시간 전환 + ThemeToggle 3옵션·reload 영속화
+                        dark_ctx = browser.new_context(
+                            color_scheme="dark",
+                            viewport={"width": 1440, "height": 1080},
+                        )
+                        try:
+                            page = dark_ctx.new_page()
+                            console_errors, page_errors = attach_error_collectors(page)
+                            page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
+
+                            # 2-1. 초기 진입: OS 다크 추종
+                            self.assertEqual(
+                                read_theme_state(page),
+                                {
+                                    "hasDark": True,
+                                    "mode": "system",
+                                    "resolved": "dark",
+                                    "colorScheme": "dark",
+                                    "stored": None,
+                                },
+                            )
+
+                            # 2-2. OS 실시간 변경(dark -> light -> dark) 추종
+                            page.emulate_media(color_scheme="light")
+                            page.wait_for_function(
+                                "() => !document.documentElement.classList.contains('dark') "
+                                "&& document.documentElement.dataset.resolvedTheme === 'light'",
+                                timeout=5000,
+                            )
+                            self.assertEqual(read_theme_state(page)["mode"], "system")
+
+                            page.emulate_media(color_scheme="dark")
+                            page.wait_for_function(
+                                "() => document.documentElement.classList.contains('dark') "
+                                "&& document.documentElement.dataset.resolvedTheme === 'dark'",
+                                timeout=5000,
+                            )
+
+                            # 2-3. 헤더 ThemeToggle 팝오버 3옵션 확인 및 '라이트' 선택 + reload 영속화
+                            trigger = page.get_by_role(
+                                "button", name=re.compile(r"^화면 테마 변경")
+                            )
+                            trigger.click()
+                            menu = page.get_by_role("menu", name="화면 테마 선택")
+                            menu.wait_for(state="visible", timeout=5000)
+                            self.assertEqual(
+                                menu.get_by_role("menuitemradio", name="시스템 설정").get_attribute(
+                                    "aria-checked"
+                                ),
+                                "true",
+                            )
+                            menu.get_by_role("menuitemradio", name="라이트").click()
+                            menu.wait_for(state="hidden", timeout=5000)
+                            self.assertEqual(
+                                read_theme_state(page),
+                                {
+                                    "hasDark": False,
+                                    "mode": "light",
+                                    "resolved": "light",
+                                    "colorScheme": "light",
+                                    "stored": "light",
+                                },
+                            )
+                            page.reload(wait_until="networkidle")
+                            self.assertEqual(
+                                read_theme_state(page),
+                                {
+                                    "hasDark": False,
+                                    "mode": "light",
+                                    "resolved": "light",
+                                    "colorScheme": "light",
+                                    "stored": "light",
+                                },
+                            )
+
+                            # 2-4. OS light 상태에서 '다크' 선택 + reload 영속화
+                            page.emulate_media(color_scheme="light")
+                            trigger.click()
+                            menu.wait_for(state="visible", timeout=5000)
+                            self.assertEqual(
+                                menu.get_by_role("menuitemradio", name="라이트").get_attribute(
+                                    "aria-checked"
+                                ),
+                                "true",
+                            )
+                            menu.get_by_role("menuitemradio", name="다크").click()
+                            menu.wait_for(state="hidden", timeout=5000)
+                            self.assertEqual(
+                                read_theme_state(page),
+                                {
+                                    "hasDark": True,
+                                    "mode": "dark",
+                                    "resolved": "dark",
+                                    "colorScheme": "dark",
+                                    "stored": "dark",
+                                },
+                            )
+                            page.reload(wait_until="networkidle")
+                            self.assertEqual(
+                                read_theme_state(page),
+                                {
+                                    "hasDark": True,
+                                    "mode": "dark",
+                                    "resolved": "dark",
+                                    "colorScheme": "dark",
+                                    "stored": "dark",
+                                },
+                            )
+
+                            # 2-5. 다크 모드에서 질문 1턴 실행 후 기존 대화/runToken localStorage 비저장 유지 검증
+                            question = "HMM의 당기 컨테이너 매출액은 얼마인가요?"
+                            textarea = page.locator("textarea").first
+                            textarea.fill(question)
+                            textarea.press("Enter")
+                            page.wait_for_function(
+                                "() => document.body.innerText.includes('10,147,727')",
+                                timeout=10000,
+                            )
+                            storage_dump = page.evaluate(
+                                """() => Object.fromEntries(
+                                    Object.keys(window.localStorage).map((k) => [k, window.localStorage.getItem(k)])
+                                )"""
+                            )
+                            self.assertEqual(storage_dump, {"kit-theme-mode": "dark"})
+                            self.assertNotIn("findart:chat:threads:v1", storage_dump)
+                            self.assertNotIn("findart:chat:active-thread:v1", storage_dump)
+                            serialized_storage = json.dumps(storage_dump, ensure_ascii=False)
+                            self.assertNotIn("runToken", serialized_storage)
+                            self.assertNotIn("run_token", serialized_storage)
+                            self.assertNotIn(question, serialized_storage)
+
+                            # 2-6. 다크 모드 데스크톱(1440x1080) 채팅·공시 문서 가로 오버플로 0건 검증
+                            for target_url in [
+                                f"http://127.0.0.1:{port}/",
+                                f"http://127.0.0.1:{port}/?view=docs",
+                                f"http://127.0.0.1:{port}/?view=docs&doc=doc_hmm_e2e_1",
+                            ]:
+                                page.goto(target_url, wait_until="networkidle")
+                                self.assertTrue(read_theme_state(page)["hasDark"])
+                                overflow = page.evaluate(
+                                    "() => document.documentElement.scrollWidth > window.innerWidth"
+                                )
+                                self.assertFalse(
+                                    overflow,
+                                    f"다크 모드 1440x1080 ({target_url})에서 가로 오버플로 발생",
+                                )
+
+                            # 2-7. '시스템 설정' 복귀 시 현재 OS(light) 즉시 추종 확인
+                            trigger.click()
+                            menu.wait_for(state="visible", timeout=5000)
+                            self.assertEqual(
+                                menu.get_by_role("menuitemradio", name="다크").get_attribute(
+                                    "aria-checked"
+                                ),
+                                "true",
+                            )
+                            menu.get_by_role("menuitemradio", name="시스템 설정").click()
+                            menu.wait_for(state="hidden", timeout=5000)
+                            self.assertEqual(
+                                read_theme_state(page),
+                                {
+                                    "hasDark": False,
+                                    "mode": "system",
+                                    "resolved": "light",
+                                    "colorScheme": "light",
+                                    "stored": "system",
+                                },
+                            )
+
+                            self.assertEqual(
+                                console_errors, [], f"콘솔 오류 발생: {console_errors}"
+                            )
+                            self.assertEqual(page_errors, [], f"페이지 예외 발생: {page_errors}")
+                        finally:
+                            dark_ctx.close()
+
+                        # 3. 다크 모드 모바일(390x844) 채팅·공시 문서 무오버플로 및 콘솔 오류 0건 검증
+                        mobile_dark_ctx = browser.new_context(
+                            color_scheme="dark",
+                            viewport={"width": 390, "height": 844},
+                        )
+                        try:
+                            mobile_page = mobile_dark_ctx.new_page()
+                            mobile_console, mobile_page_errors = attach_error_collectors(
+                                mobile_page
+                            )
+                            for target_url in [
+                                f"http://127.0.0.1:{port}/",
+                                f"http://127.0.0.1:{port}/?view=docs",
+                            ]:
+                                mobile_page.goto(target_url, wait_until="networkidle")
+                                self.assertTrue(read_theme_state(mobile_page)["hasDark"])
+                                overflow = mobile_page.evaluate(
+                                    "() => document.documentElement.scrollWidth > window.innerWidth"
+                                )
+                                self.assertFalse(
+                                    overflow,
+                                    f"다크 모드 390x844 ({target_url})에서 가로 오버플로 발생",
+                                )
+                            self.assertEqual(
+                                mobile_console, [], f"모바일 콘솔 오류 발생: {mobile_console}"
+                            )
+                            self.assertEqual(
+                                mobile_page_errors,
+                                [],
+                                f"모바일 페이지 예외 발생: {mobile_page_errors}",
+                            )
+                        finally:
+                            mobile_dark_ctx.close()
+                    finally:
+                        browser.close()
+            finally:
+                server.should_exit = True
+                server_thread.join(timeout=5.0)
+
     def test_findart_require_e2e_fails_explicitly_when_playwright_absent(self) -> None:
         """FINDART_REQUIRE_E2E=1이고 Playwright가 미설치이면 설치 안내와 함께 명시적으로 실패해야 한다."""
         with (

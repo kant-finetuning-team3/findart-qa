@@ -693,6 +693,7 @@ class PrecisionSpanWorkflow:
             "question": question,
             "status": out.get("status", "ok"),
             "routing_plan": out.get("routing_plan"),
+            "search_result": out.get("search_result") or {},
             "generation_mode": out.get("generation_mode", "b512g"),
             "committed": out.get("committed"),
             "fallback_triggered": out.get("fallback_triggered", False),

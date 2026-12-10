@@ -17,7 +17,7 @@ from unittest.mock import patch
 import numpy as np
 
 from src.rag import BM25RetrieverAssembler
-from src.rag.crag.luna_client import LunaClient
+from src.rag.crag.precision_graph import PrecisionToolClient
 from src.service.config import ServiceSettings
 from src.service.llm_client import (
     DeterministicMockTutorLLM,
@@ -273,21 +273,25 @@ class OrchestratorProfilesAndMultiturnTest(unittest.TestCase):
         self,
         runtime_dir: Path,
         *,
-        luna: LunaClient | None = None,
+        tool_client: PrecisionToolClient | None = None,
         llm_client: Any | None = None,
+        rag_h5_effort: str = "low",
+        max_context_chars: int = 7200,
     ) -> FinDartChatOrchestrator:
         settings = ServiceSettings.load("test", env={}).model_copy(
             update={
                 "runtime_dir": runtime_dir,
                 "tutor_llm_provider": "mock",
                 "tutor_llm_model_version": "mock-grounded-v1",
+                "tutor_llm_max_context_chars": max_context_chars,
+                "rag_h5_effort": rag_h5_effort,
                 "langfuse_enabled": False,
             }
         )
         orch = FinDartChatOrchestrator(
             settings,
             docs=_sample_docs(),
-            luna_client=luna,
+            tool_client=tool_client,
             llm_client=llm_client or DeterministicMockTutorLLM(emit_thinking=True),
             dense_encoder=_MockDenseEncoder(),
             rag_cfg=_test_rag_cfg(),
@@ -296,54 +300,60 @@ class OrchestratorProfilesAndMultiturnTest(unittest.TestCase):
         orch.initialize()
         return orch
 
-    def test_all_three_profiles_and_luna_lossless_fallback(self) -> None:
+    def test_all_three_profiles_and_h5_lossless_fallback(self) -> None:
         with TemporaryDirectory() as tmp:
             runtime_dir = Path(tmp) / "runtime"
-            luna_calls: list[str] = []
+            tool_calls: list[dict[str, Any]] = []
 
-            def _fake_transport(**kwargs: Any) -> tuple[str, dict[str, int]]:
-                schema_name = kwargs["schema_name"]
-                luna_calls.append(schema_name)
-                if schema_name == "StageBSelection":
-                    payload = {
-                        "selected_docs": [
-                            {
-                                "doc_id": "doc_hmm_1",
-                                "keep_mode": "full_focused",
-                                "section_ids": [],
-                                "table_ids": [],
-                                "reason": "HMM 매출 표 포함",
-                            }
-                        ],
-                        "sufficiency": "sufficient",
-                        "expand_requests": [],
-                        "rewritten_query": None,
-                        "generation_mode": "b512g",
-                        "clarify_message": None,
+            def _fake_h5_transport(
+                *,
+                history: list[dict[str, Any]],
+                reasoning_effort: str,
+                force_commit: bool,
+                tools: list[dict[str, Any]],
+            ) -> tuple[list[dict[str, Any]], dict[str, int]]:
+                tool_calls.append(
+                    {
+                        "effort": reasoning_effort,
+                        "force_commit": force_commit,
+                        "tool_count": len(tools),
                     }
-                    return json.dumps(payload, ensure_ascii=False), {
-                        "input_tokens": 100,
-                        "output_tokens": 40,
-                        "reasoning_tokens": 0,
-                    }
-                payload = {
-                    "standalone_query": "HMM 기타 부문 매출액은?",
-                    "action": "search",
-                    "history_turns_needed": [],
-                    "company_hint": "HMM",
-                    "search_hints": [],
-                    "clarify_message": None,
-                }
-                return json.dumps(payload, ensure_ascii=False), {
-                    "input_tokens": 60,
-                    "output_tokens": 20,
-                    "reasoning_tokens": 0,
-                }
+                )
+                return (
+                    [
+                        {
+                            "type": "function_call",
+                            "call_id": "call_commit_1",
+                            "name": "commit_evidence",
+                            "arguments": json.dumps(
+                                {
+                                    "evidences": [
+                                        {
+                                            "doc_id": "doc_hmm_1",
+                                            "line_ranges": [{"start_line": 1, "end_line": 9}],
+                                            "reason": "HMM 매출 표 및 각주 포함",
+                                        }
+                                    ],
+                                    "confidence": "high",
+                                    "sufficiency": "sufficient",
+                                    "generation_mode": "b512g",
+                                    "clarify_message": None,
+                                },
+                                ensure_ascii=False,
+                            ),
+                        }
+                    ],
+                    {"input_tokens": 180, "output_tokens": 45, "reasoning_tokens": 12},
+                )
 
-            luna = LunaClient(model="gpt-5.4-nano", transport=_fake_transport)
-            orch = self._build_orchestrator(runtime_dir, luna=luna)
+            tool_client = PrecisionToolClient(model="gpt-6-luna", transport=_fake_h5_transport)
+            orch = self._build_orchestrator(
+                runtime_dir,
+                tool_client=tool_client,
+                rag_h5_effort="low",
+            )
             try:
-                # 1) adaptive_crag 프로필: diagnostics + thinking_delta 포함 스트리밍 검증
+                # 1) adaptive_crag 프로필: H5 PrecisionSpanWorkflow(effort='low') + diagnostics + thinking_delta 검증
                 async def _collect(req: ChatRequest) -> list[SSEEvent]:
                     return [ev async for ev in orch.stream_chat(req)]
 
@@ -366,9 +376,13 @@ class OrchestratorProfilesAndMultiturnTest(unittest.TestCase):
                 self.assertNotIn("<think>", done_crag.answer)
                 self.assertTrue(any(ev.event == "thinking_delta" for ev in ev_crag))
                 self.assertTrue(any(ev.event == "diagnostics" for ev in ev_crag))
+                self.assertEqual(len(tool_calls), 1)
+                self.assertEqual(tool_calls[0]["effort"], "low")
+                self.assertIsNotNone(orch.sem_db)
+                self.assertTrue((runtime_dir / "test_catalog_v2.sqlite3").is_file())
 
-                # 2) hybrid_no_luna 프로필: Luna 호출 0회 검증
-                before_calls = len(luna_calls)
+                # 2) hybrid_no_luna 프로필: H5 도구(Luna) 호출 0회 검증
+                before_calls = len(tool_calls)
                 ev_hybrid = asyncio.run(
                     _collect(
                         ChatRequest(
@@ -379,7 +393,7 @@ class OrchestratorProfilesAndMultiturnTest(unittest.TestCase):
                     )
                 )
                 _assert_strict_sse_order(self, ev_hybrid)
-                self.assertEqual(len(luna_calls), before_calls)
+                self.assertEqual(len(tool_calls), before_calls)
                 done_hybrid = ChatResponse.model_validate(ev_hybrid[-1].data)
                 self.assertEqual(done_hybrid.status, "sufficient")
                 self.assertEqual(done_hybrid.profile, "hybrid_no_luna")
@@ -407,14 +421,18 @@ class OrchestratorProfilesAndMultiturnTest(unittest.TestCase):
                 self.assertEqual(done_bm25.profile, "bm25_top3")
                 self.assertEqual(done_bm25.sources[0].document_id, "doc_skh_3")
 
-                # 4) adaptive_crag에서 Luna 예외 시 hybrid_no_luna로 무손실 폴백 검증
-                def _failing_transport(**kwargs: Any) -> tuple[str, dict[str, int]]:
-                    raise RuntimeError("luna temporary outage")
+                # 4) adaptive_crag에서 H5 도구 예외 시 무손실 폴백 및 fallback_used=True 검증
+                def _failing_transport(
+                    **kwargs: Any,
+                ) -> tuple[list[dict[str, Any]], dict[str, int]]:
+                    raise RuntimeError("h5 tool temporary outage")
 
-                broken_luna = LunaClient(model="gpt-5.4-nano", transport=_failing_transport)
+                broken_client = PrecisionToolClient(
+                    model="gpt-6-luna", transport=_failing_transport
+                )
                 orch_fb = self._build_orchestrator(
                     Path(tmp) / "runtime_fb",
-                    luna=broken_luna,
+                    tool_client=broken_client,
                 )
                 try:
                     ev_fb = asyncio.run(
@@ -433,9 +451,67 @@ class OrchestratorProfilesAndMultiturnTest(unittest.TestCase):
                     self.assertIsNotNone(done_fb.diagnostics)
                     assert done_fb.diagnostics is not None
                     self.assertTrue(done_fb.diagnostics.fallback_used)
-                    self.assertIn("stage_b", done_fb.diagnostics.fallback_reason or "")
+                    self.assertIn("RuntimeError", done_fb.diagnostics.fallback_reason or "")
                 finally:
                     asyncio.run(orch_fb.shutdown())
+            finally:
+                asyncio.run(orch.shutdown())
+
+    def test_h5_abstain_short_circuits_to_evidence_insufficient_without_14b_call(self) -> None:
+        """H5가 sufficiency='insufficient'(raw_status='abstain')를 반환하면 14B 호출 없이 evidence_insufficient로 단락해야 한다."""
+        with TemporaryDirectory() as tmp:
+            runtime_dir = Path(tmp) / "runtime"
+            spy_llm = _CountingMockLLM()
+
+            def _abstain_transport(**kwargs: Any) -> tuple[list[dict[str, Any]], dict[str, int]]:
+                return (
+                    [
+                        {
+                            "type": "function_call",
+                            "call_id": "call_abstain",
+                            "name": "commit_evidence",
+                            "arguments": json.dumps(
+                                {
+                                    "evidences": [],
+                                    "confidence": "low",
+                                    "sufficiency": "insufficient",
+                                    "generation_mode": "p0lock",
+                                    "clarify_message": "제공된 공시 문서에 2030년 우주선 매출 근거가 없습니다.",
+                                },
+                                ensure_ascii=False,
+                            ),
+                        }
+                    ],
+                    {"input_tokens": 120, "output_tokens": 30, "reasoning_tokens": 0},
+                )
+
+            orch = self._build_orchestrator(
+                runtime_dir,
+                tool_client=PrecisionToolClient(model="gpt-6-luna", transport=_abstain_transport),
+                llm_client=spy_llm,
+            )
+            try:
+                events = asyncio.run(
+                    _collect_from(
+                        orch,
+                        ChatRequest(
+                            question="HMM 2030년 우주선 매출액은?",
+                            thread_id="thread-h5-abstain",
+                            profile="adaptive_crag",
+                            include_diagnostics=True,
+                        ),
+                    )
+                )
+                _assert_strict_sse_order(self, events)
+                done = ChatResponse.model_validate(events[-1].data)
+                self.assertEqual(done.status, "evidence_insufficient")
+                self.assertEqual(done.sources, [])
+                self.assertIn("우주선 매출 근거가 없습니다", done.answer)
+                self.assertEqual(spy_llm.call_count, 0)
+                self.assertIsNotNone(done.diagnostics)
+                assert done.diagnostics is not None
+                self.assertEqual(done.diagnostics.crag_action, "abstain")
+                self.assertGreater(len(done.diagnostics.candidates), 0)
             finally:
                 asyncio.run(orch.shutdown())
 
@@ -1396,6 +1472,111 @@ class NonContiguousExcerptSplittingTest(unittest.TestCase):
                 self.assertIn("5~12행", roundtripped[0].excerpt_label or "")
                 self.assertIn("80~95행", roundtripped[1].excerpt_label or "")
                 self.assertIsNone(roundtripped[2].excerpt_index)
+            finally:
+                asyncio.run(orch.shutdown())
+
+    def test_h5_span_assembler_disjoint_ranges_split_citations_and_respect_max_context_chars(
+        self,
+    ) -> None:
+        """H5 span_assembler의 비연속 line_ranges 발췌가 다중 SourceCitation 분리 및 max_context_chars 가드와 연동되어야 한다."""
+        # balanced 단문 전문 보존(<=3000자)을 넘도록 220행 장문 합성 문서를 구성한다.
+        lines: list[str] = []
+        for idx in range(1, 221):
+            if idx == 4:
+                lines.append("## 1. 영업실적 요약")
+            elif 5 <= idx <= 12:
+                lines.append(f"상단 재무표 항목 {idx}행: 매출액 {idx * 100}백만원 세부 실적 기록")
+            elif idx == 179:
+                lines.append("## 2. 주석 및 각주")
+            elif 180 <= idx <= 195:
+                lines.append(f"하단 각주 설명 {idx}행: 연결 기준 주석 내용 상세 설명")
+            else:
+                lines.append(f"일반 공시 본문 {idx}행: " + ("세부 사업 현황 설명 " * 4))
+        long_doc = {
+            "document_id": "doc_long_hmm_h5",
+            "text": "\n".join(lines),
+            "source_references": [
+                {"source_doc_id": 9002, "company": "HMM", "doc_type": "사업보고서"}
+            ],
+        }
+
+        def _disjoint_span_transport(**kwargs: Any) -> tuple[list[dict[str, Any]], dict[str, int]]:
+            return (
+                [
+                    {
+                        "type": "function_call",
+                        "call_id": "call_multi_span",
+                        "name": "commit_evidence",
+                        "arguments": json.dumps(
+                            {
+                                "evidences": [
+                                    {
+                                        "doc_id": "doc_long_hmm_h5",
+                                        "line_ranges": [
+                                            {"start_line": 5, "end_line": 12},
+                                            {"start_line": 180, "end_line": 190},
+                                        ],
+                                        "reason": "상단 실적과 하단 각주 구간 결합",
+                                    }
+                                ],
+                                "confidence": "high",
+                                "sufficiency": "sufficient",
+                                "generation_mode": "b512g",
+                                "clarify_message": None,
+                            },
+                            ensure_ascii=False,
+                        ),
+                    }
+                ],
+                {"input_tokens": 200, "output_tokens": 45, "reasoning_tokens": 0},
+            )
+
+        captured_messages: list[list[dict[str, str]]] = []
+
+        class _CapturingLLM(DeterministicMockTutorLLM):
+            async def stream_chat(self, messages: list[dict[str, str]], **kwargs: Any):
+                captured_messages.append(messages)
+                async for ch in super().stream_chat(messages, **kwargs):
+                    yield ch
+
+        with TemporaryDirectory() as tmp:
+            settings = ServiceSettings.load("test", env={}).model_copy(
+                update={
+                    "runtime_dir": Path(tmp) / "runtime",
+                    "dense_backend": "none",
+                    "langfuse_enabled": False,
+                    "tutor_llm_max_context_chars": 1500,
+                }
+            )
+            orch = FinDartChatOrchestrator(
+                settings,
+                docs=[long_doc],
+                tool_client=PrecisionToolClient(
+                    model="gpt-6-luna", transport=_disjoint_span_transport
+                ),
+                llm_client=_CapturingLLM(emit_thinking=False),
+                use_dense=False,
+            )
+            orch.initialize()
+            try:
+                resp = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="HMM 상단 재무표 항목과 하단 각주 설명을 알려줘",
+                            profile="adaptive_crag",
+                        )
+                    )
+                )
+                self.assertEqual(resp.status, "sufficient")
+                self.assertGreaterEqual(len(resp.sources), 2)
+                self.assertEqual(resp.sources[0].document_id, "doc_long_hmm_h5")
+                self.assertEqual(resp.sources[1].document_id, "doc_long_hmm_h5")
+                self.assertEqual(resp.sources[0].excerpt_index, 1)
+                self.assertEqual(resp.sources[1].excerpt_index, 2)
+                self.assertLess(resp.sources[0].line_span[1], resp.sources[1].line_span[0])
+                self.assertEqual(len(captured_messages), 1)
+                user_msg = captured_messages[0][-1]["content"]
+                self.assertLess(len(user_msg), 2200)
             finally:
                 asyncio.run(orch.shutdown())
 

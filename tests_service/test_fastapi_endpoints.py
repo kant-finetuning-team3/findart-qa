@@ -643,7 +643,7 @@ class FastAPIEndpointsTests(unittest.TestCase):
                 self.assertNotIn("leak", body["tutor_endpoint_host"])
 
     def test_thinking_mode_override_pin_guard_and_pin_brute_force_429(self) -> None:
-        """비기본 thinking_mode는 X-Debug-Pin으로 보호되고, PIN 오입력·검증 남용 시 5회/분 초과 시 429를 반환해야 한다."""
+        """공개 안전 프리셋(postthink_b512g/p0lock)은 PIN 없이 허용하고, 비공개 모드·비기본 프로필·디버그 필드는 PIN 및 429 레이트리밋으로 보호해야 한다."""
         with TemporaryDirectory() as tmp:
             settings = self._build_settings(
                 Path(tmp),
@@ -655,23 +655,71 @@ class FastAPIEndpointsTests(unittest.TestCase):
             orch = self._build_orchestrator(settings)
             app = create_app(settings=settings, orchestrator=orch, auto_initialize=True)
             with TestClient(app) as client:
-                # 1) 기본 thinking_mode와 동일한 값은 PIN 없이 허용된다.
-                ok_default = client.post(
-                    "/api/v1/chat",
-                    json={"question": "HMM 매출액", "thinking_mode": "postthink_b512g"},
-                    headers={"X-Real-IP": "198.51.100.10"},
-                )
-                self.assertEqual(ok_default.status_code, 200)
+                # 1) 기본 프로필 + 디버그 비활성화 조건에서 공개 안전 프리셋 2종은 PIN 없이 허용된다.
+                for preset in ("postthink_b512g", "p0lock"):
+                    ok_public = client.post(
+                        "/api/v1/chat",
+                        json={"question": "HMM 매출액", "thinking_mode": preset},
+                        headers={"X-Real-IP": "198.51.100.10"},
+                    )
+                    self.assertEqual(ok_public.status_code, 200, preset)
+                    self.assertIsNone(ok_public.json()["diagnostics"])
 
-                # 2) 비기본 thinking_mode는 PIN 없이 403, 유효 PIN으로는 200이어야 한다.
-                denied = client.post(
-                    "/api/v1/chat",
-                    json={"question": "HMM 매출액", "thinking_mode": "p0lock"},
-                    headers={"X-Real-IP": "198.51.100.11"},
-                )
-                self.assertEqual(denied.status_code, 403)
+                # 2) 비공개 추론 모드 3종은 PIN 없이 403으로 차단되고, 유효 PIN으로는 200이어야 한다.
+                for private_mode in ("adaptive_postthink", "b512g", "endpoint_default"):
+                    denied = client.post(
+                        "/api/v1/chat",
+                        json={"question": "HMM 매출액", "thinking_mode": private_mode},
+                        headers={"X-Real-IP": f"198.51.100.{private_mode}"},
+                    )
+                    self.assertEqual(denied.status_code, 403, private_mode)
 
-                allowed = client.post(
+                    allowed = client.post(
+                        "/api/v1/chat",
+                        json={
+                            "question": "HMM 매출액",
+                            "thinking_mode": private_mode,
+                            "include_diagnostics": True,
+                        },
+                        headers={"X-Real-IP": "198.51.100.12", "X-Debug-Pin": "7788"},
+                    )
+                    self.assertEqual(allowed.status_code, 200, private_mode)
+                    self.assertEqual(
+                        allowed.json()["diagnostics"]["thinking_mode_requested"],
+                        private_mode,
+                    )
+
+                # 3) 공개 프리셋(p0lock)이라도 디버그 필드 또는 비기본 프로필과 결합하면 PIN 없이 403이어야 한다.
+                for blocked_body in (
+                    {
+                        "question": "HMM 매출액",
+                        "thinking_mode": "p0lock",
+                        "include_diagnostics": True,
+                    },
+                    {
+                        "question": "HMM 매출액",
+                        "thinking_mode": "p0lock",
+                        "include_thinking": True,
+                    },
+                    {
+                        "question": "HMM 매출액",
+                        "thinking_mode": "p0lock",
+                        "profile": "bm25_top3",
+                    },
+                    {
+                        "question": "HMM 매출액",
+                        "thinking_mode": "p0lock",
+                        "profile": "hybrid_no_luna",
+                    },
+                ):
+                    blocked = client.post(
+                        "/api/v1/chat",
+                        json=blocked_body,
+                        headers={"X-Real-IP": "198.51.100.13"},
+                    )
+                    self.assertEqual(blocked.status_code, 403, blocked_body)
+
+                allowed_p0_diag = client.post(
                     "/api/v1/chat",
                     json={
                         "question": "HMM 매출액",
@@ -680,10 +728,12 @@ class FastAPIEndpointsTests(unittest.TestCase):
                     },
                     headers={"X-Real-IP": "198.51.100.12", "X-Debug-Pin": "7788"},
                 )
-                self.assertEqual(allowed.status_code, 200)
-                self.assertEqual(allowed.json()["diagnostics"]["effective_thinking_mode"], "p0lock")
+                self.assertEqual(allowed_p0_diag.status_code, 200)
+                self.assertEqual(
+                    allowed_p0_diag.json()["diagnostics"]["effective_thinking_mode"], "p0lock"
+                )
 
-                # 3) /api/v1/debug/verify 브루트포스 5회 초과 시 6회차는 HTTP 429
+                # 4) /api/v1/debug/verify 브루트포스 5회 초과 시 6회차는 HTTP 429
                 attacker_ip = {"X-Real-IP": "198.51.100.99"}
                 for _ in range(5):
                     r = client.post(
@@ -700,7 +750,7 @@ class FastAPIEndpointsTests(unittest.TestCase):
                 self.assertEqual(throttled_verify.status_code, 429)
                 self.assertIn("retry-after", throttled_verify.headers)
 
-                # 4) 채팅 X-Debug-Pin 오입력 5회 초과 시 6회차는 HTTP 429
+                # 5) 채팅 X-Debug-Pin 오입력 5회 초과 시 6회차는 HTTP 429
                 chat_attacker = {"X-Real-IP": "198.51.100.100", "X-Debug-Pin": "1111"}
                 for _ in range(5):
                     r = client.post(

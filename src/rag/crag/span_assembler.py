@@ -639,8 +639,14 @@ def assemble_precision_payload(
             and len(selected_evs) == 2
             and not selected_evs[1].get("line_ranges")
         ):
-            # 주 문서(Luna 커밋)는 최대 2,800자, 검색 보조 2위 문서는 1,600자로 비대칭 캡을 적용해 노이즈를 억제한다.
-            budgets = [min(raw_lens[0], 2800), min(raw_lens[1], 1600)]
+            # 주 문서(Luna 커밋)와 검색 보조 2위 문서에 비대칭 캡을 적용하되 총 예산 상한을 넘지 않게 제한한다.
+            if multi_doc_total_chars >= 4400:
+                budgets = [min(raw_lens[0], 2800), min(raw_lens[1], 1600)]
+            else:
+                budgets = [
+                    min(b, multi_doc_per_doc_cap)
+                    for b in allocate_char_budgets(raw_lens, multi_doc_total_chars, (0.64, 0.36))
+                ]
         else:
             shares = (0.60, 0.40) if len(selected_evs) == 2 else (0.48, 0.30, 0.22)
             budgets = [

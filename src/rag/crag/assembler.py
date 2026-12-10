@@ -636,7 +636,11 @@ def assemble_multidoc_payload(
     filings = [catalog.filings_by_id[c.document_id] for c in selected]
     raw_lengths = [len(f.raw_text) for f in filings]
     # Pruner로 후보가 1~2문서로 줄면 총 예산 범위 안에서 문서당 캡을 7,000자까지 열어 끝단 절단을 방지한다.
-    effective_doc_cap = max(max_doc_chars, 7000) if len(selected) <= 2 else max_doc_chars
+    effective_doc_cap = (
+        min(total_budget, max(max_doc_chars, 7000))
+        if len(selected) <= 2
+        else min(total_budget, max_doc_chars)
+    )
     shares_eff = (0.55, 0.45) if len(selected) == 2 else shares
     if len(selected) == 1:
         budgets = [min(raw_lengths[0], effective_doc_cap)]

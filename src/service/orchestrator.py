@@ -19,15 +19,12 @@ from typing import Any, Literal
 from src.baseline import load_baseline
 from src.evaluation.io import require, rows, text_hash, unique
 from src.rag import BM25RetrieverAssembler
+from src.rag.crag.assembler import assemble_multidoc_payload
 from src.rag.crag.encoders import DenseEncoder
-
-try:
-    from src.rag.crag.graph import AdaptiveCRAGWorkflow  # type: ignore[import-not-found]
-except ModuleNotFoundError:
-    # US-003에서 PrecisionSpanWorkflow로 교체하기 전까지 src.service 패키지 import를 보존한다.
-    AdaptiveCRAGWorkflow = None  # type: ignore[assignment]
 from src.rag.crag.hybrid_retriever import DocCandidate, HybridContextualRetriever
-from src.rag.crag.luna_client import LunaClient
+from src.rag.crag.precision_graph import PrecisionSpanWorkflow, PrecisionToolClient
+from src.rag.crag.routing_v2 import route_query
+from src.rag.crag.semantic_indexer import SemanticStructureDB
 from src.rag.crag.structure_db import FilingStructure, StructureCatalog
 from src.service.config import ServiceSettings
 from src.service.llm_client import ModelCallError, TutorLLMClient, build_tutor_llm
@@ -182,12 +179,14 @@ def _build_default_rag_cfg(settings: ServiceSettings) -> dict[str, Any]:
         },
         "luna": {
             "model": settings.luna_model,
-            "default_effort": "low",
-            "max_output_tokens": 1200,
+            "default_effort": settings.rag_h5_effort,
+            "max_output_tokens": 1400,
             "adaptive_skip_margin": 0.18,
         },
         "crag": {
             "max_hops": 1,
+            "max_steps": 3,
+            "span_policy": "balanced",
             "default_mode": "service",
         },
     }
@@ -354,6 +353,73 @@ def _tracked_slots_snapshot(slot_state: dict[str, Any], plan: dict[str, Any]) ->
     return snapshot
 
 
+def _update_multiturn_memory(
+    *,
+    slot_in: dict[str, Any],
+    hist_in: list[dict[str, Any]],
+    sum_in: list[dict[str, Any]],
+    question: str,
+    standalone_query: str,
+    plan: dict[str, Any],
+    raw_status: str,
+    contexts: list[dict[str, Any]],
+    retrieved_ids: list[str],
+) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
+    """단일 턴 라우팅·검색 결과를 SQLite 저장용 멀티턴 슬롯·이력·요약으로 갱신한다."""
+    slot_state = dict(slot_in)
+    turn_history = list(hist_in)
+    turn_summaries = list(sum_in)
+    action = str(plan.get("action") or raw_status)
+
+    if plan.get("company"):
+        slot_state["plan"] = dict(plan)
+
+    if raw_status in {"confirm", "clarify_metric"}:
+        slot_state["awaiting_metric"] = True
+        slot_state.pop("pending_confirmation", None)
+    elif raw_status == "clarify":
+        if plan.get("suggestion"):
+            slot_state["pending_confirmation"] = plan["suggestion"]
+        slot_state["awaiting_metric"] = False
+    else:
+        slot_state["awaiting_metric"] = False
+        slot_state.pop("pending_confirmation", None)
+
+    slot_state["last_query"] = question
+    if contexts:
+        slot_state["last_contexts"] = contexts
+    if retrieved_ids:
+        slot_state["last_retrieved_ids"] = list(retrieved_ids)
+
+    turn_no = len(turn_history) + 1
+    turn_history.append(
+        {
+            "turn": turn_no,
+            "question": question,
+            "standalone_query": standalone_query,
+            "contexts": contexts,
+        }
+    )
+    turn_summaries.append(
+        {
+            "turn": turn_no,
+            "question": question[:80],
+            "company": plan.get("company"),
+            "action": action,
+            "doc_ids": [str(c.get("document_id", ""))[:10] for c in contexts],
+        }
+    )
+    return slot_state, turn_history, turn_summaries
+
+
+def _format_standalone_query(question: str, plan: dict[str, Any]) -> str:
+    """후속 질의에서 상속된 발행사명을 결합한 진단용 독립 질의 문자열을 생성한다."""
+    company = plan.get("company")
+    if company and plan.get("followup") and str(company) not in question:
+        return f"{company} {question}"
+    return question
+
+
 class FinDartChatOrchestrator:
     """3개 RAG 프로필 전환, SQLite 멀티턴 메모리, Langfuse 중첩 추적, 실시간 SSE 스트리밍 오케스트레이터."""
 
@@ -365,14 +431,16 @@ class FinDartChatOrchestrator:
         storage: ServiceStorage | None = None,
         tracer: ServiceTracer | None = None,
         llm_client: TutorLLMClient | None = None,
-        luna_client: LunaClient | None = None,
+        tool_client: PrecisionToolClient | None = None,
+        semantic_db: SemanticStructureDB | None = None,
         dense_encoder: DenseEncoder | None = None,
         rag_cfg: dict[str, Any] | None = None,
         use_dense: bool | None = None,
     ) -> None:
         self.settings = settings
         self._explicit_docs = docs
-        self._explicit_luna = luna_client
+        self._explicit_tool_client = tool_client
+        self._explicit_semantic_db = semantic_db
         self._explicit_dense_encoder = dense_encoder
         self._explicit_use_dense = use_dense
         self.rag_cfg: dict[str, Any] = (
@@ -392,10 +460,11 @@ class FinDartChatOrchestrator:
         self.llm_client: TutorLLMClient = llm_client or build_tutor_llm(settings)
 
         self.catalog: StructureCatalog | None = None
+        self.sem_db: SemanticStructureDB | None = None
         self.bm25_assembler: BM25RetrieverAssembler | None = None
         self.hybrid_retriever: HybridContextualRetriever | None = None
-        self.luna: LunaClient | None = None
-        self.workflow: AdaptiveCRAGWorkflow | None = None
+        self.tool_client: PrecisionToolClient | None = None
+        self.workflow: PrecisionSpanWorkflow | None = None
         self._baseline: dict[str, Any] = load_baseline()
 
         self._ready = False
@@ -433,8 +502,20 @@ class FinDartChatOrchestrator:
                 self._thread_locks[thread_id] = lock
             return lock
 
+    def _resolve_semantic_db_path(self) -> Path:
+        """runtime_dir 오버라이드 시 상대 경로 시맨틱 DB를 해당 런타임 디렉터리로 격리 해석한다."""
+        raw_path = Path(self.settings.semantic_db_path)
+        if (
+            not raw_path.is_absolute()
+            and self.settings.runtime_dir != Path("runtime")
+            and raw_path.parts
+            and raw_path.parts[0] == "runtime"
+        ):
+            return self.settings.runtime_dir / Path(*raw_path.parts[1:])
+        return raw_path
+
     def initialize(self) -> None:
-        """공시 코퍼스, BM25·하이브리드 검색기, Luna 클라이언트 및 Adaptive-CRAG 그래프를 초기화한다."""
+        """공시 코퍼스, 시맨틱 구조 DB, BM25·하이브리드 검색기 및 H5 Precision-Span 워크플로를 초기화한다."""
         with self._init_lock:
             if self._ready:
                 return
@@ -450,6 +531,12 @@ class FinDartChatOrchestrator:
 
                 docs_by_id = {doc["document_id"]: doc for doc in doc_list}
                 self.catalog = StructureCatalog(doc_list)
+                if self._explicit_semantic_db is not None:
+                    self.sem_db = self._explicit_semantic_db
+                else:
+                    sem_db_path = self._resolve_semantic_db_path()
+                    self.sem_db = SemanticStructureDB.load_for_runtime(self.catalog, sem_db_path)
+
                 self.bm25_assembler = BM25RetrieverAssembler(docs_by_id, baseline=self._baseline)
 
                 use_dense = (
@@ -474,23 +561,26 @@ class FinDartChatOrchestrator:
                     dense_api_key=openai_api_key,
                 )
 
-                if self._explicit_luna is not None:
-                    self.luna = self._explicit_luna
+                if self._explicit_tool_client is not None:
+                    self.tool_client = self._explicit_tool_client
                 elif openai_api_key:
-                    self.luna = LunaClient(
+                    self.tool_client = PrecisionToolClient(
                         model=self.settings.luna_model,
-                        cache_dir=self.settings.runtime_dir / "luna_cache",
+                        cache_dir=self.settings.runtime_dir / "h5_tool_cache",
                         api_key=openai_api_key,
                     )
                 else:
-                    self.luna = None
+                    self.tool_client = None
 
-                self.workflow = AdaptiveCRAGWorkflow(
-                    self.catalog,
-                    self.hybrid_retriever,
-                    self.rag_cfg,
-                    luna=self.luna,
-                )
+                if self.tool_client is not None:
+                    self.workflow = PrecisionSpanWorkflow(
+                        self.sem_db,
+                        self.hybrid_retriever,
+                        self.rag_cfg,
+                        tool_client=self.tool_client,
+                    )
+                else:
+                    self.workflow = None
                 self._ready = True
                 self._init_error = None
             except Exception as exc:
@@ -610,6 +700,83 @@ class FinDartChatOrchestrator:
             )
         return items
 
+    def _run_hybrid_no_luna_internal(
+        self,
+        *,
+        question: str,
+        slot_in: dict[str, Any],
+    ) -> dict[str, Any]:
+        """외부 LLM 호출 없이 라우팅·하이브리드 RRF 검색·다중 문서 조립을 결정론적으로 실행한다."""
+        assert self.catalog is not None
+        assert self.hybrid_retriever is not None
+
+        plan = route_query(
+            question,
+            slot_in,
+            self.catalog,
+            self.rag_cfg,
+            mode="service",
+        )
+        action = str(plan.get("action") or "search")
+        if action in {"confirm", "redisplay", "zero_catalog", "clarify", "clarify_metric"}:
+            return {
+                "question": question,
+                "status": action,
+                "routing_plan": plan,
+                "search_result": {},
+                "generation_mode": "p0lock",
+                "committed": None,
+                "fallback_triggered": False,
+                "final_payload": {
+                    "question": question,
+                    "messages": [],
+                    "contexts": [],
+                    "retrieved_document_ids": [],
+                    "clarify_message": plan.get("reason"),
+                },
+                "telemetry": {},
+            }
+
+        max_ctx_chars = self.settings.tutor_llm_max_context_chars
+        ret_cfg = self.rag_cfg.get("retrieval", {})
+        asm_cfg = self.rag_cfg.get("assembly", {})
+        total_budget = min(int(asm_cfg.get("top3_max_chars", max_ctx_chars)), max_ctx_chars)
+        max_doc_chars = min(int(asm_cfg.get("max_doc_chars", 5200)), total_budget)
+        raw_shares = asm_cfg.get("top3_shares", (0.48, 0.30, 0.22))
+        shares = tuple(float(v) for v in raw_shares)
+
+        sr = self.hybrid_retriever.search(
+            question,
+            company=plan.get("company"),
+            doc_type=plan.get("doc_type"),
+            top_k=int(ret_cfg.get("top_k", 5)),
+            use_company_filter=bool(ret_cfg.get("use_company_filter", True)),
+        )
+        candidates: list[DocCandidate] = list(sr.get("candidates") or [])
+        payload = assemble_multidoc_payload(
+            candidates,
+            self.catalog,
+            question,
+            top_n=int(asm_cfg.get("context_documents", 3)),
+            total_budget=total_budget,
+            shares=shares,
+            max_doc_chars=max_doc_chars,
+            idf_map=self.hybrid_retriever.idf_map,
+            baseline=self._baseline,
+            retrieved_document_ids=sr.get("retrieved_document_ids"),
+        )
+        return {
+            "question": question,
+            "status": "ok",
+            "routing_plan": plan,
+            "search_result": sr,
+            "generation_mode": "b512g",
+            "committed": None,
+            "fallback_triggered": False,
+            "final_payload": payload,
+            "telemetry": {},
+        }
+
     def _run_workflow_profile_sync(
         self,
         *,
@@ -618,27 +785,24 @@ class FinDartChatOrchestrator:
         profile: RagProfile,
         stored_thread: dict[str, Any] | None,
     ) -> _RetrievalStageResult:
-        """adaptive_crag 또는 hybrid_no_luna 프로필을 동기 실행하고 SQLite용 상태를 반환한다."""
-        assert self.workflow is not None
+        """adaptive_crag(H5 Precision-Span) 또는 hybrid_no_luna 프로필을 동기 실행한다."""
         assert self.catalog is not None
+        assert self.hybrid_retriever is not None
 
         t0 = time.perf_counter()
-        use_luna = profile == "adaptive_crag" and self.luna is not None
+        use_h5 = profile == "adaptive_crag" and self.workflow is not None
         max_ctx_chars = self.settings.tutor_llm_max_context_chars
         asm_cfg = self.rag_cfg.get("assembly", {})
-        total_budget = min(int(asm_cfg.get("top3_max_chars", max_ctx_chars)), max_ctx_chars)
-        max_doc_chars = min(int(asm_cfg.get("max_doc_chars", 5200)), total_budget)
-        run_options: dict[str, Any] = {
-            "use_stage_a": use_luna,
-            "use_luna": use_luna,
-            "luna_strategy": "prune",
-            "adaptive_skip": True,
-            "enable_crag": use_luna,
-            "max_hops": int(self.rag_cfg.get("crag", {}).get("max_hops", 1)),
-            "use_company_filter": True,
-            "retrieval_mode": "rrf",
-            "total_budget": total_budget,
-            "max_doc_chars": max_doc_chars,
+        crag_cfg = self.rag_cfg.get("crag", {})
+        h5_run_options: dict[str, Any] = {
+            "effort": self.settings.rag_h5_effort,
+            "max_steps": int(crag_cfg.get("max_steps", 3)),
+            "span_policy": str(crag_cfg.get("span_policy", "balanced")),
+            "abstain_on_insufficient": True,
+            "single_doc_max_chars": min(3600, max_ctx_chars),
+            "multi_doc_total_chars": min(5400, max_ctx_chars),
+            "multi_doc_per_doc_cap": min(2600, max_ctx_chars),
+            "preview_chars": int(asm_cfg.get("preview_chars", 1200)),
         }
 
         fallback_used = False
@@ -649,58 +813,38 @@ class FinDartChatOrchestrator:
 
         thread_lock = self._get_thread_lock(thread_id)
         with thread_lock:
-            self.workflow.threads[thread_id] = {
-                "slot_state": dict(slot_in),
-                "turn_history": list(hist_in),
-                "turn_summaries": list(sum_in),
-            }
-            try:
-                out = self.workflow.run_turn(
-                    question,
-                    thread_id=thread_id,
-                    mode="service",
-                    run_options=run_options,
+            if use_h5:
+                assert self.workflow is not None
+                try:
+                    out = self.workflow.run_question(
+                        question,
+                        mode="service",
+                        run_options=h5_run_options,
+                        thread_id=thread_id,
+                        slot_state=dict(slot_in),
+                    )
+                except Exception as exc:
+                    # H5 그래프 내부 예기치 않은 오류 시 hybrid_no_luna 경로로 무손실 폴백한다.
+                    logger.warning(
+                        "adaptive_crag H5 실행 예외로 hybrid_no_luna 무손실 폴백: %s", exc
+                    )
+                    fallback_used = True
+                    fallback_reason = f"graph_fallback:{type(exc).__name__}"
+                    out = self._run_hybrid_no_luna_internal(
+                        question=question,
+                        slot_in=slot_in,
+                    )
+            else:
+                out = self._run_hybrid_no_luna_internal(
+                    question=question,
+                    slot_in=slot_in,
                 )
-                updated_mem = self.workflow.threads.pop(thread_id, None) or {
-                    "slot_state": slot_in,
-                    "turn_history": hist_in,
-                    "turn_summaries": sum_in,
-                }
-            except Exception as exc:
-                self.workflow.threads.pop(thread_id, None)
-                if profile != "adaptive_crag":
-                    raise
-                # adaptive_crag 그래프 내부 예기치 않은 오류 시 hybrid_no_luna로 무손실 폴백한다.
-                logger.warning("adaptive_crag 실행 예외로 hybrid_no_luna 무손실 폴백: %s", exc)
-                fallback_used = True
-                fallback_reason = f"graph_fallback:{type(exc).__name__}"
-                self.workflow.threads[thread_id] = {
-                    "slot_state": dict(slot_in),
-                    "turn_history": list(hist_in),
-                    "turn_summaries": list(sum_in),
-                }
-                out = self.workflow.run_turn(
-                    question,
-                    thread_id=thread_id,
-                    mode="service",
-                    run_options={
-                        **run_options,
-                        "use_stage_a": False,
-                        "use_luna": False,
-                        "enable_crag": False,
-                    },
-                )
-                updated_mem = self.workflow.threads.pop(thread_id, None) or {
-                    "slot_state": slot_in,
-                    "turn_history": hist_in,
-                    "turn_summaries": sum_in,
-                }
 
         retrieval_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-        telem = out.get("telemetry") or {}
-        if telem.get("luna_fallback_error"):
+        telem = dict(out.get("telemetry") or {})
+        if out.get("fallback_triggered") or telem.get("fallback_error"):
             fallback_used = True
-            fallback_reason = str(telem["luna_fallback_error"])
+            fallback_reason = str(telem.get("fallback_error") or "h5_tool_fallback")
 
         luna_latency_val = telem.get("luna_latency_ms")
         luna_ms = (
@@ -714,19 +858,67 @@ class FinDartChatOrchestrator:
         payload = dict(out.get("final_payload") or {})
         contexts = list(payload.get("contexts") or [])
         messages = list(payload.get("messages") or [])
-        sr = out.get("search_result") or {}
+        if raw_status == "redisplay" and not contexts and slot_in.get("last_contexts"):
+            contexts = list(slot_in["last_contexts"])
+
+        sr = dict(out.get("search_result") or {})
         candidates: list[DocCandidate] = list(sr.get("candidates") or [])
         score_map = {c.document_id: c.rrf_score for c in candidates}
         sources = self._build_sources_from_contexts(contexts, score_map)
         selected_ids = {s.document_id for s in sources}
         cand_telemetry = self._build_candidates_telemetry(candidates, selected_ids)
 
-        stage_b_parsed = (out.get("luna_stage_b") or {}).get("parsed") or {}
-        adaptive_skip: bool | None = None
-        if use_luna and raw_status == "ok" and candidates:
-            adaptive_skip = out.get("luna_stage_b") is None and not fallback_used
+        standalone_query = _format_standalone_query(question, plan)
+        retrieved_ids = list(
+            payload.get("retrieved_document_ids") or sr.get("retrieved_document_ids") or []
+        )
+        updated_slot_state, updated_turn_history, updated_turn_summaries = _update_multiturn_memory(
+            slot_in=slot_in,
+            hist_in=hist_in,
+            sum_in=sum_in,
+            question=question,
+            standalone_query=standalone_query,
+            plan=plan,
+            raw_status=raw_status,
+            contexts=contexts,
+            retrieved_ids=retrieved_ids,
+        )
 
-        # 비검색/재표시/근거부족 단락 분기를 서비스 표준 상태로 매핑한다.
+        tools_used = [str(t) for t in (telem.get("tools_used") or [])]
+        steps = int(telem.get("steps") or 0)
+        hop_count = max(0, steps - 1) if steps > 0 else 0
+        adaptive_skip: bool | None = None
+        if use_h5 and raw_status == "ok" and candidates:
+            adaptive_skip = steps == 1 and not tools_used and not fallback_used
+
+        crag_action: str | None = None
+        if raw_status == "abstain":
+            crag_action = "abstain"
+        elif use_h5:
+            if fallback_used:
+                crag_action = "fallback"
+            elif tools_used:
+                crag_action = "precision_tools:" + ",".join(dict.fromkeys(tools_used))
+            elif out.get("committed") is not None:
+                crag_action = "commit_evidence"
+
+        # H5 텔레메트리를 Langfuse 관찰 스팬 호환 구조로 요약한다.
+        h5_stage_meta: dict[str, Any] | None = None
+        if use_h5 and int(telem.get("luna_calls") or 0) > 0:
+            h5_stage_meta = {
+                "parsed": out.get("committed"),
+                "meta": {
+                    "model": self.settings.luna_model,
+                    "input_tokens": int(telem.get("input_tokens") or 0),
+                    "output_tokens": int(telem.get("output_tokens") or 0),
+                    "reasoning_tokens": int(telem.get("reasoning_tokens") or 0),
+                    "steps": steps,
+                    "tools_used": tools_used,
+                    "abstained": bool(telem.get("abstained", False)),
+                },
+            }
+
+        # 비검색/재표시/기권(abstain)/근거부족 단락 분기를 서비스 표준 상태로 매핑한다.
         if raw_status in {"clarify", "clarify_metric", "confirm"}:
             return _RetrievalStageResult(
                 profile=profile,
@@ -736,23 +928,23 @@ class FinDartChatOrchestrator:
                 candidates=cand_telemetry,
                 short_circuit_message=_format_clarify_message(plan, payload.get("clarify_message")),
                 routing_plan=plan,
-                standalone_query=str(out.get("standalone_query") or question),
+                standalone_query=standalone_query,
                 margin_gap=sr.get("margin_gap"),
                 adaptive_skip=adaptive_skip,
-                crag_action=out.get("crag_action"),
-                hop_count=int(out.get("hop_count") or 0),
+                crag_action=crag_action,
+                hop_count=hop_count,
                 fallback_used=fallback_used,
                 fallback_reason=fallback_reason,
                 retrieval_ms=retrieval_ms,
                 luna_ms=luna_ms,
-                luna_stage_a=out.get("luna_stage_a"),
-                luna_stage_b=out.get("luna_stage_b"),
-                updated_slot_state=dict(updated_mem["slot_state"]),
-                updated_turn_history=list(updated_mem["turn_history"]),
-                updated_turn_summaries=list(updated_mem["turn_summaries"]),
+                luna_stage_a=None,
+                luna_stage_b=h5_stage_meta,
+                updated_slot_state=updated_slot_state,
+                updated_turn_history=updated_turn_history,
+                updated_turn_summaries=updated_turn_summaries,
             )
 
-        if raw_status == "zero_catalog":
+        if raw_status in {"zero_catalog", "abstain"}:
             msg = str(
                 payload.get("clarify_message") or plan.get("reason") or _EVIDENCE_INSUFFICIENT_MSG
             )
@@ -764,20 +956,20 @@ class FinDartChatOrchestrator:
                 candidates=cand_telemetry,
                 short_circuit_message=msg,
                 routing_plan=plan,
-                standalone_query=str(out.get("standalone_query") or question),
+                standalone_query=standalone_query,
                 margin_gap=sr.get("margin_gap"),
                 adaptive_skip=adaptive_skip,
-                crag_action=out.get("crag_action"),
-                hop_count=int(out.get("hop_count") or 0),
+                crag_action=crag_action,
+                hop_count=hop_count,
                 fallback_used=fallback_used,
                 fallback_reason=fallback_reason,
                 retrieval_ms=retrieval_ms,
                 luna_ms=luna_ms,
-                luna_stage_a=out.get("luna_stage_a"),
-                luna_stage_b=out.get("luna_stage_b"),
-                updated_slot_state=dict(updated_mem["slot_state"]),
-                updated_turn_history=list(updated_mem["turn_history"]),
-                updated_turn_summaries=list(updated_mem["turn_summaries"]),
+                luna_stage_a=None,
+                luna_stage_b=h5_stage_meta,
+                updated_slot_state=updated_slot_state,
+                updated_turn_history=updated_turn_history,
+                updated_turn_summaries=updated_turn_summaries,
             )
 
         if raw_status == "redisplay" and contexts and not messages:
@@ -795,7 +987,7 @@ class FinDartChatOrchestrator:
         raw_gen_mode = out.get("generation_mode")
         generation_mode = str(raw_gen_mode) if raw_gen_mode else None
 
-        if not contexts or not messages or stage_b_parsed.get("sufficiency") == "insufficient":
+        if not contexts or not messages:
             return _RetrievalStageResult(
                 profile=profile,
                 status="evidence_insufficient",
@@ -804,20 +996,20 @@ class FinDartChatOrchestrator:
                 candidates=cand_telemetry,
                 short_circuit_message=_EVIDENCE_INSUFFICIENT_MSG,
                 routing_plan=plan,
-                standalone_query=str(out.get("standalone_query") or question),
+                standalone_query=standalone_query,
                 margin_gap=sr.get("margin_gap"),
                 adaptive_skip=adaptive_skip,
-                crag_action=out.get("crag_action"),
-                hop_count=int(out.get("hop_count") or 0),
+                crag_action=crag_action,
+                hop_count=hop_count,
                 fallback_used=fallback_used,
                 fallback_reason=fallback_reason,
                 retrieval_ms=retrieval_ms,
                 luna_ms=luna_ms,
-                luna_stage_a=out.get("luna_stage_a"),
-                luna_stage_b=out.get("luna_stage_b"),
-                updated_slot_state=dict(updated_mem["slot_state"]),
-                updated_turn_history=list(updated_mem["turn_history"]),
-                updated_turn_summaries=list(updated_mem["turn_summaries"]),
+                luna_stage_a=None,
+                luna_stage_b=h5_stage_meta,
+                updated_slot_state=updated_slot_state,
+                updated_turn_history=updated_turn_history,
+                updated_turn_summaries=updated_turn_summaries,
             )
 
         return _RetrievalStageResult(
@@ -828,20 +1020,20 @@ class FinDartChatOrchestrator:
             candidates=cand_telemetry,
             short_circuit_message=None,
             routing_plan=plan,
-            standalone_query=str(out.get("standalone_query") or question),
+            standalone_query=standalone_query,
             margin_gap=sr.get("margin_gap"),
             adaptive_skip=adaptive_skip,
-            crag_action=out.get("crag_action"),
-            hop_count=int(out.get("hop_count") or 0),
+            crag_action=crag_action,
+            hop_count=hop_count,
             fallback_used=fallback_used,
             fallback_reason=fallback_reason,
             retrieval_ms=retrieval_ms,
             luna_ms=luna_ms,
-            luna_stage_a=out.get("luna_stage_a"),
-            luna_stage_b=out.get("luna_stage_b"),
-            updated_slot_state=dict(updated_mem["slot_state"]),
-            updated_turn_history=list(updated_mem["turn_history"]),
-            updated_turn_summaries=list(updated_mem["turn_summaries"]),
+            luna_stage_a=None,
+            luna_stage_b=h5_stage_meta,
+            updated_slot_state=updated_slot_state,
+            updated_turn_history=updated_turn_history,
+            updated_turn_summaries=updated_turn_summaries,
             generation_mode=generation_mode,
         )
 

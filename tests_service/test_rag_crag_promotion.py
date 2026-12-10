@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import json
 import os
 import sys
 import unittest
@@ -15,13 +16,15 @@ import httpx
 import numpy as np
 
 from src.rag.crag import (
-    AdaptiveCRAGWorkflow,
     DenseEncoder,
     FilingStructure,
     HybridContextualRetriever,
     KureEncoder,
     LunaClient,
     OpenAIDenseEncoder,
+    PrecisionSpanWorkflow,
+    PrecisionToolClient,
+    SemanticStructureDB,
     StructureCatalog,
     assemble_small_to_big_excerpt,
     build_dense_encoder,
@@ -247,13 +250,50 @@ class RagCragPromotionTest(unittest.TestCase):
             self.assertEqual(r2["action"], "search")
             self.assertEqual(r2["company"], "HMM")
 
-            # 서비스 모드 그래프가 멀티턴 스레드 슬롯을 유지하며 컨텍스트를 조립하는지 검증한다.
-            wf = AdaptiveCRAGWorkflow(catalog, retriever, cfg, luna=None)
-            out1 = wf.run_turn(
+            # 서비스 모드 H5 PrecisionSpanWorkflow가 멀티턴 슬롯을 이어받아 컨텍스트를 조립하는지 검증한다.
+            sem_db = SemanticStructureDB.load_for_runtime(
+                catalog, Path(tmp) / "promo_catalog_v2.sqlite3"
+            )
+
+            def _commit_kia(**kwargs):
+                return (
+                    [
+                        {
+                            "type": "function_call",
+                            "call_id": "call_promo_kia",
+                            "name": "commit_evidence",
+                            "arguments": json.dumps(
+                                {
+                                    "evidences": [
+                                        {
+                                            "doc_id": "doc_kia_3",
+                                            "line_ranges": [{"start_line": 1, "end_line": 2}],
+                                            "reason": "기아 생산실적",
+                                        }
+                                    ],
+                                    "confidence": "high",
+                                    "sufficiency": "sufficient",
+                                    "generation_mode": "p0lock",
+                                    "clarify_message": None,
+                                },
+                                ensure_ascii=False,
+                            ),
+                        }
+                    ],
+                    {"input_tokens": 90, "output_tokens": 25, "reasoning_tokens": 0},
+                )
+
+            wf = PrecisionSpanWorkflow(
+                sem_db,
+                retriever,
+                cfg,
+                tool_client=PrecisionToolClient(transport=_commit_kia),
+            )
+            out1 = wf.run_question(
                 "기아 2024년 생산실적은?",
                 thread_id="t-promo-1",
                 mode="service",
-                run_options={"use_luna_a": False, "use_luna_b": False},
+                run_options={"effort": "none", "max_steps": 2, "span_policy": "balanced"},
             )
             self.assertEqual(out1["status"], "ok")
             self.assertIn("doc_kia_3", out1["search_result"]["retrieved_document_ids"])
@@ -261,11 +301,12 @@ class RagCragPromotionTest(unittest.TestCase):
                 any("2,792,385대" in c["excerpt"] for c in out1["final_payload"]["contexts"])
             )
 
-            out2 = wf.run_turn(
+            out2 = wf.run_question(
                 "그 회사 공시 다시 보여줘",
                 thread_id="t-promo-1",
                 mode="service",
-                run_options={"use_luna_a": False, "use_luna_b": False},
+                slot_state={"plan": out1["routing_plan"]},
+                run_options={"effort": "none", "max_steps": 2, "span_policy": "balanced"},
             )
             self.assertEqual(out2["routing_plan"]["company"], "기아")
 

@@ -44,6 +44,7 @@ from src.service.storage import extract_client_ip
 logger = logging.getLogger(__name__)
 
 _RESERVED_SPA_PREFIXES = ("api", "docs", "redoc", "openapi.json")
+PUBLIC_THINKING_PRESETS: frozenset[str] = frozenset({"postthink_b512g", "p0lock"})
 _INITIALIZING_REASON = "공시 코퍼스·검색 인덱스를 초기화하고 있습니다. 잠시 후 다시 시도해 주세요."
 _INIT_FAILED_REASON = (
     "공시 코퍼스 초기화에 실패해 서비스를 준비하지 못했습니다. 잠시 후 다시 시도해 주세요."
@@ -67,15 +68,16 @@ def _sanitize_endpoint_host(base_url: str | None) -> str | None:
 
 
 def _requires_debug_pin(payload: ChatRequest, settings: ServiceSettings) -> bool:
-    """요청이 디버그 진단·사고과정 노출 또는 비기본 RAG 프로필·추론 모드 전환을 요구하는지 판정한다."""
+    """요청이 디버그 진단·사고과정 노출 또는 비기본 RAG 프로필·비공개 추론 모드 전환을 요구하는지 판정한다."""
     if payload.include_diagnostics or payload.include_thinking:
         return True
     if payload.profile is not None and payload.profile != settings.default_profile:
         return True
-    return (
-        payload.thinking_mode is not None
-        and payload.thinking_mode != settings.tutor_llm_thinking_mode
-    )
+    if payload.thinking_mode is None:
+        return False
+    if payload.thinking_mode == settings.tutor_llm_thinking_mode:
+        return False
+    return payload.thinking_mode not in PUBLIC_THINKING_PRESETS
 
 
 def _resolve_safe_file(base_dir: Path, relative_path: str) -> Path | None:

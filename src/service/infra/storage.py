@@ -185,6 +185,8 @@ class ServiceStorage:
         turn_history: list[dict[str, Any]] | None = None,
         turn_summaries: list[dict[str, Any]] | None = None,
         diagnostics: Mapping[str, Any] | None = None,
+        query_notice: Mapping[str, Any] | None = None,
+        clarification_options: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any] | None:
         """실행 중 턴을 완료·오류·취소 상태로 마감한다."""
         return self.threads.finalize_turn(
@@ -205,6 +207,8 @@ class ServiceStorage:
             turn_history=turn_history,
             turn_summaries=turn_summaries,
             diagnostics=diagnostics,
+            query_notice=query_notice,
+            clarification_options=clarification_options,
         )
 
     def update_turn_feedback(

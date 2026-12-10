@@ -105,6 +105,8 @@ class SQLiteDatabase:
                     error_message TEXT,
                     feedback_rating TEXT,
                     diagnostics_json TEXT,
+                    query_notice_json TEXT,
+                    clarification_options_json TEXT,
                     created_at REAL NOT NULL,
                     updated_at REAL NOT NULL,
                     FOREIGN KEY (thread_id) REFERENCES threads(thread_id) ON DELETE CASCADE
@@ -155,6 +157,17 @@ class SQLiteDatabase:
                 "CREATE INDEX IF NOT EXISTS idx_rate_limits_scope_ip_ts "
                 "ON rate_limits (scope, client_ip, ts)"
             )
+            # 기존 SQLite DB와의 하위 호환을 위해 thread_turns 가드레일 메타 컬럼 누락 시 무손실 마이그레이션한다.
+            turn_cols = {
+                str(r["name"])
+                for r in self.conn.execute("PRAGMA table_info(thread_turns)").fetchall()
+            }
+            if "query_notice_json" not in turn_cols:
+                self.conn.execute("ALTER TABLE thread_turns ADD COLUMN query_notice_json TEXT")
+            if "clarification_options_json" not in turn_cols:
+                self.conn.execute(
+                    "ALTER TABLE thread_turns ADD COLUMN clarification_options_json TEXT"
+                )
             self.conn.commit()
 
     def close(self) -> None:

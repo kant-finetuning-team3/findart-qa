@@ -6,6 +6,7 @@ import json
 import logging
 import threading
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -15,6 +16,7 @@ from src.rag import BM25RetrieverAssembler
 from src.rag.crag.assembler import assemble_multidoc_payload
 from src.rag.crag.hybrid_retriever import DocCandidate, HybridContextualRetriever
 from src.rag.crag.precision_graph import PrecisionSpanWorkflow
+from src.rag.crag.query_gatekeeper import GatekeeperDecision, QueryGatekeeperClient
 from src.rag.crag.routing_v2 import classify_general_utterance, route_query
 from src.rag.crag.structure_db import StructureCatalog
 from src.service.chat.citation import build_sources_from_contexts
@@ -29,7 +31,9 @@ from src.service.chat.memory import (
 from src.service.chat.schemas import (
     CandidateTelemetry,
     ChatDiagnostics,
+    ClarificationOption,
     LatencyBreakdown,
+    QueryNotice,
     RagProfile,
     SourceCitation,
 )
@@ -80,10 +84,13 @@ class RetrievalStageResult:
     hop_count: int = 0
     fallback_used: bool = False
     fallback_reason: str | None = None
+    routing_ms: float | None = None
     luna_ms: float | None = None
     luna_stage_a: dict[str, Any] | None = None
     luna_stage_b: dict[str, Any] | None = None
     generation_mode: str | None = None
+    query_notice: QueryNotice | None = None
+    clarification_options: list[ClarificationOption] = field(default_factory=list)
 
 
 def build_default_rag_cfg(settings: ServiceSettings) -> dict[str, Any]:
@@ -217,6 +224,271 @@ def build_candidates_telemetry(
 _SHORT_CIRCUIT_ACTIONS = frozenset(
     {"general", "confirm", "redisplay", "zero_catalog", "clarify", "clarify_metric"}
 )
+MAX_CLARIFICATION_OPTIONS = 12
+
+
+def _extract_company_candidates(raw_candidates: Any) -> list[str]:
+    """후보 목록(문자열 또는 dict 리스트)에서 중복 없는 발행사명 문자열을 추출한다."""
+    if not isinstance(raw_candidates, (list, tuple)):
+        return []
+    names: list[str] = []
+    for item in raw_candidates:
+        if isinstance(item, str) and item.strip():
+            names.append(item.strip())
+        elif isinstance(item, dict) and item.get("company"):
+            names.append(str(item["company"]).strip())
+    return list(dict.fromkeys(n for n in names if n))
+
+
+def _build_clarification_options(
+    companies: Sequence[str] | None,
+    catalog: StructureCatalog | OverlayCatalogView,
+    *,
+    fallback_to_catalog: bool = True,
+) -> list[ClarificationOption]:
+    """카탈로그 화이트리스트 기준으로 최대 12개의 원클릭 되묻기 후보 칩 목록을 생성한다."""
+    catalog_companies = [c for c in catalog.companies if isinstance(c, str) and c.strip()]
+    allowed = set(catalog_companies)
+    raw = [c.strip() for c in (companies or ()) if isinstance(c, str) and c.strip() in allowed]
+    ordered = list(dict.fromkeys(raw))
+    if not ordered and fallback_to_catalog:
+        ordered = list(dict.fromkeys(catalog_companies))
+    return [
+        ClarificationOption(label=comp, value=comp) for comp in ordered[:MAX_CLARIFICATION_OPTIONS]
+    ]
+
+
+def _build_resumed_query_notice(company: str, pending_question: str | None) -> QueryNotice:
+    """보류 질문 자동 재개 시 본문과 분리해 노출할 QueryNotice(info)를 생성한다."""
+    pq = (pending_question or "").strip()
+    if pq:
+        text = f"이전 질문('{pq}')을 '{company}' 기준으로 이어서 조회했습니다."
+    else:
+        text = f"'{company}' 기준으로 이어서 조회했습니다."
+    return QueryNotice(
+        kind="info",
+        text=text,
+        original_text=pq or None,
+        resolved_label=company,
+    )
+
+
+def _format_unsupported_company_message(
+    decision: GatekeeperDecision,
+    available_companies: list[str],
+) -> str:
+    """미보유 기업 안내 문구에 현재 조회 가능한 지원 기업 요약을 결정론적으로 포함한다."""
+    base = (decision.user_message or "").strip()
+    name = (decision.unsupported_company_name or "").strip()
+    if not base:
+        base = (
+            f"현재 FinDart에는 '{name}'의 공시 문서가 등록되어 있지 않습니다."
+            if name
+            else "요청하신 기업의 공시 문서가 현재 등록되어 있지 않습니다."
+        )
+    if not available_companies:
+        return base
+    preview = available_companies[:10]
+    summary = ", ".join(preview)
+    if len(available_companies) > 10:
+        summary = f"{summary} 외 {len(available_companies) - 10}개사"
+    if any(comp in base for comp in preview[:3]):
+        return base
+    return f"{base}\n\n현재 조회 가능한 기업({len(available_companies)}개사): {summary}"
+
+
+def _apply_gatekeeper_decision(
+    *,
+    question: str,
+    decision: GatekeeperDecision,
+    l1_plan: dict[str, Any],
+    catalog: StructureCatalog | OverlayCatalogView,
+) -> tuple[
+    dict[str, Any],
+    str,
+    QueryNotice | None,
+    list[ClarificationOption],
+    dict[str, Any] | None,
+]:
+    """전단 Gatekeeper 6종 판정을 서비스 라우팅 계획·정규화 질의·안내·단락 페이로드로 변환한다."""
+    available_companies = [c for c in catalog.companies if isinstance(c, str) and c.strip()]
+    doc_type = l1_plan.get("doc_type")
+    needs_history_check = bool(l1_plan.get("needs_history_check"))
+
+    if decision.decision == "resolve" and decision.company:
+        company = decision.company
+        effective_q = (decision.normalized_query or "").strip() or question
+        original = (decision.matched_span or "").strip() or None
+        notice_text = (
+            f"'{original}'을(를) '{company}'(으)로 보정해 조회했습니다."
+            if original and original != company
+            else f"'{company}' 기준으로 보정해 조회했습니다."
+        )
+        plan = {
+            "action": "search",
+            "company": company,
+            "raw": original,
+            "origin": "gatekeeper_resolve",
+            "doc_type": doc_type,
+            "user_confirmed": True,
+            "normalized_query": effective_q,
+            "needs_history_check": needs_history_check,
+            "reason": decision.reason,
+        }
+        notice = QueryNotice(
+            kind="corrected",
+            text=notice_text,
+            original_text=original,
+            resolved_label=company,
+        )
+        return plan, effective_q, notice, [], None
+
+    if decision.decision == "inherit_active" and decision.company:
+        company = decision.company
+        effective_q = (decision.normalized_query or "").strip() or f"{company} {question}"
+        plan = {
+            "action": "search",
+            "company": company,
+            "raw": None,
+            "origin": "gatekeeper_inherit",
+            "doc_type": doc_type,
+            "user_confirmed": True,
+            "followup": True,
+            "normalized_query": effective_q,
+            "needs_history_check": needs_history_check,
+            "reason": decision.reason,
+        }
+        notice = QueryNotice(
+            kind="inherited",
+            text=f"직전 대화의 '{company}' 기준으로 이어서 조회했습니다.",
+            original_text=None,
+            resolved_label=company,
+        )
+        return plan, effective_q, notice, [], None
+
+    if decision.decision == "search_all":
+        plan = {
+            "action": "search",
+            "company": None,
+            "raw": None,
+            "origin": "gatekeeper_search_all",
+            "doc_type": doc_type,
+            "user_confirmed": False,
+            "needs_history_check": needs_history_check,
+            "reason": decision.reason,
+        }
+        return plan, question, None, [], None
+
+    if decision.decision == "clarify":
+        options = _build_clarification_options(
+            decision.candidates,
+            catalog,
+            fallback_to_catalog=True,
+        )
+        pending_cands = [opt.value for opt in options]
+        msg = (decision.user_message or "").strip() or decision.reason
+        plan = {
+            "action": "clarify",
+            "company": None,
+            "raw": decision.matched_span,
+            "origin": "gatekeeper_clarify",
+            "doc_type": None,
+            "user_confirmed": False,
+            "candidates": pending_cands,
+            "pending_candidates": pending_cands,
+            "pending_question": (decision.pending_question or "").strip() or question,
+            "suggestion": pending_cands[0] if len(pending_cands) == 1 else None,
+            "reason": msg,
+        }
+        short_out = {
+            "question": question,
+            "status": "clarify",
+            "routing_plan": plan,
+            "search_result": {},
+            "generation_mode": "p0lock",
+            "committed": None,
+            "fallback_triggered": False,
+            "final_payload": {
+                "question": question,
+                "messages": [],
+                "contexts": [],
+                "retrieved_document_ids": [],
+                "clarify_message": msg,
+            },
+            "telemetry": {},
+        }
+        return plan, question, None, options, short_out
+
+    if decision.decision == "unsupported_company":
+        options = _build_clarification_options(
+            decision.candidates,
+            catalog,
+            fallback_to_catalog=True,
+        )
+        pending_cands = [opt.value for opt in options]
+        msg = _format_unsupported_company_message(decision, available_companies)
+        plan = {
+            "action": "unsupported_company",
+            "company": None,
+            "raw": decision.matched_span or decision.unsupported_company_name,
+            "unsupported_company_name": decision.unsupported_company_name,
+            "origin": "gatekeeper_unsupported",
+            "doc_type": None,
+            "user_confirmed": False,
+            "candidates": pending_cands,
+            "pending_candidates": pending_cands,
+            "pending_question": (decision.pending_question or "").strip() or None,
+            "reason": msg,
+        }
+        short_out = {
+            "question": question,
+            "status": "unsupported_company",
+            "routing_plan": plan,
+            "search_result": {},
+            "generation_mode": "p0lock",
+            "committed": None,
+            "fallback_triggered": False,
+            "final_payload": {
+                "question": question,
+                "messages": [],
+                "contexts": [],
+                "retrieved_document_ids": [],
+                "clarify_message": msg,
+            },
+            "telemetry": {},
+        }
+        return plan, question, None, options, short_out
+
+    # out_of_scope: 검색·H5·14B 실행 없이 즉시 general 단락(기존 슬롯 보존)
+    msg = (decision.user_message or "").strip() or DEFAULT_GENERAL_MSG
+    plan = {
+        "action": "general",
+        "company": None,
+        "raw": None,
+        "origin": "gatekeeper_out_of_scope",
+        "doc_type": None,
+        "user_confirmed": False,
+        "general_intent": "out_of_scope",
+        "reason": msg,
+    }
+    short_out = {
+        "question": question,
+        "status": "general",
+        "routing_plan": plan,
+        "search_result": {},
+        "generation_mode": "p0lock",
+        "committed": None,
+        "fallback_triggered": False,
+        "final_payload": {
+            "question": question,
+            "messages": [],
+            "contexts": [],
+            "retrieved_document_ids": [],
+            "clarify_message": msg,
+        },
+        "telemetry": {"out_of_scope": True},
+    }
+    return plan, question, None, [], short_out
 
 
 def run_hybrid_no_luna(
@@ -233,6 +505,8 @@ def run_hybrid_no_luna(
     plan = route_query(question, slot_in, catalog, rag_cfg, mode="service")
     action = str(plan.get("action") or "search")
     if action in _SHORT_CIRCUIT_ACTIONS:
+        if action == "clarify" and _extract_company_candidates(plan.get("candidates")):
+            plan.setdefault("pending_question", question)
         sr: dict[str, Any] = {}
         gen_mode = "p0lock"
         status_out = action
@@ -244,13 +518,14 @@ def run_hybrid_no_luna(
             "clarify_message": plan.get("reason"),
         }
     else:
+        search_q = str(plan.get("normalized_query") or question)
         ret_cfg = rag_cfg.get("retrieval", {})
         asm_cfg = rag_cfg.get("assembly", {})
         total_budget = min(int(asm_cfg.get("top3_max_chars", max_context_chars)), max_context_chars)
         max_doc_chars = min(int(asm_cfg.get("max_doc_chars", 5200)), total_budget)
         shares = tuple(float(v) for v in asm_cfg.get("top3_shares", (0.48, 0.30, 0.22)))
         sr = hybrid_retriever.search(
-            question,
+            search_q,
             company=plan.get("company"),
             doc_type=plan.get("doc_type"),
             top_k=int(ret_cfg.get("top_k", 5)),
@@ -260,7 +535,7 @@ def run_hybrid_no_luna(
         payload = assemble_multidoc_payload(
             candidates,
             catalog,
-            question,
+            search_q,
             top_n=int(asm_cfg.get("context_documents", 3)),
             total_budget=total_budget,
             shares=shares,
@@ -298,6 +573,7 @@ def run_workflow_profile(
     catalog: StructureCatalog | OverlayCatalogView,
     hybrid_retriever: HybridContextualRetriever | OverlayHybridRetriever,
     workflow: PrecisionSpanWorkflow | None,
+    gatekeeper_client: QueryGatekeeperClient | None = None,
     snapshot: OverlaySearchSnapshot | None = None,
 ) -> RetrievalStageResult:
     """adaptive_crag(H5 Precision-Span) 또는 hybrid_no_luna 프로필을 동기 실행한다."""
@@ -319,6 +595,11 @@ def run_workflow_profile(
 
     fallback_used = False
     fallback_reason: str | None = None
+    routing_ms: float | None = None
+    query_notice: QueryNotice | None = None
+    clarification_options: list[ClarificationOption] = []
+    luna_stage_a_meta: dict[str, Any] | None = None
+
     raw_slot_in = dict((stored_thread or {}).get("slot_state") or {})
     slot_in = sanitize_slot_state_for_snapshot(raw_slot_in, snapshot) if snapshot else raw_slot_in
     hist_in = list((stored_thread or {}).get("turn_history") or [])
@@ -338,24 +619,163 @@ def run_workflow_profile(
     with thread_lock:
         if use_h5:
             assert workflow is not None
-            try:
-                out = workflow.run_question(
-                    question,
-                    mode="service",
-                    run_options=h5_run_options,
-                    thread_id=thread_id,
-                    slot_state=dict(slot_in),
+            effective_question = question
+            precomputed_plan: dict[str, Any] | None = None
+            short_circuit_out: dict[str, Any] | None = None
+            gatekeeper_enabled = bool(settings.rag_gatekeeper_enabled)
+
+            l1_plan = route_query(
+                question,
+                slot_in,
+                catalog,  # type: ignore[arg-type]
+                rag_cfg,
+                mode="service",
+                defer_unresolved=gatekeeper_enabled,
+            )
+            if l1_plan.get("action") == "needs_gatekeeper":
+                t_gk = time.perf_counter()
+                active_plan = slot_in.get("plan")
+                active_company = (
+                    str(active_plan.get("company"))
+                    if isinstance(active_plan, dict) and active_plan.get("company")
+                    else None
                 )
-            except Exception as exc:
-                # H5 그래프 내부 예기치 않은 오류 시 hybrid_no_luna 경로로 무손실 폴백한다.
-                logger.warning("adaptive_crag H5 실행 예외로 hybrid_no_luna 무손실 폴백: %s", exc)
-                fallback_used = True
-                fallback_reason = f"graph_fallback:{type(exc).__name__}"
-                out = _run_fallback_hybrid()
+                corpus_rev = (
+                    snapshot.corpus_rev
+                    if snapshot is not None
+                    else int(getattr(workflow, "corpus_rev", 0))
+                )
+                if gatekeeper_client is None:
+                    fallback_used = True
+                    fallback_reason = "gatekeeper_fallback:missing_api_key"
+                    precomputed_plan = route_query(
+                        question,
+                        slot_in,
+                        catalog,  # type: ignore[arg-type]
+                        rag_cfg,
+                        mode="service",
+                        defer_unresolved=False,
+                    )
+                    routing_ms = round((time.perf_counter() - t_gk) * 1000.0, 2)
+                else:
+                    try:
+                        gk_decision, gk_meta = gatekeeper_client.evaluate(
+                            question=question,
+                            available_companies=list(catalog.companies),
+                            active_company=active_company,
+                            recent_turn_summaries=sum_in[-6:],
+                            corpus_rev=corpus_rev,
+                            reasoning_effort=settings.rag_gatekeeper_effort,
+                        )
+                        routing_ms = round((time.perf_counter() - t_gk) * 1000.0, 2)
+                        luna_stage_a_meta = {
+                            "parsed": gk_decision.model_dump(),
+                            "meta": {
+                                "model": gk_meta.get("model", settings.luna_model),
+                                "reasoning_effort": gk_meta.get(
+                                    "reasoning_effort", settings.rag_gatekeeper_effort
+                                ),
+                                "latency_ms": routing_ms,
+                                "cache_hit": bool(gk_meta.get("cache_hit", False)),
+                                "corpus_rev": int(gk_meta.get("corpus_rev", corpus_rev)),
+                                "companies_hash": gk_meta.get("companies_hash"),
+                                "decision": gk_decision.decision,
+                                "confidence": gk_decision.confidence,
+                                "company": gk_decision.company,
+                                "input_tokens": int(gk_meta.get("input_tokens") or 0),
+                                "output_tokens": int(gk_meta.get("output_tokens") or 0),
+                                "reasoning_tokens": int(gk_meta.get("reasoning_tokens") or 0),
+                            },
+                        }
+                        (
+                            precomputed_plan,
+                            effective_question,
+                            query_notice,
+                            clarification_options,
+                            short_circuit_out,
+                        ) = _apply_gatekeeper_decision(
+                            question=question,
+                            decision=gk_decision,
+                            l1_plan=l1_plan,
+                            catalog=catalog,
+                        )
+                    except Exception as exc:
+                        routing_ms = round((time.perf_counter() - t_gk) * 1000.0, 2)
+                        logger.warning(
+                            "전단 Query Gatekeeper 실행 예외로 기존 규칙 라우터 무손실 폴백 (%s): %s",
+                            type(exc).__name__,
+                            exc,
+                        )
+                        fallback_used = True
+                        fallback_reason = f"gatekeeper_fallback:{type(exc).__name__}"
+                        precomputed_plan = route_query(
+                            question,
+                            slot_in,
+                            catalog,  # type: ignore[arg-type]
+                            rag_cfg,
+                            mode="service",
+                            defer_unresolved=False,
+                        )
+            else:
+                precomputed_plan = l1_plan
+                if l1_plan.get("normalized_query"):
+                    effective_question = str(l1_plan["normalized_query"])
+                if l1_plan.get("resumed_from_pending") and l1_plan.get("company"):
+                    query_notice = _build_resumed_query_notice(
+                        str(l1_plan["company"]),
+                        l1_plan.get("pending_question"),
+                    )
+
+            if (
+                precomputed_plan is not None
+                and precomputed_plan.get("action") == "clarify"
+                and not clarification_options
+            ):
+                rule_cands = _extract_company_candidates(precomputed_plan.get("candidates"))
+                if rule_cands:
+                    clarification_options = _build_clarification_options(
+                        rule_cands, catalog, fallback_to_catalog=False
+                    )
+                    precomputed_plan.setdefault("pending_question", question)
+
+            if short_circuit_out is not None:
+                out = short_circuit_out
+            else:
+                try:
+                    out = workflow.run_question(
+                        effective_question,
+                        mode="service",
+                        run_options=h5_run_options,
+                        thread_id=thread_id,
+                        slot_state=dict(slot_in),
+                        precomputed_plan=precomputed_plan,
+                    )
+                except Exception as exc:
+                    # H5 그래프 내부 예기치 않은 오류 시 hybrid_no_luna 경로로 무손실 폴백한다.
+                    logger.warning(
+                        "adaptive_crag H5 실행 예외로 hybrid_no_luna 무손실 폴백: %s", exc
+                    )
+                    fallback_used = True
+                    fallback_reason = f"graph_fallback:{type(exc).__name__}"
+                    out = _run_fallback_hybrid()
         else:
             out = _run_fallback_hybrid()
+            non_luna_plan = dict(out.get("routing_plan") or {})
+            if non_luna_plan.get("resumed_from_pending") and non_luna_plan.get("company"):
+                query_notice = _build_resumed_query_notice(
+                    str(non_luna_plan["company"]),
+                    non_luna_plan.get("pending_question"),
+                )
+            if out.get("status") == "clarify":
+                rule_cands = _extract_company_candidates(non_luna_plan.get("candidates"))
+                if rule_cands:
+                    clarification_options = _build_clarification_options(
+                        rule_cands, catalog, fallback_to_catalog=False
+                    )
 
     retrieval_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+    if routing_ms is not None and routing_ms > retrieval_ms:
+        retrieval_ms = routing_ms
     telem = dict(out.get("telemetry") or {})
     if out.get("fallback_triggered") or telem.get("fallback_error"):
         fallback_used = True
@@ -440,9 +860,13 @@ def run_workflow_profile(
         "hop_count": hop_count,
         "fallback_used": fallback_used,
         "fallback_reason": fallback_reason,
+        "routing_ms": routing_ms,
         "retrieval_ms": retrieval_ms,
         "luna_ms": luna_ms,
+        "luna_stage_a": luna_stage_a_meta,
         "luna_stage_b": h5_stage_meta,
+        "query_notice": query_notice,
+        "clarification_options": clarification_options,
         "updated_slot_state": updated_slot_state,
         "updated_turn_history": updated_turn_history,
         "updated_turn_summaries": updated_turn_summaries,
@@ -457,7 +881,7 @@ def run_workflow_profile(
             **{**base_result, "candidates": cand_telemetry, **overrides},
         )
 
-    # 비검색/일상대화/재표시/기권(abstain)/근거부족 단락 분기를 서비스 표준 상태로 매핑한다.
+    # 비검색/일상대화/재표시/미보유기업/기권(abstain)/근거부족 단락 분기를 서비스 표준 상태로 매핑한다.
     unselected = [c.model_copy(update={"selected": False}) for c in cand_telemetry]
     if raw_status == "general":
         msg = str(payload.get("clarify_message") or plan.get("reason") or DEFAULT_GENERAL_MSG)
@@ -466,15 +890,41 @@ def run_workflow_profile(
             candidates=unselected,
             short_circuit_message=msg,
             crag_action="out_of_scope" if telem.get("out_of_scope") else crag_action,
+            query_notice=None,
+            clarification_options=[],
+        )
+    if raw_status == "unsupported_company":
+        msg = str(payload.get("clarify_message") or plan.get("reason") or EVIDENCE_INSUFFICIENT_MSG)
+        return _finish(
+            "evidence_insufficient",
+            candidates=unselected,
+            short_circuit_message=msg,
+            crag_action="unsupported_company",
+            query_notice=None,
+            clarification_options=clarification_options,
         )
     if raw_status in {"clarify", "clarify_metric", "confirm"}:
+        resolved_options = clarification_options
+        if raw_status == "clarify" and not resolved_options:
+            cand_names = _extract_company_candidates(plan.get("candidates"))
+            if cand_names:
+                resolved_options = _build_clarification_options(
+                    cand_names, catalog, fallback_to_catalog=False
+                )
         return _finish(
             "clarify",
             short_circuit_message=format_clarify_message(plan, payload.get("clarify_message")),
+            query_notice=None,
+            clarification_options=resolved_options if raw_status == "clarify" else [],
         )
     if raw_status in {"zero_catalog", "abstain"}:
         msg = str(payload.get("clarify_message") or plan.get("reason") or EVIDENCE_INSUFFICIENT_MSG)
-        return _finish("evidence_insufficient", short_circuit_message=msg)
+        return _finish(
+            "evidence_insufficient",
+            short_circuit_message=msg,
+            query_notice=None,
+            clarification_options=[],
+        )
     if raw_status == "redisplay" and contexts and not messages:
         joined = "\n\n".join(str(c.get("text", "")) for c in contexts)[:max_ctx_chars]
         messages = [
@@ -511,7 +961,9 @@ def run_bm25_top3(
     general = classify_general_utterance(
         question,
         catalog,  # type: ignore[arg-type]
-        has_pending_confirmation=bool(slot_state.get("pending_confirmation")),
+        has_pending_confirmation=bool(
+            slot_state.get("pending_confirmation") or slot_state.get("pending_question")
+        ),
     )
     if general is not None:
         general_intent, reply_message = general
@@ -547,9 +999,30 @@ def run_bm25_top3(
             updated_turn_summaries=turn_summaries,
         )
 
-    search_out = bm25_assembler.search(question, top_k=5, use_company_filter=True)
+    # bm25_top3도 외부 Luna 호출 없이 Layer 1 공백 정규화·pending_question 재개 개선을 공유한다.
+    l1_plan = route_query(
+        question,
+        slot_state,
+        catalog,  # type: ignore[arg-type]
+        {"resolution": {}},
+        mode="service",
+        defer_unresolved=False,
+    )
+    effective_q = question
+    query_notice: QueryNotice | None = None
+    if l1_plan.get("resumed_from_pending") and l1_plan.get("normalized_query"):
+        effective_q = str(l1_plan["normalized_query"])
+        if l1_plan.get("company"):
+            query_notice = _build_resumed_query_notice(
+                str(l1_plan["company"]),
+                l1_plan.get("pending_question"),
+            )
+    elif l1_plan.get("action") == "search" and l1_plan.get("normalized_query"):
+        effective_q = str(l1_plan["normalized_query"])
+
+    search_out = bm25_assembler.search(effective_q, top_k=5, use_company_filter=True)
     assembled = bm25_assembler.assemble_top3_multidoc(
-        question, max_chars=max_context_chars, retrieve_k=5, use_company_filter=True
+        effective_q, max_chars=max_context_chars, retrieve_k=5, use_company_filter=True
     )
     retrieval_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
@@ -603,9 +1076,10 @@ def run_bm25_top3(
         candidates=cand_telemetry,
         short_circuit_message=EVIDENCE_INSUFFICIENT_MSG if insufficient else None,
         routing_plan=plan,
-        standalone_query=question,
+        standalone_query=effective_q,
         margin_gap=assembled.get("margin_gap"),
         retrieval_ms=retrieval_ms,
+        query_notice=None if insufficient else query_notice,
         updated_slot_state=slot_state,
         updated_turn_history=turn_history,
         updated_turn_summaries=turn_summaries,
@@ -626,6 +1100,7 @@ def run_retrieval(
     hybrid_retriever: HybridContextualRetriever | OverlayHybridRetriever,
     bm25_assembler: BM25RetrieverAssembler | OverlayBM25Assembler,
     workflow: PrecisionSpanWorkflow | None,
+    gatekeeper_client: QueryGatekeeperClient | None = None,
     snapshot: OverlaySearchSnapshot | None = None,
 ) -> RetrievalStageResult:
     """선택된 프로필에 따라 동기 검색·CRAG·조립 파이프라인을 디스패치한다."""
@@ -650,6 +1125,7 @@ def run_retrieval(
         catalog=catalog,
         hybrid_retriever=hybrid_retriever,
         workflow=workflow,
+        gatekeeper_client=gatekeeper_client,
         snapshot=snapshot,
     )
 
@@ -695,6 +1171,7 @@ def build_chat_diagnostics(
         cold_start_retries=int(meta.get("cold_start_retries", 0)),
         latency_breakdown=LatencyBreakdown(
             total_ms=total_ms,
+            routing_ms=stage.routing_ms,
             retrieval_ms=stage.retrieval_ms,
             luna_ms=stage.luna_ms,
             ttft_ms=ttft_ms,
@@ -718,10 +1195,12 @@ def _record_luna_stage(
     if data is None:
         return
     meta = data.get("meta") or {}
+    stage_meta = {k: v for k, v in meta.items() if k != "model"}
     trace.record_stage(
         name,
         input=stage_input,
         output=data.get("parsed"),
+        metadata=stage_meta or None,
         model=meta.get("model", luna_model),
         usage_details={
             "input": int(meta.get("input_tokens", 0)),

@@ -7,6 +7,19 @@ from typing import Any
 from src.service.documents.retrievers import OverlaySearchSnapshot
 
 
+def _extract_candidate_names(raw_candidates: Any) -> list[str]:
+    """후보 목록(문자열 또는 dict 배열)에서 중복 없는 회사명 문자열 목록을 추출한다."""
+    if not isinstance(raw_candidates, (list, tuple)):
+        return []
+    names: list[str] = []
+    for item in raw_candidates:
+        if isinstance(item, str) and item.strip():
+            names.append(item.strip())
+        elif isinstance(item, dict) and item.get("company"):
+            names.append(str(item["company"]).strip())
+    return list(dict.fromkeys(n for n in names if n))
+
+
 def format_clarify_message(
     plan: dict[str, Any],
     clarify_message: str | None,
@@ -17,14 +30,10 @@ def format_clarify_message(
         return f"'{plan['company']}' 공시 기준으로 확인했습니다. 어떤 지표나 항목을 조회할까요?"
 
     base = (clarify_message or plan.get("reason") or "").strip()
-    candidates = plan.get("candidates") or []
-    cand_names: list[str] = []
-    for item in candidates:
-        if isinstance(item, str) and item.strip():
-            cand_names.append(item.strip())
-        elif isinstance(item, dict) and item.get("company"):
-            cand_names.append(str(item["company"]))
-    cand_names = list(dict.fromkeys(cand_names))[:5]
+    if plan.get("origin") == "gatekeeper_clarify":
+        return base or "조회할 발행사명 또는 공시 항목을 조금 더 구체적으로 알려주세요."
+
+    cand_names = _extract_candidate_names(plan.get("candidates"))[:5]
 
     if cand_names:
         joined = ", ".join(cand_names)
@@ -49,6 +58,10 @@ def tracked_slots_snapshot(slot_state: dict[str, Any], plan: dict[str, Any]) -> 
         snapshot["last_query"] = slot_state["last_query"]
     if slot_state.get("pending_confirmation"):
         snapshot["pending_confirmation"] = slot_state["pending_confirmation"]
+    if slot_state.get("pending_question"):
+        snapshot["pending_question"] = slot_state["pending_question"]
+    if slot_state.get("pending_candidates"):
+        snapshot["pending_candidates"] = list(slot_state["pending_candidates"])
     if slot_state.get("awaiting_metric"):
         snapshot["awaiting_metric"] = True
     return snapshot
@@ -101,13 +114,34 @@ def update_multiturn_memory(
     if raw_status in {"confirm", "clarify_metric"}:
         slot_state["awaiting_metric"] = True
         slot_state.pop("pending_confirmation", None)
-    elif raw_status == "clarify":
-        if plan.get("suggestion"):
+        slot_state.pop("pending_question", None)
+        slot_state.pop("pending_candidates", None)
+    elif raw_status in {"clarify", "unsupported_company"}:
+        pending_q = (plan.get("pending_question") or "").strip() or None
+        pending_cands = _extract_candidate_names(
+            plan.get("pending_candidates") or plan.get("candidates")
+        )
+        if pending_q:
+            slot_state["pending_question"] = pending_q
+        else:
+            slot_state.pop("pending_question", None)
+        if pending_cands:
+            slot_state["pending_candidates"] = pending_cands
+        else:
+            slot_state.pop("pending_candidates", None)
+
+        if raw_status == "clarify" and plan.get("suggestion"):
             slot_state["pending_confirmation"] = plan["suggestion"]
+        elif raw_status == "clarify" and len(pending_cands) == 1:
+            slot_state["pending_confirmation"] = pending_cands[0]
+        else:
+            slot_state.pop("pending_confirmation", None)
         slot_state["awaiting_metric"] = False
     else:
         slot_state["awaiting_metric"] = False
         slot_state.pop("pending_confirmation", None)
+        slot_state.pop("pending_question", None)
+        slot_state.pop("pending_candidates", None)
 
     slot_state["last_query"] = question
     if corpus_rev is not None:
@@ -200,6 +234,24 @@ def sanitize_slot_state_for_snapshot(
     if pending and str(pending) not in active_companies:
         slot_state.pop("pending_confirmation", None)
 
+    raw_pending_cands = slot_state.get("pending_candidates")
+    if isinstance(raw_pending_cands, list):
+        filtered_cands = [
+            str(cand)
+            for cand in raw_pending_cands
+            if isinstance(cand, str) and str(cand) in active_companies
+        ]
+        if filtered_cands:
+            slot_state["pending_candidates"] = filtered_cands
+        else:
+            slot_state.pop("pending_candidates", None)
+            slot_state.pop("pending_question", None)
+            slot_state.pop("pending_confirmation", None)
+    elif not active_companies:
+        slot_state.pop("pending_candidates", None)
+        slot_state.pop("pending_question", None)
+        slot_state.pop("pending_confirmation", None)
+
     return slot_state
 
 
@@ -221,6 +273,10 @@ def record_bm25_turn_memory(
     filter_company = plan.get("company")
     if filter_company:
         slot_state["plan"] = plan
+    slot_state["awaiting_metric"] = False
+    slot_state.pop("pending_confirmation", None)
+    slot_state.pop("pending_question", None)
+    slot_state.pop("pending_candidates", None)
     slot_state["last_query"] = question
     if corpus_rev is not None:
         slot_state["corpus_rev"] = int(corpus_rev)
@@ -249,7 +305,10 @@ def record_bm25_turn_memory(
 
 
 def format_standalone_query(question: str, plan: dict[str, Any]) -> str:
-    """후속 질의에서 상속된 발행사명을 결합한 진단용 독립 질의 문자열을 생성한다."""
+    """교정·보류 재개·후속 질의에서 확정된 발행사명을 반영한 진단용 독립 질의 문자열을 생성한다."""
+    normalized = (plan.get("normalized_query") or "").strip()
+    if normalized:
+        return normalized
     company = plan.get("company")
     if company and plan.get("followup") and str(company) not in question:
         return f"{company} {question}"

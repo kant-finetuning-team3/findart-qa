@@ -1,0 +1,134 @@
+{
+  "judge": {
+    "model": "claude-opus-5-5",
+    "revision": "medium",
+    "judge_mode": "pure_llm"
+  },
+  "input_manifest": {
+    "question_ids_sha256": "c0ee74b2de11f0b1e7e2e2912d0f58b36ffcba355ead984d4e8481fd505c01ad",
+    "clarification_triggered": 52,
+    "count": 200
+  },
+  "arms": {
+    "base_p0lock": {
+      "label": "Base (p0lock)",
+      "total": 199,
+      "full": 118,
+      "partial": 24,
+      "fail": 55,
+      "exec_fail": 0,
+      "pending": 2,
+      "full_rate": 59.3,
+      "reader_given_sufficient_full_rate": 67.8,
+      "abstention_grounded": 20,
+      "abstention_total": 26,
+      "hallucination_rate": 23.1,
+      "retrieval_in_contexts_rate": 87.5,
+      "retrieval_sufficient_rate": 87.0,
+      "rows": 200,
+      "avg_tokens": 115.7,
+      "avg_latency_s": 9.9,
+      "truncated": 0,
+      "think_tag_leak": 0,
+      "errors": {
+        "요구 항목 누락": 27,
+        "대상·계정 혼동": 26,
+        "단위·환산 오류": 3,
+        "계산·방향 오류": 16,
+        "지문 밖 주장": 2,
+        "근거 한계 처리 오류": 7,
+        "대상 행 누락": 1,
+        "사건·기간 혼동": 1
+      }
+    },
+    "v14_p0lock": {
+      "label": "v14 (p0lock)",
+      "total": 199,
+      "full": 107,
+      "partial": 23,
+      "fail": 65,
+      "exec_fail": 0,
+      "pending": 4,
+      "full_rate": 53.8,
+      "reader_given_sufficient_full_rate": 61.5,
+      "abstention_grounded": 17,
+      "abstention_total": 26,
+      "hallucination_rate": 34.6,
+      "retrieval_in_contexts_rate": 87.5,
+      "retrieval_sufficient_rate": 87.0,
+      "rows": 200,
+      "avg_tokens": 146.8,
+      "avg_latency_s": 12.7,
+      "truncated": 3,
+      "think_tag_leak": 0,
+      "errors": {
+        "대상·계정 혼동": 27,
+        "요구 항목 누락": 45,
+        "계산·방향 오류": 6,
+        "단위·환산 오류": 9,
+        "근거 한계 처리 오류": 12,
+        "기타": 1,
+        "사건·기간 혼동": 2,
+        "지문 밖 주장": 3
+      }
+    },
+    "v14_b512g": {
+      "label": "v14 (b512g 2단계 post-think)",
+      "total": 199,
+      "full": 125,
+      "partial": 18,
+      "fail": 53,
+      "exec_fail": 0,
+      "pending": 3,
+      "full_rate": 62.8,
+      "reader_given_sufficient_full_rate": 72.3,
+      "abstention_grounded": 15,
+      "abstention_total": 27,
+      "hallucination_rate": 44.4,
+      "retrieval_in_contexts_rate": 87.5,
+      "retrieval_sufficient_rate": 86.5,
+      "rows": 200,
+      "avg_tokens": 521.5,
+      "avg_latency_s": 36.6,
+      "truncated": 3,
+      "think_tag_leak": 0,
+      "errors": {
+        "요구 항목 누락": 33,
+        "대상·계정 혼동": 20,
+        "기타": 2,
+        "사건·기간 혼동": 2,
+        "근거 한계 처리 오류": 7,
+        "계산·방향 오류": 10,
+        "대상 행 누락": 4,
+        "지문 밖 주장": 2,
+        "단위·환산 오류": 1
+      }
+    }
+  },
+  "pairs": {
+    "base_vs_v14_p0lock": {
+      "scope": "sft",
+      "both": 97,
+      "base_only": 20,
+      "candidate_only": 10,
+      "neither": 69,
+      "pending": 4
+    },
+    "base_vs_v14_b512g": {
+      "scope": "pipeline",
+      "both": 109,
+      "base_only": 9,
+      "candidate_only": 16,
+      "neither": 63,
+      "pending": 3
+    },
+    "p0lock_vs_b512g": {
+      "scope": "pipeline",
+      "both": 96,
+      "base_only": 11,
+      "candidate_only": 28,
+      "neither": 61,
+      "pending": 4
+    }
+  }
+}

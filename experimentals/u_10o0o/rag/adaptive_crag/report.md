@@ -1,6 +1,6 @@
 # FinDart RAG 실험 리포트 (`H0 → H5 v6` Precision-Span Tool-RAG + 배포 SFT 종단간 검증)
 
-- **실행 ID / 날짜**: `adaptive-crag-v1` + `precision-span-v6` + `sft-e2e-v14` · `2026-12-09`
+- **실행 ID / 날짜**: `adaptive-crag-v1` + `precision-span-v6` + `sft-e2e-v14` · `2026-12-09` *(상위 Judge 교차 재채점 `2026-12-10`)*
 - **비교 기준선**: [`src/rag/`](../../../../src/rag/) (`BM25RetrieverAssembler`: `top1_p0` / `top3_multidoc`) 및 [`company_resolution/report.md`](../../archive/rag_company_resolution/report.md) (`issuer-rag-structure-v5`)
 - **설정 · 코드 커밋**: [`experiments.json`](configs/experiments.json) · [`dev_v2_120_ids.json`](configs/dev_v2_120_ids.json) · [`dialogues_v2.json`](configs/dialogues_v2.json) · 기준 커밋 `ffa1925` (이후 공용 모듈 통합·메타 정합화 반영)
   - 배포 SFT 모델 (고정): [`aicampusLLM/team03`](https://huggingface.co/aicampusLLM/team03) (`v14_a1_postthink_dual`, Base `qwen3-14b-base`, vLLM 0.11.0 `--max-model-len 8192`)
@@ -11,7 +11,7 @@
   - 구조·시맨틱 DB: `catalog_v2.sqlite3` (`doc_semantic` 905건, `table_semantic` 2,307건, `section` 6,176건, `filing_table` 2,350건, `row_group` 1,971건, `footnote_link` 5,721건, `total_row` 369건)
   - 오프라인 3축·이중 채점: `step5_precision_sweep/axis_a_120_pareto_v5.json`, `step5_precision_sweep/axis_b_100_pareto_v5.json` *(과거 비교 기록)*, `step4_multiturn/results_v5.json`
   - 실배포 SFT Dev 120 종단간 결과: `sft_compare_inputs_v6/`, `sft_eval_dev120_p0lock/`, `sft_eval_dev120_b512g/`, `sft_eval_dev120_v6_b896_chk/`
-  - **공식 Hold-out Test 200 (`test-200.json`) 1회 최종 검증 결과**: `test200_official_v6/`
+  - **공식 Hold-out Test 200 (`test-200.json`) 1회 최종 검증 결과**: `test200_official_v6/` (`blind_rejudge_neon/`에 `gemini-4-neon` 20-샤드 통합 블라인드 재채점·쌍대 비교 결과 병행 보관)
 
 ---
 
@@ -19,25 +19,28 @@
 
 ### 1.1 공식 Hold-out Test 200 (`test-200.json`, `N=200`) 1회 최종 검증 결과
 
-Dev 120에서 동결한 상위 후보 3종과 팀 기준선(`H0_top3`)을 공식 프롬프트·RAG 평가 세트([`configs/evaluation/v1/sets/test-200.json`](../../../../configs/evaluation/v1/sets/test-200.json), `N=200`)에서 각 1회 실행하고, 동일 공식 [`scripts/evaluate.py`](../../../../scripts/evaluate.py) (`pure_llm` 6-앵커 블라인드 Judge `gpt-6-luna`, `effort=low`)로 채점·쌍대 비교한 결과다.
+Dev 120에서 동결한 상위 후보 3종과 팀 기준선(`H0_top3`)을 공식 프롬프트·RAG 평가 세트([`configs/evaluation/v1/sets/test-200.json`](../../../../configs/evaluation/v1/sets/test-200.json), `N=200`)에서 각 1회 실행했습니다. 1차 경량 채점(`gpt-6-luna`, `effort=low`)에 이어, 4개 Arm 유효 문항 794건 전체를 하나의 익명·무작위 20-샤드로 통합해 공식 [`scripts/evaluate.py`](../../../../scripts/evaluate.py) (`pure_llm` 6-앵커 블라인드 Judge **`gemini-4-neon`**, `effort=high`, `subagents-20shard-blind-2026-12-10`)로 재채점·쌍대 비교해 교차 검증을 완료했다.
 
-#### 종단간 정확도 · 환각 · 지연(평균 / P50 / P95) 통합표
+#### 종단간 정확도 · 환각 · 지연(평균 / P50 / P95) 통합표 (`gemini-4-neon` 20-샤드 통합 블라인드 기준)
 
-| 파이프라인 + 생성 모드 (`test-200`, `N=200`) | **완전 충족 (`Full Pass`)** | 부분 / 미흡 / 실패 / 보류 | **Judge 충분 근거율** | **근거 충분 시 독해율** | 지문 밖 주장(환각) | 평균 입력 토큰 | 추론 지연 `Mean / P50 / P95` *(6병렬)* |
-| :--- | ---: | :---: | ---: | ---: | ---: | ---: | ---: |
-| `H0_top3` (`p0lock`, 클램핑 보정) | `79 / 200 (39.5%)` | 32 / 83 / 6 *(원본 초과 66)* / 0 | 152/200 (76.0%) | 52.0% (79/152) | 56건 | 6,344 | 50.8s / 35.3s / 144.9s |
-| **`H5_Balanced_v6` (`p0lock`, 저지연 모드)** | **`100 / 200 (50.0%)`** | 38 / 61 / **0** *(초과 0)* / 1 | 165/200 (82.5%) | 60.0% (99/165) | 43건 | **1,737** | **27.9s / 19.0s / 76.2s** |
-| **`H5_Balanced_v6` (2-Stage `b512g`, 순수 `P0`, 실서비스 추천)** | **`117 / 200 (58.5%)`** | 27 / 55 / **0** *(초과 0)* / 1 | **166/200 (83.0%)** | **69.9% (116/166)** | **`36건 (-35.7%)`** | **1,733** | **90.4s / 84.1s / 147.7s** |
-| `H5_Balanced_v6` (2-Stage `b896` + Stage-1 체크리스트) | **`119 / 200 (59.5%)`** | 25 / 54 / **0** *(초과 0)* / 2 | 164/200 (82.0%) | **72.0% (118/164)** | 38건 | 1,984 | 156.8s / 147.6s / 311.4s\* |
+| 파이프라인 + 생성 모드 (`test-200`, `N=200`) | **완전 충족 (`Full Pass`)** *(보류 제외)* | `1차 Luna` 참고 | 부분 / 미흡 / 실패 / 보류 | **Judge 충분 근거율** | **근거 충분 시 독해율** | **근거 부족 무환각 기권율** | 지문 밖 주장(환각) | 평균 입력 토큰 | 추론 지연 `Mean / P50 / P95` *(6병렬)* |
+| :--- | ---: | ---: | :---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `H0_top3` (`p0lock`, 클램핑 보정) | `84 / 200 (42.0%)` *(43.3%)* | 79 (39.5%) | 19 / 85 / 6 *(원본 초과 66)* / 6 | 153/200 (76.5%) | 54.9% (84/153) | 72.5% (29/40) | 26건 *(핵심 23)* | 6,344 | 50.8s / 35.3s / 144.9s |
+| **`H5_Balanced_v6` (`p0lock`, 저지연 모드)** | **`114 / 200 (57.0%)`** *(60.6%)* | 100 (50.0%) | 19 / 55 / **0** *(초과 0)* / 12 | 169/200 (84.5%) | 66.9% (113/169) | 69.0% (20/29) | 17건 *(핵심 14)* | **1,737** | **27.9s / 19.0s / 76.2s** |
+| **`H5_Balanced_v6` (2-Stage `b512g`, 순수 `P0`, 실서비스 추천)** | **`125 / 200 (62.5%)`** ***(66.5%)*** | 117 (58.5%) | **16 / 47 / 0 *(초과 0)* / 12** | **168/200 (84.0%)** | **73.8% (124/168)** | **80.0% (24/30)** | **`16건` *(핵심 13, -43.5%)*** | **1,733** | **90.4s / 84.1s / 147.7s** |
+| `H5_Balanced_v6` (2-Stage `b896` + Stage-1 체크리스트) | `124 / 200 (62.0%)` *(66.7%)* | 119 (59.5%) | 21 / 41 / **0** *(초과 0)* / 14 | 167/200 (83.5%) | 73.7% (123/167) | **87.1% (27/31)** | `16건` *(핵심 10)* | 1,984 | 156.8s / 147.6s / 311.4s\* |
 
 - **RAG 검색·정밀발췌 구간 지연 (`H5_Balanced_v6`, `test-200`, `N=200`)**: `Mean 2.53s / P50 1.89s / P95 5.04s / Max 12.21s` (`EffAll 155/200 = 77.5%`, 평균 `2,474.9`자 `-74.9%`, 신호 밀도 `3.8×`).
-- **공식 쌍대 비교 (`scripts/evaluate.py compare --scope pipeline`, 양측 부호 검정)**:
-  - `H0_top3 (p0lock)` → `H5_v6 (p0lock)`: `both=59, base_only=20, cand_only=41` (**순증 `+21 / +10.5%p`, `p=0.0099`**)
-  - `H0_top3 (p0lock)` → `H5_v6 (b512g)`: `both=63, base_only=16, cand_only=54` (**순증 `+38 / +19.0%p`, `p=5.85e-6`**)
-  - `H0_top3 (p0lock)` → `H5_v6 (b896+체크리스트)`: `both=65, base_only=14, cand_only=54` (**순증 `+40 / +20.0%p`, `p=1.11e-6`**)
-  - `H5_v6 (p0lock)` → `H5_v6 (b512g)`: `both=89, base_only=11, cand_only=28` (**순증 `+17 / +8.5%p`, `p=0.0095`**)
-  - `H5_v6 (b512g)` → `H5_v6 (b896+체크리스트)`: `both=107, base_only=10, cand_only=12` (**순증 `+2 / +1.0%p`, `p=0.8318`, 통계적 비유의**)
-- **실서비스 파레토 최종 판정**: Hold-out Test 200 검증 결과 **`H5_Balanced_v6 + 2-Stage b512g (순수 P0)` (`58.5%`, 환각 최저 `36건`, 근거부족 무환각 기권율 최고 `55.9%`, `P95 147.7s`)**가 정확도·안정성·지연의 최적 균형점이며, 빠른 응답 모드는 **`H5_Balanced_v6 + p0lock` (`50.0%`, `P95 76.2s`)**가 최적이다. (\*`b896+체크리스트`는 생성 토큰 `+20.5%` 증가 + 공용 L4 서버 혼잡 영향으로 `tok/s`가 `5.81 → 4.18`로 저하되며 지연이 크게 늘어난 반면, `b512g` 대비 순증은 `+1.0%p(p=0.83)`로 제한적이었다.)
+- **공식 쌍대 비교 (`scripts/evaluate.py compare --scope pipeline`, 양측 부호 검정, `gemini-4-neon`)**:
+  - `H0_top3 (p0lock)` → `H5_v6 (p0lock)`: `both=71, base_only=12, cand_only=42, pending=14` (**순증 `+30 / +15.0%p`, `p=5.21e-5`**)
+  - `H0_top3 (p0lock)` → **`H5_v6 (b512g)`**: `both=68, base_only=13, cand_only=57, pending=13` (**순증 `+44 / +22.0%p`, `p=1.03e-7`**)
+  - `H0_top3 (p0lock)` → `H5_v6 (b896+체크리스트)`: `both=72, base_only=11, cand_only=52, pending=15` (**순증 `+41 / +20.5%p`, `p=1.67e-7`**)
+  - `H5_v6 (p0lock)` → `H5_v6 (b512g)`: `both=97, base_only=13, cand_only=25, pending=17` (**순증 `+12 / +6.0%p`, `p=0.0730`**)
+  - `H5_v6 (b512g)` → `H5_v6 (b896+체크리스트)`: `both=110, base_only=12, cand_only=12, pending=17` (**순증 `0`, `p=1.000`, 완전 동률**)
+- **Judge 교차 검증 (`gpt-6-luna low` vs `gemini-4-neon high`, `N=794` 유효 문항)**:
+  - 4범주 완전 일치 **83.8% (665/794, κ=0.729)** · 보류 제외 3등급 일치 **88.4% (662/749, κ=0.796)** · 완전 충족 이진 일치 **90.4% (718/794)**.
+  - 1차 `gpt-6-luna (low)`는 점수를 부풀린 것이 아니라 오히려 더 보수적(`-4~7%p`)이었으며, 주요 불일치는 ① `Luna`가 동치 표현(`Q499`의 `-` 미기재 표현 등)을 `부분 충족`으로 깎은 45건, ② `Q6297`·`Q7556`·`Q7562`·`Q9331`·`Q9381`·`Q9388`·`Q9451`(KAPES 건수) 등 타 팀원도 독립 보고한 채점표-원문 충돌 문항을 `Luna`가 `미흡` 처리한 반면 `Neon`이 `판정 보류(null)`로 분류한 25건이다.
+- **실서비스 파레토 최종 판정**: Hold-out Test 200 상위 Judge 재검증 결과 **`H5_Balanced_v6 + 2-Stage b512g (순수 P0)` (`125/200, 62.5%`, 보류 제외 `66.5%`, 핵심 환각 `-43.5%`, 근거부족 무환각 기권율 `80.0%`, `P95 147.7s`)**가 정확도·안정성·지연의 단독 최적 균형점이며, 빠른 응답 모드는 **`H5_Balanced_v6 + p0lock` (`114/200, 57.0%`, `P95 76.2s`)**가 최적이다. (\*`b896+체크리스트`는 생성 토큰 `+20.5%` 증가 + 공용 L4 서버 혼잡 영향으로 지연이 약 2배 늘어난 반면, `b512g` 대비 쌍대 비교에서 `12:12` 완전 동률(`p=1.000`)로 채택 실익이 없음을 확정했다.)
 
 ---
 
@@ -116,8 +119,8 @@ Dev 120(`v14_a1_postthink_dual`) 및 코퍼스 외(Out-of-Corpus) 5문항에서 
 
 ## 3. 재현 방법 (실서비스 권장 조합 및 검증 명령)
 
-- **최고 정확도 최종 우승 조합**: **`H5_Balanced_v6` (`gpt-6-luna`, `effort=low`, `max_steps=3`, RAG `P50 1.72s`) + `v14_a1_postthink_dual` 2-Stage Post-Think (`--think-budget 896 --stage1-guide checklist`)** → Dev 120 완전 충족 **`61.7% (74/120)`**, 근거 충분 시 독해율 **`69.2%`**, 부분+완전 **`83.3%`**, 환각 **`-50%`**, 8,192 초과 **`0건`**.
-- **저지연 빠른 답변 모드**: 동일 `H5_Balanced_v6`에 **`p0lock`** (`52.5%`, 1인 기준 **~8초**)을 UI 모드 토글("빠른 답변 / 정밀 분석") 또는 `Adaptive Post-Think`로 병행 제공.
+- **실서비스 최종 권장 조합**: **`H5_Balanced_v6` (`gpt-6-luna`, `effort=low`, `max_steps=3`, RAG `P50 1.89s`) + `v14_a1_postthink_dual` 2-Stage Post-Think (`b512g`, 순수 `P0`)** → Hold-out `test-200` 완전 충족 **`62.5% (125/200)`** *(보류 제외 `66.5%`, `gemini-4-neon` 20-샤드 블라인드)*, 근거 충분 시 독해율 **`73.8%`**, 근거 부족 무환각 기권율 **`80.0%`**, 8,192 초과 **`0건`**. *(Dev 120에서 1위였던 `b896+체크리스트`는 `test-200`에서 `b512g`와 `12:12` 동률(`p=1.000`)·지연 2배로 미채택)*
+- **저지연 빠른 답변 모드**: 동일 `H5_Balanced_v6`에 **`p0lock`** (`test-200` **`57.0% (114/200)`**, 1인 체감 **~8초**)을 UI 모드 토글("빠른 답변 / 정밀 분석") 또는 `Adaptive Post-Think`로 병행 제공.
 
 ```bash
 # 1) 단위·회귀 테스트 및 저장소 규약 검증 (루프백 프록시 우회는 코드 내장)

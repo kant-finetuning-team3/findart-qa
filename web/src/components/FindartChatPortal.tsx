@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, SlidersHorizontal } from "lucide-react";
 import { DebugPinDialog } from "@/components/DebugPinDialog";
 import {
@@ -127,6 +127,10 @@ const EMPTY_INDEX_META: RagIndexMeta = {
 };
 
 const DOC_PAGE_LIMIT = 20;
+
+const FINDART_DEFAULT_DOC_DRAFT = {
+  category: "사업보고서",
+};
 
 const FINDART_DOC_METADATA_FIELDS: RagDocMetadataField[] = [
   {
@@ -335,6 +339,7 @@ export function FindartChatPortal() {
         },
         { signal },
       ),
+    placeholderData: keepPreviousData,
     enabled: activeView === "documents" && Boolean(healthQuery.data?.ready),
     staleTime: 15_000,
   });
@@ -832,6 +837,10 @@ export function FindartChatPortal() {
     })();
 
     const handlePopState = () => {
+      const nextPortalView = readPortalViewFromUrl();
+      setActiveView(nextPortalView.view);
+      setSelectedDocId(nextPortalView.docId);
+
       const nextThreadId = readThreadIdFromUrl();
       activeThreadIdRef.current = nextThreadId;
       setActiveThreadId(nextThreadId);
@@ -1570,7 +1579,7 @@ export function FindartChatPortal() {
           setCompanyFilter(e.target.value);
           setDocQuery((prev) => ({ ...prev, offset: 0 }));
         }}
-        className="min-h-10 cursor-pointer rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-800 hover:border-slate-400 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4354]"
+        className="h-10 w-full max-w-full cursor-pointer truncate rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-800 hover:border-slate-400 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4354] sm:w-auto sm:max-w-[180px]"
       >
         <option value="전체">전체 발행사</option>
         {companies.map((company) => (
@@ -1605,51 +1614,52 @@ export function FindartChatPortal() {
     </button>
   );
 
-  const headerSubBar = debugMode ? (
-    <div
-      role="region"
-      aria-label="점검 모드 설정"
-      className="flex flex-wrap items-center justify-end gap-2"
-    >
-      <label className="inline-flex max-w-full items-center gap-1.5">
-        <span className="text-[11px] font-semibold text-slate-600">프로파일</span>
-        <select
-          aria-label="RAG 프로파일 선택"
-          value={selectedProfile}
-          onChange={(e) => setSelectedProfile(e.target.value as RagProfile)}
-          className="min-h-9 max-w-full cursor-pointer rounded-lg border border-[#1d4354]/30 bg-[#e9f2f6] px-2.5 font-mono text-xs font-semibold text-[#1d4354] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4354]"
-        >
-          {availableProfiles.map((prof) => (
-            <option key={prof} value={prof}>
-              {prof}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="inline-flex max-w-full items-center gap-1.5">
-        <span className="text-[11px] font-semibold text-slate-600">추론 모드</span>
-        <select
-          aria-label="추론 모드 선택"
-          value={selectedThinkingMode}
-          onChange={(e) => {
-            const nextMode = e.target.value as ThinkingMode;
-            thinkingModeEditedRef.current = true;
-            setSelectedThinkingMode(nextMode);
-            if (isPublicThinkingPreset(nextMode)) {
-              setLastPublicPreset(nextMode);
-            }
-          }}
-          className="min-h-9 max-w-full cursor-pointer rounded-lg border border-[#1d4354]/30 bg-[#e9f2f6] px-2.5 text-xs font-semibold text-[#1d4354] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4354]"
-        >
-          {THINKING_MODE_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
-      </label>
-    </div>
-  ) : null;
+  const headerSubBar =
+    debugMode && activeView === "chat" ? (
+      <div
+        role="region"
+        aria-label="점검 모드 설정"
+        className="flex flex-wrap items-center justify-end gap-2"
+      >
+        <label className="inline-flex max-w-full items-center gap-1.5">
+          <span className="text-[11px] font-semibold text-slate-600">프로파일</span>
+          <select
+            aria-label="RAG 프로파일 선택"
+            value={selectedProfile}
+            onChange={(e) => setSelectedProfile(e.target.value as RagProfile)}
+            className="h-9 max-w-full cursor-pointer rounded-lg border border-[#1d4354]/30 bg-[#e9f2f6] px-2.5 font-mono text-xs font-semibold text-[#1d4354] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4354]"
+          >
+            {availableProfiles.map((prof) => (
+              <option key={prof} value={prof}>
+                {prof}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="inline-flex max-w-full items-center gap-1.5">
+          <span className="text-[11px] font-semibold text-slate-600">추론 모드</span>
+          <select
+            aria-label="추론 모드 선택"
+            value={selectedThinkingMode}
+            onChange={(e) => {
+              const nextMode = e.target.value as ThinkingMode;
+              thinkingModeEditedRef.current = true;
+              setSelectedThinkingMode(nextMode);
+              if (isPublicThinkingPreset(nextMode)) {
+                setLastPublicPreset(nextMode);
+              }
+            }}
+            className="h-9 max-w-full cursor-pointer rounded-lg border border-[#1d4354]/30 bg-[#e9f2f6] px-2.5 text-xs font-semibold text-[#1d4354] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4354]"
+          >
+            {THINKING_MODE_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+    ) : null;
 
   const statusBanner = serviceReadiness.bannerText ? (
     <div
@@ -1711,6 +1721,7 @@ export function FindartChatPortal() {
           enableFeedbackQueue: false,
           copy: FINDART_DOC_STUDIO_COPY,
           metadataFields: FINDART_DOC_METADATA_FIELDS,
+          defaultDraft: FINDART_DEFAULT_DOC_DRAFT,
           extraToolbarFilters: companyFilterSelect,
           onQueryChange: handleDocQueryChange,
           onFetchDocDetail: fetchFindartDocDetail,

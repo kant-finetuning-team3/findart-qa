@@ -1308,7 +1308,7 @@ export function RagChatWorkspace({
                           ) : null}
 
                           {/* Source Cards */}
-                          {!turn.running && turn.citations.length > 0 ? (
+                          {!turn.running && turn.status !== "insufficient" && turn.citations.length > 0 ? (
                             <RagCitationTree
                               citations={turn.citations}
                               activeSectionId={activeCitation?.sectionId}

@@ -11,7 +11,6 @@ import os
 from pathlib import Path
 import re
 import sqlite3
-import sys
 from tempfile import TemporaryDirectory
 import threading
 import time
@@ -20,19 +19,15 @@ from typing import Any
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 
-ROOT = Path(__file__).resolve().parents[4]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-from experimentals.u_10o0o.rag.adaptive_crag.structure_db import (  # noqa: E402
+from experimentals.u_10o0o.rag.adaptive_crag.structure_db import (
     FilingStructure,
     StructureCatalog,
     normalize_line_for_search,
 )
-from src.evaluation.catalog import corpus  # noqa: E402
-from src.evaluation.io import load  # noqa: E402
+from src.evaluation.catalog import corpus
+from src.evaluation.io import load
 
-load_dotenv(override=False)
+ROOT = Path(__file__).resolve().parents[4]
 
 _YEAR_PERIOD_RE = re.compile(r"(?:20\d{2}년?|제\s*\d+\s*기|\d+\s*분기)")
 _SCOPE_RE = re.compile(r"(연결|별도|개별)")
@@ -48,7 +43,9 @@ class TableSemanticTag(BaseModel):
 class DocumentSemanticTag(BaseModel):
     """단일 공시 문서의 오프라인 시맨틱 메타데이터 스키마."""
 
-    doc_summary: str = Field(description="공시 문서 핵심 주제·재무/사업 내용 1~2문장 요약(140자 이내)")
+    doc_summary: str = Field(
+        description="공시 문서 핵심 주제·재무/사업 내용 1~2문장 요약(140자 이내)"
+    )
     periods: list[str] = Field(
         default_factory=list,
         description="문서에서 다루는 주요 연도·기수(예: 2024, 2023, 제55기, 최대 8개)",
@@ -329,12 +326,8 @@ class SemanticStructureDB:
                 );
                 """
             )
-            db.executemany(
-                "INSERT INTO doc_semantic VALUES (?, ?, ?, ?, ?, ?)", doc_rows
-            )
-            db.executemany(
-                "INSERT INTO table_semantic VALUES (?, ?, ?)", tbl_rows
-            )
+            db.executemany("INSERT INTO doc_semantic VALUES (?, ?, ?, ?, ?, ?)", doc_rows)
+            db.executemany("INSERT INTO table_semantic VALUES (?, ?, ?)", tbl_rows)
 
     def get_doc_card(self, document_id: str) -> dict[str, Any]:
         """특정 문서의 초경량 시맨틱·표 요약 카드를 반환한다."""
@@ -392,9 +385,7 @@ class SemanticStructureDB:
             return [self.get_doc_card(d) for d in valid[:limit]]
 
         kw_tokens = [
-            tok
-            for tok in normalize_line_for_search(keyword or "").lower().split()
-            if len(tok) >= 2
+            tok for tok in normalize_line_for_search(keyword or "").lower().split() if len(tok) >= 2
         ]
         period_clean = (period or "").strip().lower()
 
@@ -450,10 +441,7 @@ def load_or_build_semantic_db(
         StructureCatalog(catalog.docs, db_path=db_path)
 
     if not use_llm:
-        tags = {
-            f.document_id: (deterministic_fallback_tag(f), "fallback")
-            for f in catalog.filings
-        }
+        tags = {f.document_id: (deterministic_fallback_tag(f), "fallback") for f in catalog.filings}
         return SemanticStructureDB(catalog, tags, db_path=db_path)
 
     tagger = SemanticTagger(

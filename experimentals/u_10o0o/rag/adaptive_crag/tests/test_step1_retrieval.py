@@ -11,7 +11,7 @@ from experimentals.u_10o0o.rag.adaptive_crag.assembler import (
     assemble_small_to_big_excerpt,
     expand_document_context,
 )
-from experimentals.u_10o0o.rag.adaptive_crag.chunking import build_chunks
+from src.rag.crag.chunking import build_chunks
 from experimentals.u_10o0o.rag.adaptive_crag.hybrid_retriever import HybridContextualRetriever
 from experimentals.u_10o0o.rag.adaptive_crag.structure_db import (
     FilingStructure,
@@ -125,7 +125,9 @@ class Step1RetrievalTest(unittest.TestCase):
         docs = _sample_docs()
         catalog = StructureCatalog(docs)
         filing = catalog.filings[0]
-        chunks = build_chunks(catalog.filings, strategy="blocks", cfg={"block_lines": 4, "stride": 2})
+        chunks = build_chunks(
+            catalog.filings, strategy="blocks", cfg={"block_lines": 4, "stride": 2}
+        )
         # 예산이 전체 문서보다 약간 작아도 기타행·합계행·단위·각주가 함께 보존되어야 한다.
         excerpt, full_lines = assemble_small_to_big_excerpt(
             filing,

@@ -6,25 +6,25 @@ import argparse
 import json
 from pathlib import Path
 import re
-import sys
 from typing import Any
 
 from dotenv import load_dotenv
 
-ROOT = Path(__file__).resolve().parents[4]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-from experimentals.u_10o0o.rag.adaptive_crag.graph import AdaptiveCRAGWorkflow  # noqa: E402
-from experimentals.u_10o0o.rag.adaptive_crag.hybrid_retriever import (  # noqa: E402
+from experimentals.u_10o0o.rag.adaptive_crag.graph import AdaptiveCRAGWorkflow
+from experimentals.u_10o0o.rag.adaptive_crag.hybrid_retriever import (
     HybridContextualRetriever,
 )
-from experimentals.u_10o0o.rag.adaptive_crag.luna_client import LunaClient  # noqa: E402
-from experimentals.u_10o0o.rag.adaptive_crag.structure_db import (  # noqa: E402
+from experimentals.u_10o0o.rag.adaptive_crag.run_retrieval_sweep import (
+    write_run_metadata,
+)
+from experimentals.u_10o0o.rag.adaptive_crag.structure_db import (
     StructureCatalog,
 )
-from src.evaluation.catalog import corpus  # noqa: E402
-from src.evaluation.io import load  # noqa: E402
+from src.evaluation.catalog import corpus
+from src.evaluation.io import load
+from src.rag.crag.luna_client import LunaClient
+
+ROOT = Path(__file__).resolve().parents[4]
 
 
 def _check_turn(out: dict[str, Any], expected: dict[str, Any]) -> dict[str, Any]:
@@ -47,9 +47,8 @@ def _check_turn(out: dict[str, Any], expected: dict[str, Any]) -> dict[str, Any]
     if "confirmed" in expected:
         checks["confirmed"] = bool(plan.get("user_confirmed")) == bool(expected["confirmed"])
     if "assumption" in expected:
-        checks["assumption"] = (
-            plan.get("raw") == expected["assumption"]
-            and not plan.get("user_confirmed")
+        checks["assumption"] = plan.get("raw") == expected["assumption"] and not plan.get(
+            "user_confirmed"
         )
 
     if exp_action in {"search", "history_expand"}:
@@ -59,29 +58,21 @@ def _check_turn(out: dict[str, Any], expected: dict[str, Any]) -> dict[str, Any]
 
     refs = [r for c in contexts for r in c.get("source_references", [])]
     if "source" in expected:
-        checks["expected_source"] = any(
-            r["source_doc_id"] == expected["source"] for r in refs
-        )
+        checks["expected_source"] = any(r["source_doc_id"] == expected["source"] for r in refs)
     if "exclude_source" in expected:
         checks["excluded_source"] = all(
             r["source_doc_id"] != expected["exclude_source"] for r in refs
         )
     if "exclude_company" in expected:
-        checks["excluded_company"] = all(
-            r["company"] != expected["exclude_company"] for r in refs
-        )
+        checks["excluded_company"] = all(r["company"] != expected["exclude_company"] for r in refs)
 
     joined_ctx = "\n".join(c.get("text", "") for c in contexts)
     if "facts" in expected:
-        checks["facts"] = all(
-            bool(re.search(pat, joined_ctx)) for pat in expected["facts"]
-        )
+        checks["facts"] = all(bool(re.search(pat, joined_ctx)) for pat in expected["facts"])
 
     if "required_history_turns" in expected:
         loaded_turns = {h["turn"] for h in out.get("extra_history_loaded", [])}
-        checks["history_loaded"] = set(expected["required_history_turns"]).issubset(
-            loaded_turns
-        )
+        checks["history_loaded"] = set(expected["required_history_turns"]).issubset(loaded_turns)
 
     passed = all(checks.values())
     return {
@@ -102,7 +93,9 @@ def main() -> None:
     )
     parser.add_argument("--env-file", default="", help="OPENAI_API_KEY가 담긴 .env 경로")
     parser.add_argument("--chunk-strategy", default="blocks", choices=["blocks", "atomic"])
-    parser.add_argument("--no-luna", action="store_true", help="Luna 없이 결정론적 라우터+검색만 점검")
+    parser.add_argument(
+        "--no-luna", action="store_true", help="Luna 없이 결정론적 라우터+검색만 점검"
+    )
     parser.add_argument(
         "--out",
         default="data/experiments/u_10o0o/rag_adaptive_crag/step4_multiturn/results.json",
@@ -178,6 +171,23 @@ def main() -> None:
             indent=2,
         ),
         encoding="utf-8",
+    )
+    write_run_metadata(
+        out_path.parent,
+        run_id=out_path.parent.name,
+        split="dev",
+        config={
+            "config_path": args.config,
+            "chunk_strategy": args.chunk_strategy,
+            "use_luna": not args.no_luna,
+            "dialogues_path": cfg["dialogues_path"],
+        },
+        extra={
+            "script": "run_multiturn_eval.py",
+            "output_file": out_path.name,
+            "passed": passed_cnt,
+            "total": len(records),
+        },
     )
 
 

@@ -9,40 +9,38 @@ import json
 from pathlib import Path
 import re
 import statistics
-import sys
 from typing import Any
 
 from dotenv import load_dotenv
 
-ROOT = Path(__file__).resolve().parents[4]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-from experimentals.u_10o0o.rag.adaptive_crag.assembler import (  # noqa: E402
+from experimentals.u_10o0o.rag.adaptive_crag.assembler import (
     assemble_multidoc_payload,
 )
-from experimentals.u_10o0o.rag.adaptive_crag.graph import AdaptiveCRAGWorkflow  # noqa: E402
-from experimentals.u_10o0o.rag.adaptive_crag.hybrid_retriever import (  # noqa: E402
+from experimentals.u_10o0o.rag.adaptive_crag.graph import AdaptiveCRAGWorkflow
+from experimentals.u_10o0o.rag.adaptive_crag.hybrid_retriever import (
     HybridContextualRetriever,
 )
-from experimentals.u_10o0o.rag.adaptive_crag.luna_client import LunaClient  # noqa: E402
-from experimentals.u_10o0o.rag.adaptive_crag.precision_graph import (  # noqa: E402
+from experimentals.u_10o0o.rag.adaptive_crag.precision_graph import (
     PrecisionSpanWorkflow,
     PrecisionToolClient,
 )
-from experimentals.u_10o0o.rag.adaptive_crag.run_retrieval_sweep import (  # noqa: E402
+from experimentals.u_10o0o.rag.adaptive_crag.run_retrieval_sweep import (
     _eval_case,
+    write_run_metadata,
 )
-from experimentals.u_10o0o.rag.adaptive_crag.semantic_indexer import (  # noqa: E402
+from experimentals.u_10o0o.rag.adaptive_crag.semantic_indexer import (
     load_or_build_semantic_db,
 )
-from experimentals.u_10o0o.rag.adaptive_crag.structure_db import (  # noqa: E402
+from experimentals.u_10o0o.rag.adaptive_crag.structure_db import (
     StructureCatalog,
 )
-from src.evaluation.catalog import corpus, select_key  # noqa: E402
-from src.evaluation.constants import CATALOG  # noqa: E402
-from src.evaluation.io import load  # noqa: E402
-from src.rag import BM25RetrieverAssembler  # noqa: E402
+from src.evaluation.catalog import corpus, select_key
+from src.evaluation.constants import CATALOG
+from src.evaluation.io import load
+from src.rag import BM25RetrieverAssembler
+from src.rag.crag.luna_client import LunaClient
+
+ROOT = Path(__file__).resolve().parents[4]
 
 
 _NORM_BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
@@ -63,7 +61,9 @@ def _eval_same_company_exact_norm(
     gold_did = item["document_id"]
     gold_cos = {sr["company"] for sr in docs[gold_did]["source_references"]}
     raw_lines = docs[gold_did]["text"].splitlines()
-    ev_lines = [raw_lines[ln - 1].strip() for ln in item["evidence_lines"] if raw_lines[ln - 1].strip()]
+    ev_lines = [
+        raw_lines[ln - 1].strip() for ln in item["evidence_lines"] if raw_lines[ln - 1].strip()
+    ]
 
     # 엄격 동일 document_id 기준 포함 여부
     gctx = next((c["text"] for c in contexts if c["document_id"] == gold_did), None)
@@ -102,9 +102,7 @@ def _compute_noise_and_signal(
     gold_pure_chars = sum(len(raw_lines[ln - 1]) + 1 for ln in gold_lines)
 
     total_chars = sum(len(c["text"]) for c in contexts)
-    gold_doc_chars = sum(
-        len(c["text"]) for c in contexts if c["document_id"] == gold_did
-    )
+    gold_doc_chars = sum(len(c["text"]) for c in contexts if c["document_id"] == gold_did)
     noise_doc_chars = total_chars - gold_doc_chars
     return {
         "doc_count": len(contexts),
@@ -215,9 +213,9 @@ def _eval_arm(
         f"[{arm_name}] Hit@5={summary['hit_at_5']} | InCtx={summary['in_contexts']}/{summary['questions']} | "
         f"StrictAll={summary['all_lines']} | EffAll={summary['eff_all_lines']} (+{summary['alt_source_hits']}alt) | "
         f"LineRec={summary['line_recall']} | "
-        f"Chars={summary['mean_context_chars']} | Noise={summary['noise_doc_ratio']*100:.1f}% | "
-        f"Signal={summary['signal_ratio']*100:.1f}% | 1Doc={summary['single_doc_rate']*100:.1f}% | "
-        f"1Step={summary['fast_path_1step_rate']*100:.1f}% (avg {summary['mean_steps']}) | "
+        f"Chars={summary['mean_context_chars']} | Noise={summary['noise_doc_ratio'] * 100:.1f}% | "
+        f"Signal={summary['signal_ratio'] * 100:.1f}% | 1Doc={summary['single_doc_rate'] * 100:.1f}% | "
+        f"1Step={summary['fast_path_1step_rate'] * 100:.1f}% (avg {summary['mean_steps']}) | "
         f"P50={summary['latency_p50_ms']}ms P95={summary['latency_p95_ms']}ms | "
         f"Tok={summary['total_input_tokens']}in/{summary['total_output_tokens']}out",
         flush=True,
@@ -232,10 +230,12 @@ def main() -> None:
         default="experimentals/u_10o0o/rag/adaptive_crag/configs/experiments.json",
     )
     parser.add_argument("--env-file", default="", help="OPENAI_API_KEY가 담긴 .env 경로")
-    parser.add_argument("--dataset", default="axis_a", choices=["axis_a", "axis_b"])
+    parser.add_argument("--dataset", default="axis_a", choices=["axis_a"])
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--workers", type=int, default=12)
-    parser.add_argument("--use-sem-chunks", action="store_true", help="H1-Sem 시맨틱 헤더 청크 색인 비교 포함")
+    parser.add_argument(
+        "--use-sem-chunks", action="store_true", help="H1-Sem 시맨틱 헤더 청크 색인 비교 포함"
+    )
     parser.add_argument(
         "--arms",
         nargs="+",
@@ -263,11 +263,7 @@ def main() -> None:
     doc_list = [docs[did] for did in sorted(docs)]
     out_root = ROOT / cfg["output_root"]
 
-    ids_path = (
-        ROOT / cfg["dev_ids_path"]
-        if args.dataset == "axis_a"
-        else ROOT / cfg["legacy_dev_ids_path"]
-    )
+    ids_path = ROOT / cfg["dev_ids_path"]
     ids = load(ids_path)
     if args.limit > 0:
         ids = ids[: args.limit]
@@ -406,6 +402,19 @@ def main() -> None:
     out_path = ROOT / args.out
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_run_metadata(
+        out_path.parent,
+        run_id=out_path.parent.name,
+        split="dev",
+        ids=ids,
+        config={
+            "config_path": args.config,
+            "dataset": args.dataset,
+            "use_sem_chunks": args.use_sem_chunks,
+            "arms": args.arms,
+        },
+        extra={"script": "run_precision_sweep.py", "output_file": out_path.name},
+    )
     print(f"저장 완료: {out_path}", flush=True)
 
 

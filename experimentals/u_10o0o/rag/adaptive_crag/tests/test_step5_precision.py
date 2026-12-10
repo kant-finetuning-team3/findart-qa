@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
+from pathlib import Path
 import threading
 import unittest
-from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import numpy as np
 
@@ -299,9 +300,7 @@ class PrecisionSpanTest(unittest.TestCase):
             run_options={"effort": "tiered", "max_steps": 3},
         )
         self.assertEqual(out2["telemetry"]["steps"], 2)
-        self.assertEqual(
-            out2["telemetry"]["tools_used"], ["read_lines", "query_struct_db"]
-        )
+        self.assertEqual(out2["telemetry"]["tools_used"], ["read_lines", "query_struct_db"])
         self.assertIn("11,700,224", out2["final_payload"]["contexts"][0]["text"])
         self.assertIn("터미널운영사업", out2["final_payload"]["contexts"][0]["text"])
 
@@ -360,12 +359,8 @@ class PrecisionSpanTest(unittest.TestCase):
             )
             self.assertEqual(r_fast["status"], "ok")
             self.assertEqual(r_fast["answer"], "전기 비중은 2.30%입니다.")
-            self.assertEqual(
-                received[0]["chat_template_kwargs"]["enable_thinking"], False
-            )
-            self.assertEqual(
-                received[1]["chat_template_kwargs"]["enable_thinking"], True
-            )
+            self.assertEqual(received[0]["chat_template_kwargs"]["enable_thinking"], False)
+            self.assertEqual(received[1]["chat_template_kwargs"]["enable_thinking"], True)
         finally:
             server.shutdown()
             server.server_close()
@@ -447,9 +442,7 @@ class PrecisionSpanTest(unittest.TestCase):
         ]
         for i in range(1, 36):
             if i in (3, 30, 34):
-                roster_lines.append(
-                    f"| {i} | 임원{i} | 상무 | Mobile eXperience 개발실 담당임원 |"
-                )
+                roster_lines.append(f"| {i} | 임원{i} | 상무 | Mobile eXperience 개발실 담당임원 |")
             else:
                 roster_lines.append(f"| {i} | 임원{i} | 상무 | 글로벌마케팅 일반지원 |")
         large_table_doc = "\n".join(roster_lines)
@@ -529,17 +522,11 @@ class PrecisionSpanTest(unittest.TestCase):
         rows = ["| 번호 | 항목 | 설명 |", "| --- | --- | --- |"]
         for i in range(1, 45):
             if i == 2:
-                rows.append(
-                    "| 2 | SRS 3.0 개선 | 제81기 전방 충돌 방지 및 운전 편의성 향상 |"
-                )
+                rows.append("| 2 | SRS 3.0 개선 | 제81기 전방 충돌 방지 및 운전 편의성 향상 |")
             elif i == 42:
-                rows.append(
-                    "| 42 | LFA 2 개선 | 제80기 차선 유지 보조 및 횡방향 제어 성능 향상 |"
-                )
+                rows.append("| 42 | LFA 2 개선 | 제80기 차선 유지 보조 및 횡방향 제어 성능 향상 |")
             else:
-                rows.append(
-                    f"| {i} | 일반항목{i} | " + ("일반공정관리내용" * 15) + " |"
-                )
+                rows.append(f"| {i} | 일반항목{i} | " + ("일반공정관리내용" * 15) + " |")
         doc_text = "\n".join(rows)
         self.assertGreater(len(doc_text), 5200)
         catalog = StructureCatalog(
@@ -576,9 +563,7 @@ class PrecisionSpanTest(unittest.TestCase):
             bm25_rank=1,
             dense_rank=1,
             top_chunks=[],
-            source_references=[
-                {"source_doc_id": 10, "company": "기아", "doc_type": "사업보고서"}
-            ],
+            source_references=[{"source_doc_id": 10, "company": "기아", "doc_type": "사업보고서"}],
         )
         payload = assemble_multidoc_payload(
             [cand],
@@ -682,7 +667,9 @@ class PrecisionSpanTest(unittest.TestCase):
                 {
                     "document_id": "doc_quarter",
                     "text": "\n".join(lines),
-                    "source_references": [{"source_doc_id": 7951, "company": "삼성전자", "doc_type": "특수관계인거래"}],
+                    "source_references": [
+                        {"source_doc_id": 7951, "company": "삼성전자", "doc_type": "특수관계인거래"}
+                    ],
                 }
             ]
         )
@@ -899,6 +886,114 @@ class PrecisionSpanTest(unittest.TestCase):
         self.assertEqual(out["status"], "abstain")
         self.assertEqual(out["final_payload"]["contexts"], [])
         self.assertTrue(out["final_payload"].get("clarify_message"))
+
+    def test_write_run_metadata_writes_standard_run_json(self):
+        """실험 결과 디렉터리에 공용 표준 메타데이터(run.json)가 저장되는지 검증한다."""
+        from tempfile import TemporaryDirectory
+
+        from experimentals.u_10o0o.rag.adaptive_crag.run_retrieval_sweep import (
+            write_run_metadata,
+        )
+        from src.evaluation import digest
+
+        with TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "step_demo"
+            meta_path = write_run_metadata(
+                out_dir,
+                run_id="demo-run",
+                split="dev",
+                ids=[101, 202],
+                config={"dataset": "axis_a"},
+                extra={"script": "run_precision_sweep.py"},
+            )
+            self.assertEqual(meta_path, out_dir / "run.json")
+            data = json.loads(meta_path.read_text(encoding="utf-8"))
+            self.assertEqual(data["run_id"], "demo-run")
+            self.assertEqual(data["split"], "dev")
+            self.assertEqual(data["ids_sha256"], digest([101, 202]))
+            self.assertEqual(data["config"], {"dataset": "axis_a"})
+            self.assertEqual(data["script"], "run_precision_sweep.py")
+            self.assertIn("created_at", data)
+            self.assertIn("code_commit", data)
+
+    def test_post_chat_once_bypasses_http_proxy_for_loopback(self):
+        """실제 HTTP_PROXY가 설정되어 있어도 루프백 엔드포인트 호출이 프록시를 우회하는지 검증한다."""
+        import os
+        from unittest.mock import patch
+
+        from experimentals.u_10o0o.rag.adaptive_crag.run_sft_endpoint_eval import (
+            _post_chat_once,
+        )
+
+        class _Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                _ = self.rfile.read(length)
+                body = json.dumps({"ok": True}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format: str, *args: object) -> None:
+                return
+
+        server = HTTPServer(("127.0.0.1", 0), _Handler)
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with patch.dict(
+                os.environ,
+                {"HTTP_PROXY": "http://127.0.0.1:1", "http_proxy": "http://127.0.0.1:1"},
+                clear=False,
+            ):
+                data, err, code = _post_chat_once(
+                    f"http://127.0.0.1:{port}/v1/chat/completions",
+                    {"model": "dummy", "messages": []},
+                    {"Content-Type": "application/json"},
+                    timeout=5.0,
+                )
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2.0)
+
+        self.assertIsNone(err)
+        self.assertEqual(code, 200)
+        self.assertEqual(data, {"ok": True})
+
+    def test_precision_tool_client_uses_trust_env_false_for_loopback_base_url(self):
+        """PrecisionToolClient가 루프백 base_url에서 trust_env=False httpx.Client를 사용하는지 검증한다."""
+        from unittest.mock import patch
+
+        captured: dict[str, object] = {}
+
+        def _fake_openai(**kwargs: object) -> object:
+            captured.update(kwargs)
+            return object()
+
+        client = PrecisionToolClient(
+            api_key="test-key",
+            base_url="http://127.0.0.1:8000/v1",
+        )
+        with patch("openai.OpenAI", side_effect=_fake_openai):
+            _ = client._get_client()
+
+        self.assertEqual(captured.get("base_url"), "http://127.0.0.1:8000/v1")
+        http_client = captured.get("http_client")
+        self.assertIsNotNone(http_client)
+        self.assertFalse(getattr(http_client, "_trust_env", True))
+        if hasattr(http_client, "close"):
+            http_client.close()
+
+    def test_experiments_config_excludes_leaked_legacy_dev_ids(self):
+        """experiments.json에서 누수 있는 legacy_dev_ids_path가 제거되고 무누수 Dev IDs만 남았는지 검증한다."""
+        cfg_path = Path(__file__).resolve().parents[1] / "configs" / "experiments.json"
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+        self.assertNotIn("legacy_dev_ids_path", cfg)
+        self.assertTrue(str(cfg["dev_ids_path"]).endswith("dev_v2_120_ids.json"))
 
 
 if __name__ == "__main__":

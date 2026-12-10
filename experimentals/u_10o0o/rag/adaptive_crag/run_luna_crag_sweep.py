@@ -8,29 +8,27 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import statistics
-import sys
 from typing import Any
 
 from dotenv import load_dotenv
 
-ROOT = Path(__file__).resolve().parents[4]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-from experimentals.u_10o0o.rag.adaptive_crag.graph import AdaptiveCRAGWorkflow  # noqa: E402
-from experimentals.u_10o0o.rag.adaptive_crag.hybrid_retriever import (  # noqa: E402
+from experimentals.u_10o0o.rag.adaptive_crag.graph import AdaptiveCRAGWorkflow
+from experimentals.u_10o0o.rag.adaptive_crag.hybrid_retriever import (
     HybridContextualRetriever,
 )
-from experimentals.u_10o0o.rag.adaptive_crag.luna_client import LunaClient  # noqa: E402
-from experimentals.u_10o0o.rag.adaptive_crag.run_retrieval_sweep import (  # noqa: E402
+from experimentals.u_10o0o.rag.adaptive_crag.run_retrieval_sweep import (
     _eval_case,
+    write_run_metadata,
 )
-from experimentals.u_10o0o.rag.adaptive_crag.structure_db import (  # noqa: E402
+from experimentals.u_10o0o.rag.adaptive_crag.structure_db import (
     StructureCatalog,
 )
-from src.evaluation.catalog import corpus, select_key  # noqa: E402
-from src.evaluation.constants import CATALOG  # noqa: E402
-from src.evaluation.io import load  # noqa: E402
+from src.evaluation.catalog import corpus, select_key
+from src.evaluation.constants import CATALOG
+from src.evaluation.io import load
+from src.rag.crag.luna_client import LunaClient
+
+ROOT = Path(__file__).resolve().parents[4]
 
 
 def _eval_graph_arm(
@@ -122,8 +120,10 @@ def main() -> None:
     )
     parser.add_argument("--env-file", default="", help="OPENAI_API_KEY가 담긴 .env 경로")
     parser.add_argument("--chunk-strategy", default="blocks", choices=["blocks", "atomic"])
-    parser.add_argument("--dataset", default="axis_a", choices=["axis_a", "axis_b"])
-    parser.add_argument("--limit", type=int, default=0, help="상위 N문항만 파일럿 실행 (0이면 전체)")
+    parser.add_argument("--dataset", default="axis_a", choices=["axis_a"])
+    parser.add_argument(
+        "--limit", type=int, default=0, help="상위 N문항만 파일럿 실행 (0이면 전체)"
+    )
     parser.add_argument("--workers", type=int, default=8, help="병렬 API 호출 워커 수")
     parser.add_argument(
         "--arms",
@@ -154,11 +154,7 @@ def main() -> None:
     doc_list = [docs[did] for did in sorted(docs)]
     catalog_key = load(CATALOG)
 
-    ids_path = (
-        ROOT / cfg["dev_ids_path"]
-        if args.dataset == "axis_a"
-        else ROOT / cfg["legacy_dev_ids_path"]
-    )
+    ids_path = ROOT / cfg["dev_ids_path"]
     ids = load(ids_path)
     if args.limit > 0:
         ids = ids[: args.limit]
@@ -176,20 +172,113 @@ def main() -> None:
 
     arm_specs: dict[str, dict[str, Any]] = {
         "H1_no_luna": {"use_luna": False, "enable_crag": False, "top_n": 3},
-        "H2_prune_none": {"use_luna": True, "luna_strategy": "prune", "effort": "none", "enable_crag": False, "top_n": 3},
-        "H2_prune_low": {"use_luna": True, "luna_strategy": "prune", "effort": "low", "enable_crag": False, "top_n": 3},
-        "H2_prune_low_p1000": {"use_luna": True, "luna_strategy": "prune", "effort": "low", "preview_chars": 1000, "enable_crag": False, "top_n": 3},
-        "H2_select_low": {"use_luna": True, "luna_strategy": "select", "effort": "low", "enable_crag": False, "top_n": 3},
-        "H2_prune_medium": {"use_luna": True, "luna_strategy": "prune", "effort": "medium", "enable_crag": False, "top_n": 3},
-        "H2_prune_tiered_skip": {"use_luna": True, "luna_strategy": "prune", "effort": "tiered", "adaptive_skip": True, "enable_crag": False, "top_n": 3},
-        "H3_crag_prune_none": {"use_luna": True, "luna_strategy": "prune", "effort": "none", "enable_crag": True, "top_n": 3},
-        "H2_doc_prune_none": {"use_luna": True, "luna_strategy": "prune", "effort": "none", "allow_section_trim": False, "enable_crag": False, "top_n": 3},
-        "H3_crag_doc_prune_none": {"use_luna": True, "luna_strategy": "prune", "effort": "none", "allow_section_trim": False, "enable_crag": True, "top_n": 3},
-        "H3_crag_doc_prune_none_skip": {"use_luna": True, "luna_strategy": "prune", "effort": "none", "allow_section_trim": False, "adaptive_skip": True, "enable_crag": True, "top_n": 3},
-        "H3_crag_doc_prune_low": {"use_luna": True, "luna_strategy": "prune", "effort": "low", "allow_section_trim": False, "enable_crag": True, "top_n": 3},
-        "H3_crag_prune_low": {"use_luna": True, "luna_strategy": "prune", "effort": "low", "enable_crag": True, "top_n": 3},
-        "H3_crag_prune_low_p1000": {"use_luna": True, "luna_strategy": "prune", "effort": "low", "preview_chars": 1000, "enable_crag": True, "top_n": 3},
-        "H3_crag_tiered_skip": {"use_luna": True, "luna_strategy": "prune", "effort": "tiered", "adaptive_skip": True, "enable_crag": True, "top_n": 3},
+        "H2_prune_none": {
+            "use_luna": True,
+            "luna_strategy": "prune",
+            "effort": "none",
+            "enable_crag": False,
+            "top_n": 3,
+        },
+        "H2_prune_low": {
+            "use_luna": True,
+            "luna_strategy": "prune",
+            "effort": "low",
+            "enable_crag": False,
+            "top_n": 3,
+        },
+        "H2_prune_low_p1000": {
+            "use_luna": True,
+            "luna_strategy": "prune",
+            "effort": "low",
+            "preview_chars": 1000,
+            "enable_crag": False,
+            "top_n": 3,
+        },
+        "H2_select_low": {
+            "use_luna": True,
+            "luna_strategy": "select",
+            "effort": "low",
+            "enable_crag": False,
+            "top_n": 3,
+        },
+        "H2_prune_medium": {
+            "use_luna": True,
+            "luna_strategy": "prune",
+            "effort": "medium",
+            "enable_crag": False,
+            "top_n": 3,
+        },
+        "H2_prune_tiered_skip": {
+            "use_luna": True,
+            "luna_strategy": "prune",
+            "effort": "tiered",
+            "adaptive_skip": True,
+            "enable_crag": False,
+            "top_n": 3,
+        },
+        "H3_crag_prune_none": {
+            "use_luna": True,
+            "luna_strategy": "prune",
+            "effort": "none",
+            "enable_crag": True,
+            "top_n": 3,
+        },
+        "H2_doc_prune_none": {
+            "use_luna": True,
+            "luna_strategy": "prune",
+            "effort": "none",
+            "allow_section_trim": False,
+            "enable_crag": False,
+            "top_n": 3,
+        },
+        "H3_crag_doc_prune_none": {
+            "use_luna": True,
+            "luna_strategy": "prune",
+            "effort": "none",
+            "allow_section_trim": False,
+            "enable_crag": True,
+            "top_n": 3,
+        },
+        "H3_crag_doc_prune_none_skip": {
+            "use_luna": True,
+            "luna_strategy": "prune",
+            "effort": "none",
+            "allow_section_trim": False,
+            "adaptive_skip": True,
+            "enable_crag": True,
+            "top_n": 3,
+        },
+        "H3_crag_doc_prune_low": {
+            "use_luna": True,
+            "luna_strategy": "prune",
+            "effort": "low",
+            "allow_section_trim": False,
+            "enable_crag": True,
+            "top_n": 3,
+        },
+        "H3_crag_prune_low": {
+            "use_luna": True,
+            "luna_strategy": "prune",
+            "effort": "low",
+            "enable_crag": True,
+            "top_n": 3,
+        },
+        "H3_crag_prune_low_p1000": {
+            "use_luna": True,
+            "luna_strategy": "prune",
+            "effort": "low",
+            "preview_chars": 1000,
+            "enable_crag": True,
+            "top_n": 3,
+        },
+        "H3_crag_tiered_skip": {
+            "use_luna": True,
+            "luna_strategy": "prune",
+            "effort": "tiered",
+            "adaptive_skip": True,
+            "enable_crag": True,
+            "top_n": 3,
+        },
     }
 
     results: dict[str, Any] = {
@@ -208,6 +297,19 @@ def main() -> None:
     out_path = ROOT / args.out
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_run_metadata(
+        out_path.parent,
+        run_id=out_path.parent.name,
+        split="dev",
+        ids=ids,
+        config={
+            "config_path": args.config,
+            "dataset": args.dataset,
+            "chunk_strategy": args.chunk_strategy,
+            "arms": args.arms,
+        },
+        extra={"script": "run_luna_crag_sweep.py", "output_file": out_path.name},
+    )
     print(f"저장 완료: {out_path}", flush=True)
 
 

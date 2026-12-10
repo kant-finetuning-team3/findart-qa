@@ -7,27 +7,49 @@ from collections import Counter
 import json
 from pathlib import Path
 import statistics
-import sys
 import time
 from typing import Any
 
-ROOT = Path(__file__).resolve().parents[4]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-from experimentals.u_10o0o.rag.adaptive_crag.assembler import (  # noqa: E402
+from experimentals.u_10o0o.rag.adaptive_crag.assembler import (
     assemble_multidoc_payload,
 )
-from experimentals.u_10o0o.rag.adaptive_crag.hybrid_retriever import (  # noqa: E402
+from experimentals.u_10o0o.rag.adaptive_crag.hybrid_retriever import (
     HybridContextualRetriever,
 )
-from experimentals.u_10o0o.rag.adaptive_crag.structure_db import (  # noqa: E402
+from experimentals.u_10o0o.rag.adaptive_crag.structure_db import (
     StructureCatalog,
 )
-from src.evaluation.catalog import corpus, select_key  # noqa: E402
-from src.evaluation.constants import CATALOG  # noqa: E402
-from src.evaluation.io import load  # noqa: E402
-from src.rag import BM25RetrieverAssembler  # noqa: E402
+from src.evaluation import build_run_metadata
+from src.evaluation.catalog import corpus, select_key
+from src.evaluation.constants import CATALOG
+from src.evaluation.io import load
+from src.rag import BM25RetrieverAssembler
+
+ROOT = Path(__file__).resolve().parents[4]
+
+
+def write_run_metadata(
+    out_dir: Path,
+    *,
+    run_id: str,
+    split: str = "dev",
+    ids: list[int] | None = None,
+    config: dict[str, Any] | None = None,
+    extra: dict[str, Any] | None = None,
+) -> Path:
+    """실험 결과 디렉터리에 공용 표준 실행 메타데이터(run.json)를 저장한다."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    meta = build_run_metadata(
+        run_id=run_id,
+        split=split,
+        ids=ids,
+        git_root=ROOT,
+        config=config,
+        extra=extra,
+    )
+    meta_path = out_dir / "run.json"
+    meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return meta_path
 
 
 def _eval_case(
@@ -179,9 +201,9 @@ def main() -> None:
         flush=True,
     )
 
+    dev_ids = load(ROOT / cfg["dev_ids_path"])
     datasets = {
-        "axis_a_dev120": load(ROOT / cfg["dev_ids_path"]),
-        "axis_b_legacy100": load(ROOT / cfg["legacy_dev_ids_path"]),
+        "axis_a_dev120": dev_ids,
     }
 
     all_results: dict[str, Any] = {
@@ -240,6 +262,7 @@ def main() -> None:
             )
 
         for arm_name, retriever, mode, top_n, w_b, w_d in arms:
+
             def _run(
                 q: str,
                 _ret: HybridContextualRetriever = retriever,
@@ -267,8 +290,14 @@ def main() -> None:
 
         all_results["datasets"][ds_name] = ds_res
 
-    out_path.write_text(
-        json.dumps(all_results, ensure_ascii=False, indent=2), encoding="utf-8"
+    out_path.write_text(json.dumps(all_results, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_run_metadata(
+        out_path.parent,
+        run_id=out_path.parent.name,
+        split="dev",
+        ids=dev_ids,
+        config={"config_path": args.config, "use_dense": use_dense},
+        extra={"script": "run_retrieval_sweep.py", "output_file": out_path.name},
     )
     print(f"\n저장 완료: {out_path}", flush=True)
 

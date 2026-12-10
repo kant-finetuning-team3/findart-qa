@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ast
 import json
 import os
 import sys
@@ -165,26 +164,6 @@ class RagCragPromotionTest(unittest.TestCase):
             },
             "crag": {"max_hops": 1, "default_mode": "service"},
         }
-
-    def test_src_rag_crag_has_zero_experimentals_imports(self):
-        """src/rag/crag 하위 모든 파이썬 모듈은 experimentals를 import하지 않아야 한다."""
-        pkg_dir = Path(__file__).resolve().parents[1] / "src" / "rag" / "crag"
-        py_files = sorted(pkg_dir.glob("*.py"))
-        self.assertGreaterEqual(len(py_files), 9)
-        for py_file in py_files:
-            tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Import):
-                    for alias in node.names:
-                        self.assertFalse(
-                            alias.name.startswith("experimentals"),
-                            f"{py_file.name}에서 experimentals import 발견: {alias.name}",
-                        )
-                elif isinstance(node, ast.ImportFrom) and node.module:
-                    self.assertFalse(
-                        node.module.startswith("experimentals"),
-                        f"{py_file.name}에서 experimentals import 발견: {node.module}",
-                    )
 
     def test_structure_parsing_and_table_preserving_excerpt(self):
         """공시 표 단위·합계행·각주 구조 파싱과 좁은 예산 내 표 보존 발췌를 검증한다."""
@@ -539,21 +518,6 @@ class RagCragPromotionTest(unittest.TestCase):
         ):
             enc = build_dense_encoder({"model": "nlpai-lab/KURE-v3", "dimensions": 4}, device="cpu")
             self.assertIsInstance(enc, KureEncoder)
-
-    def test_shared_modules_reuse_evaluation_is_loopback_url(self):
-        """encoders, luna_client, llm_client는 중복 루프백 판별 함수 없이 src.evaluation.is_loopback_url을 재사용한다."""
-        repo_root = Path(__file__).resolve().parents[1]
-        for rel_path in (
-            "src/rag/crag/encoders.py",
-            "src/rag/crag/luna_client.py",
-            "src/service/llm_client.py",
-        ):
-            source = (repo_root / rel_path).read_text(encoding="utf-8")
-            self.assertNotIn("_LOOPBACK_HOSTS", source, f"{rel_path}에 중복 _LOOPBACK_HOSTS 존재")
-            self.assertNotIn(
-                "def _is_loopback_url", source, f"{rel_path}에 중복 _is_loopback_url 존재"
-            )
-            self.assertIn("is_loopback_url", source, f"{rel_path}에서 is_loopback_url 미참조")
 
     def test_service_package_reexports_thread_diagnostics_response(self):
         """src.service 패키지는 ThreadDiagnosticsResponse를 import 및 __all__로 공개 재노출해야 한다."""

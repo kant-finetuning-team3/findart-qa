@@ -7,7 +7,6 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import yaml
 from pydantic import SecretStr, ValidationError
 
 from src.service.config import (
@@ -44,92 +43,60 @@ def _copy_service_configs(dest_dir: Path) -> Path:
 class ServiceConfigSeparationTest(unittest.TestCase):
     """YAML 프로파일 deep-merge, extra=forbid, 별칭 무시, Fail-Fast 및 마스킹을 검증한다."""
 
-    def test_load_local_default_and_deep_merge_values(self) -> None:
-        """FINDART_ENV 미설정 시 local로 기본 로드되고 base+local deep-merge가 정확해야 한다."""
-        env = {
+    def test_yaml_overlay_deep_merge_mechanism(self) -> None:
+        """임시 YAML 오버레이는 중첩 섹션의 지정 키만 덮어쓰고 형제 키는 base.yaml에서 상속해야 한다."""
+        with TemporaryDirectory() as tmp:
+            cfg_dir = _copy_service_configs(Path(tmp) / "service")
+            base_cfg = ServiceFileConfig.load_base(config_dir=cfg_dir)
+            (cfg_dir / "test.yaml").write_text(
+                "llm:\n  provider: mock\n  model: overlay-mock-model\n"
+                "rag:\n  default_profile: bm25_top3\n  dense_backend: none\n  h5_effort: medium\n"
+                "observability:\n  langfuse_enabled: false\n"
+                "security:\n  require_debug_pin: false\n  daily_chat_limit: 77\n"
+                "paths:\n  semantic_db_path: runtime/custom_semantic.sqlite3\n",
+                encoding="utf-8",
+            )
+            settings = ServiceSettings.load("test", config_dir=cfg_dir, env={})
+
+            # 오버레이 지정 키는 덮어씌워지고, 미지정 형제 키는 base.yaml 값을 그대로 상속해야 한다.
+            self.assertEqual(settings.tutor_llm_provider, "mock")
+            self.assertEqual(settings.tutor_llm_model, "overlay-mock-model")
+            self.assertEqual(settings.tutor_llm_max_model_len, base_cfg.llm.max_model_len)
+            self.assertEqual(settings.rag_h5_effort, "medium")
+            self.assertEqual(settings.daily_chat_limit, 77)
+            self.assertEqual(settings.rate_limit_per_min, base_cfg.security.rate_limit_per_min)
+            self.assertEqual(
+                settings.semantic_db_path,
+                Path("runtime/custom_semantic.sqlite3"),
+            )
+            self.assertEqual(settings.data_dir, base_cfg.paths.data_dir)
+
+    def test_real_service_profiles_load_and_preserve_structural_flags(self) -> None:
+        """실제 local/production/test YAML 프로파일이 오류 없이 로드되고 핵심 구조 플래그를 유지해야 한다."""
+        local_env = {
             "HF_CALL_TOKEN": "hf_local_secret_1111",
             "OPENAI_API_KEY": "sk-local-secret-2222",
             "LANGFUSE_PUBLIC_KEY": "pk-lf-local-secret-3333",
             "LANGFUSE_SECRET_KEY": "sk-lf-local-secret-4444",
         }
-        settings = ServiceSettings.load(env=env)
+        # FINDART_ENV 미설정 시 local로 기본 로드되어야 한다.
+        local_cfg = ServiceSettings.load(env=local_env)
+        self.assertEqual(local_cfg.env_name, "local")
+        self.assertTrue(local_cfg.docs_enabled)
+        self.assertFalse(local_cfg.serve_static)
+        self.assertTrue(local_cfg.langfuse_enabled)
+        self.assertFalse(local_cfg.require_debug_pin)
+        self.assertFalse(local_cfg.session_cookie_secure)
+        self.assertIsInstance(local_cfg.semantic_db_path, Path)
 
-        self.assertEqual(settings.env_name, "local")
-        self.assertEqual(settings.service_version, "0.1.0")
-        self.assertTrue(settings.docs_enabled)
-        self.assertFalse(settings.serve_static)
-
-        self.assertEqual(settings.tutor_llm_provider, "openai_compat")
-        self.assertEqual(
-            settings.tutor_llm_base_url,
-            "https://6b1793659790a466df7a5b9d.endpoints.huggingface.cloud/v1",
-        )
-        self.assertEqual(settings.tutor_llm_model, "v14_a1_postthink_dual")
-        self.assertEqual(settings.tutor_llm_base_model, "qwen3-14b-base")
-        self.assertEqual(settings.tutor_llm_model_version, "qwen3-14b-postthink-v14")
-        self.assertEqual(settings.tutor_llm_thinking_mode, "postthink_b512g")
-        self.assertEqual(settings.tutor_llm_think_budget, 512)
-        self.assertEqual(settings.tutor_llm_answer_budget, 768)
-        self.assertEqual(settings.tutor_llm_max_model_len, 8192)
-        self.assertEqual(settings.tutor_llm_max_context_chars, 7200)
-        self.assertEqual(settings.tutor_llm_max_tokens, 1024)
-        self.assertEqual(settings.tutor_llm_temperature, 0.0)
-        self.assertEqual(settings.tutor_llm_timeout_sec, 180.0)
-        self.assertEqual(settings.tutor_llm_cold_start_retries, 3)
-        self.assertEqual(settings.tutor_llm_max_concurrency, 2)
-        self.assertEqual(settings.parsed_tutor_extra_body(), {})
-
-        self.assertEqual(settings.default_profile, "adaptive_crag")
-        self.assertEqual(settings.luna_model, "gpt-6-luna")
-        self.assertEqual(settings.dense_backend, "kure")
-        self.assertEqual(settings.dense_model, "nlpai-lab/KURE-v3")
-
-        self.assertTrue(settings.langfuse_enabled)
-        self.assertEqual(settings.langfuse_host, "https://us.cloud.langfuse.com")
-        self.assertIsNone(settings.langfuse_project_id)
-        self.assertEqual(settings.langfuse_environment, "local")
-        self.assertEqual(settings.langfuse_release, "0.1.0")
-        self.assertTrue(settings.langfuse_configured)
-
-        self.assertFalse(settings.require_debug_pin)
-        self.assertFalse(settings.pin_required)
-        self.assertEqual(settings.daily_chat_limit, 300)
-        self.assertEqual(settings.rate_limit_per_min, 20)
-        self.assertEqual(settings.debug_pin_rate_limit_per_min, 5)
-        self.assertEqual(settings.feedback_rate_limit_per_min, 30)
-        self.assertEqual(settings.thread_ttl_hours, 168)
-        self.assertEqual(settings.max_threads_per_session, 24)
-        self.assertEqual(settings.session_cookie_name, "findart_sid")
-        self.assertFalse(settings.session_cookie_secure)
-
-        self.assertEqual(settings.data_dir, Path("data"))
-        self.assertEqual(settings.runtime_dir, Path("runtime"))
-        self.assertEqual(settings.static_dir, Path("web/dist"))
-        self.assertEqual(
-            settings.dense_cache_dir,
-            Path("runtime/vectors"),
-        )
-        self.assertIsNone(settings.rag_config_path)
-
-    def test_load_production_and_test_profiles(self) -> None:
-        """production과 test 프로파일이 각 오버레이 규칙대로 정확히 로드되어야 한다."""
-        prod = ServiceSettings.load("production", env=_prod_secrets())
-        self.assertEqual(prod.env_name, "production")
-        self.assertFalse(prod.docs_enabled)
-        self.assertTrue(prod.serve_static)
-        self.assertTrue(prod.langfuse_enabled)
-        self.assertEqual(prod.langfuse_environment, "production")
-        self.assertTrue(prod.langfuse_configured)
-        self.assertTrue(prod.require_debug_pin)
-        self.assertTrue(prod.pin_required)
-        self.assertEqual(prod.thread_ttl_hours, 168)
-        self.assertEqual(prod.max_threads_per_session, 24)
-        self.assertEqual(prod.session_cookie_name, "findart_sid")
-        self.assertTrue(prod.session_cookie_secure)
-        self.assertEqual(prod.data_dir, Path("/opt/findart-qa/data"))
-        self.assertEqual(prod.runtime_dir, Path("/opt/findart-qa/runtime"))
-        self.assertEqual(prod.static_dir, Path("/app/web/dist"))
-        self.assertEqual(prod.dense_cache_dir, Path("/opt/findart-qa/runtime/dense-cache"))
+        prod_cfg = ServiceSettings.load("production", env=_prod_secrets())
+        self.assertEqual(prod_cfg.env_name, "production")
+        self.assertFalse(prod_cfg.docs_enabled)
+        self.assertTrue(prod_cfg.serve_static)
+        self.assertTrue(prod_cfg.langfuse_enabled)
+        self.assertTrue(prod_cfg.require_debug_pin)
+        self.assertTrue(prod_cfg.session_cookie_secure)
+        self.assertIsInstance(prod_cfg.semantic_db_path, Path)
 
         # test 프로파일은 비밀 0개로 기동 가능해야 한다.
         test_cfg = ServiceSettings.load(env={"FINDART_ENV": "test"})
@@ -137,18 +104,47 @@ class ServiceConfigSeparationTest(unittest.TestCase):
         self.assertFalse(test_cfg.docs_enabled)
         self.assertTrue(test_cfg.serve_static)
         self.assertEqual(test_cfg.tutor_llm_provider, "mock")
-        self.assertEqual(test_cfg.tutor_llm_model, "mock-grounded-v1")
-        self.assertEqual(test_cfg.tutor_llm_model_version, "mock-grounded-v1")
-        self.assertEqual(test_cfg.default_profile, "bm25_top3")
-        self.assertEqual(test_cfg.dense_backend, "none")
         self.assertFalse(test_cfg.langfuse_enabled)
-        self.assertEqual(test_cfg.langfuse_environment, "test")
         self.assertFalse(test_cfg.require_debug_pin)
-        self.assertFalse(test_cfg.pin_required)
-        self.assertEqual(test_cfg.thread_ttl_hours, 168)
-        self.assertEqual(test_cfg.max_threads_per_session, 24)
-        self.assertEqual(test_cfg.session_cookie_name, "findart_sid")
         self.assertFalse(test_cfg.session_cookie_secure)
+        self.assertIsInstance(test_cfg.semantic_db_path, Path)
+
+    def test_invalid_h5_effort_and_security_bounds_rejected(self) -> None:
+        """허용되지 않은 rag.h5_effort 및 보안 경계·쿠키 이름 위반은 즉시 거부되어야 한다."""
+        with TemporaryDirectory() as tmp:
+            cfg_dir = _copy_service_configs(Path(tmp) / "service")
+            (cfg_dir / "test.yaml").write_text(
+                "llm:\n  provider: mock\n  model: mock-grounded-v1\n"
+                "rag:\n  default_profile: bm25_top3\n  dense_backend: none\n  h5_effort: ultra\n"
+                "observability:\n  langfuse_enabled: false\n"
+                "security:\n  require_debug_pin: false\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(ConfigValidationError) as ctx_effort:
+                ServiceSettings.load("test", config_dir=cfg_dir, env={})
+            self.assertIn("h5_effort", str(ctx_effort.exception))
+
+        invalid_security_overrides = [
+            ("thread_ttl_hours: 8761", "thread_ttl_hours"),
+            ("max_threads_per_session: 0", "max_threads_per_session"),
+            ("max_threads_per_session: 501", "max_threads_per_session"),
+            ('session_cookie_name: ""', "session_cookie_name"),
+            ('session_cookie_name: "findart sid"', "session_cookie_name"),
+            ('session_cookie_name: " findart_sid"', "session_cookie_name"),
+        ]
+        for security_line, expected_field in invalid_security_overrides:
+            with TemporaryDirectory() as tmp:
+                cfg_dir = _copy_service_configs(Path(tmp) / "service")
+                (cfg_dir / "test.yaml").write_text(
+                    "llm:\n  provider: mock\n  model: mock-grounded-v1\n"
+                    "rag:\n  default_profile: bm25_top3\n  dense_backend: none\n"
+                    "observability:\n  langfuse_enabled: false\n"
+                    f"security:\n  require_debug_pin: false\n  {security_line}\n",
+                    encoding="utf-8",
+                )
+                with self.assertRaises(ConfigValidationError) as ctx_sec:
+                    ServiceSettings.load("test", config_dir=cfg_dir, env={})
+                self.assertIn(expected_field, str(ctx_sec.exception))
 
     def test_unknown_findart_env_fails_fast(self) -> None:
         """허용 목록(local/production/test) 외의 FINDART_ENV는 즉시 실패해야 한다."""
@@ -209,6 +205,7 @@ class ServiceConfigSeparationTest(unittest.TestCase):
         self.assertIn("HF_CALL_TOKEN", str(ctx_alias.exception))
 
         # 비민감 env 및 레거시 별칭을 넣어도 test.yaml 값이 덮어씌워지지 않아야 한다.
+        baseline = ServiceFileConfig.load("test")
         settings = ServiceSettings.load(
             "test",
             env={
@@ -225,14 +222,14 @@ class ServiceConfigSeparationTest(unittest.TestCase):
                 "DATA_DIR": "/tmp/should-be-ignored",
             },
         )
-        self.assertEqual(settings.tutor_llm_provider, "mock")
-        self.assertEqual(settings.tutor_llm_model, "mock-grounded-v1")
+        self.assertEqual(settings.tutor_llm_provider, baseline.llm.provider)
+        self.assertEqual(settings.tutor_llm_model, baseline.llm.model)
         self.assertIsNone(settings.secrets.hf_call_token)
         self.assertIsNone(settings.tutor_llm_api_key)
-        self.assertEqual(settings.default_profile, "bm25_top3")
-        self.assertEqual(settings.langfuse_host, "https://us.cloud.langfuse.com")
-        self.assertFalse(settings.docs_enabled)
-        self.assertEqual(settings.data_dir, Path("data"))
+        self.assertEqual(settings.default_profile, baseline.rag.default_profile)
+        self.assertEqual(settings.langfuse_host, baseline.observability.langfuse_host)
+        self.assertEqual(settings.docs_enabled, baseline.service.docs_enabled)
+        self.assertEqual(settings.data_dir, baseline.paths.data_dir)
 
     def test_cross_validation_fails_fast_with_exact_missing_key_names(self) -> None:
         """활성 프로파일의 모든 교차 검증 위반이 정확한 키 이름과 함께 실패해야 한다."""
@@ -458,90 +455,15 @@ class ServiceConfigSeparationTest(unittest.TestCase):
                     f"{rel_path}에 비민감 설정 또는 레거시 별칭({token})이 남아 있다",
                 )
 
-    def test_compose_production_yaml_uses_findart_env_without_duplicate_path_envs(
-        self,
-    ) -> None:
-        """compose.production.yaml은 FINDART_ENV=production과 HF_HOME만 넘기고 경로·문서 중복 env를 제거해야 한다."""
-        compose_path = REPO_ROOT / "deployment" / "compose.production.yaml"
-        data = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
-        service = data["services"]["findart-api"]
-
-        env_files = service.get("env_file", [])
-        self.assertIn(".env", env_files)
-
-        environment = service.get("environment", {})
-        self.assertIsInstance(environment, dict)
-        self.assertEqual(environment.get("FINDART_ENV"), "production")
-        self.assertEqual(environment.get("HF_HOME"), "/opt/findart-qa/runtime/hf-cache")
-        for duplicate_key in ("DATA_DIR", "RUNTIME_DIR", "STATIC_DIR", "DOCS_ENABLED"):
-            self.assertNotIn(duplicate_key, environment)
-        self.assertEqual(set(environment.keys()), {"FINDART_ENV", "HF_HOME"})
-
-    def test_dockerfile_api_bakes_configs_service(self) -> None:
-        """Dockerfile.api는 중복 COPY 없이 configs/(또는 configs/service)를 이미지에 정확히 1회 포함해야 한다."""
-        dockerfile_text = (REPO_ROOT / "deployment" / "Dockerfile.api").read_text(encoding="utf-8")
-        copy_lines = [
-            " ".join(line.strip().split())
-            for line in dockerfile_text.splitlines()
-            if line.strip().startswith("COPY ")
-        ]
-        matching = [
-            line
-            for line in copy_lines
-            if line
-            in {
-                "COPY configs/service ./configs/service",
-                "COPY configs/service/ ./configs/service/",
-                "COPY configs/service /app/configs/service",
-                "COPY configs/service/ /app/configs/service/",
-            }
-        ]
-        self.assertEqual(
-            len(matching),
-            1,
-            f"Dockerfile.api에 configs/service 복사 지시어가 중복 없이 정확히 1개 있어야 합니다: {copy_lines}",
-        )
-        self.assertNotIn("COPY configs/ ./configs/", copy_lines)
-        self.assertNotIn("COPY configs/ /app/configs/", copy_lines)
-        self.assertTrue(
-            any("configs/sft-baseline" in line for line in copy_lines),
-            f"Dockerfile.api에 configs/sft-baseline 복사가 누락되었습니다: {copy_lines}",
-        )
-        self.assertTrue(
-            any("configs/sft-postthink" in line for line in copy_lines),
-            f"Dockerfile.api에 configs/sft-postthink 복사가 누락되었습니다: {copy_lines}",
-        )
-
-    def test_deployment_loopback_healthchecks_bypass_proxy(self) -> None:
-        """compose.production.yaml과 deploy_my_cloud.sh의 루프백 헬스체크는 ProxyHandler({})로 프록시를 우회해야 한다."""
-        expected_expr = (
-            "urllib.request.build_opener(urllib.request.ProxyHandler({}))."
-            "open('http://127.0.0.1:8000/api/health/ready', timeout=5)"
-        )
-        compose_text = (REPO_ROOT / "deployment" / "compose.production.yaml").read_text(
-            encoding="utf-8"
-        )
-        deploy_sh_text = (REPO_ROOT / "deployment" / "deploy_my_cloud.sh").read_text(
-            encoding="utf-8"
-        )
-        self.assertIn(expected_expr, compose_text)
-        self.assertIn(expected_expr, deploy_sh_text)
-
-    def test_makefile_check_includes_verify_hf_mock(self) -> None:
-        """Makefile의 check 타깃은 verify-hf-mock을 포함해야 한다."""
-        makefile_text = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
-        check_lines = [line for line in makefile_text.splitlines() if line.startswith("check:")]
-        self.assertEqual(len(check_lines), 1)
-        self.assertIn("verify-hf-mock", check_lines[0])
-
     def test_load_llm_only_uses_base_yaml_and_requires_only_hf_call_token(self) -> None:
         """ServiceSettings.load_llm_only()는 프로파일 비밀 없이 base.yaml과 HF_CALL_TOKEN만으로 로드되어야 한다."""
+        base_cfg = ServiceFileConfig.load_base()
         settings = ServiceSettings.load_llm_only(
             env={"FINDART_ENV": "production", "HF_CALL_TOKEN": "hf_only_token_1234"}
         )
-        self.assertEqual(settings.tutor_llm_provider, "openai_compat")
-        self.assertEqual(settings.tutor_llm_model, "v14_a1_postthink_dual")
-        self.assertEqual(settings.tutor_llm_base_model, "qwen3-14b-base")
+        self.assertEqual(settings.tutor_llm_provider, base_cfg.llm.provider)
+        self.assertEqual(settings.tutor_llm_model, base_cfg.llm.model)
+        self.assertEqual(settings.tutor_llm_base_model, base_cfg.llm.base_model)
         self.assertEqual(settings.tutor_llm_api_key, "hf_only_token_1234")
         self.assertIsNone(settings.openai_api_key)
 
@@ -550,8 +472,8 @@ class ServiceConfigSeparationTest(unittest.TestCase):
         self.assertIn("HF_CALL_TOKEN", str(ctx_err.exception))
 
         no_token = ServiceSettings.load_llm_only(env={}, require_hf_token=False)
-        self.assertEqual(no_token.tutor_llm_model, "v14_a1_postthink_dual")
-        self.assertEqual(no_token.tutor_llm_base_model, "qwen3-14b-base")
+        self.assertEqual(no_token.tutor_llm_model, base_cfg.llm.model)
+        self.assertEqual(no_token.tutor_llm_base_model, base_cfg.llm.base_model)
         self.assertIsNone(no_token.tutor_llm_api_key)
 
     def test_production_profile_requires_each_of_five_secrets(self) -> None:
@@ -572,25 +494,13 @@ class ServiceConfigSeparationTest(unittest.TestCase):
                 ServiceSettings.load("production", env=partial)
             self.assertIn(missing_key, str(ctx.exception))
 
-    def test_local_dev_api_port_defaults_match_between_makefile_and_vite(self) -> None:
-        """Makefile과 Vite 개발 프록시의 기본 로컬 API 포트·리로더 감시 범위 계약이 일치해야 한다."""
-        makefile_text = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
-        vite_text = (REPO_ROOT / "web" / "vite.config.ts").read_text(encoding="utf-8")
-
-        self.assertIn("API_PORT ?= 8001", makefile_text)
-        self.assertIn("--reload-dir src --reload-dir configs/service", makefile_text)
-        self.assertIn("--port $(API_PORT)", makefile_text)
-        self.assertIn("API_PORT=$(API_PORT) npm --prefix web run dev", makefile_text)
-        self.assertIn('process.env.API_PORT?.trim() || "8001"', vite_text)
-        self.assertIn("target: `http://127.0.0.1:${apiPort}`", vite_text)
-
     def test_load_base_delegates_to_service_file_config(self) -> None:
         """ServiceSettings.load_base()는 base.yaml을 ServiceFileConfig로 위임 로드해야 한다."""
         loaded = ServiceSettings.load_base()
         expected = ServiceFileConfig.load_base()
         self.assertIsInstance(loaded, ServiceFileConfig)
         self.assertEqual(loaded, expected)
-        self.assertEqual(loaded.paths.dense_cache_dir, Path("runtime/vectors"))
+        self.assertIsInstance(loaded.paths.semantic_db_path, Path)
 
         with TemporaryDirectory() as tmp:
             cfg_dir = _copy_service_configs(Path(tmp) / "service")

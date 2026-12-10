@@ -284,6 +284,7 @@ class E2EDemoSmokeTests(unittest.TestCase):
         static_dir: Path | None = None,
         require_debug_pin: bool = False,
         debug_pin: str | None = "2026",
+        docs: list[dict[str, Any]] | None = None,
     ) -> Any:
         """로컬 모의 튜터 서버와 정적 SPA 디렉터리에 연결된 FastAPI 앱을 생성한다."""
         settings = ServiceSettings.load("test", env={}).model_copy(
@@ -307,7 +308,7 @@ class E2EDemoSmokeTests(unittest.TestCase):
         )
         orchestrator = FinDartChatOrchestrator(
             settings,
-            docs=_sample_e2e_docs(),
+            docs=docs if docs is not None else _sample_e2e_docs(),
         )
         return create_app(settings=settings, orchestrator=orchestrator, auto_initialize=True)
 
@@ -1232,6 +1233,276 @@ class E2EDemoSmokeTests(unittest.TestCase):
                         )
                         self.assertEqual(page_errors, [], f"페이지 예외 발생: {page_errors}")
                         page.close()
+                    finally:
+                        browser.close()
+            finally:
+                server.should_exit = True
+                server_thread.join(timeout=5.0)
+
+    def test_playwright_document_studio_ui_polish_regression_e2e(self) -> None:
+        """Playwright로 문서 관리 UI 폴리싱 핵심 회귀(점검 바 격리·행 편집 직접 진입·취소 알림 초기화·넓은 표 비겹침·모바일 전 경로 오버플로 0건)를 검증한다."""
+        _ensure_playwright_or_skip(
+            self,
+            "Playwright 파이썬 패키지가 설치되지 않아 문서 관리 UI 폴리싱 회귀 브라우저 E2E를 건너뜁니다.",
+        )
+        from playwright.sync_api import sync_playwright  # type: ignore[import-not-found]
+
+        wide_table_markdown = (
+            "## 1. 연결 재무제표 주요 항목 추이\n"
+            "(단위 : 백만원)\n"
+            "| 사업부문 및 세부항목 | 제1기 매출액 | 제2기 매출액 | 제3기 매출액 | 제4기 매출액 | "
+            "제5기 매출액 | 제6기 매출액 | 제7기 매출액 | 제8기 영업이익 | 전년동기대비 증감률(%) | 비고 및 주석 |\n"
+            "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |\n"
+            "| 컨테이너 해운 부문 연결 실적 | 8,200,000 | 9,100,000 | 9,850,000 | 10,147,727 | "
+            "10,450,000 | 11,120,000 | 11,700,224 | 2,340,110 | +12.4% | 운임 지수 및 선복량 확대 반영 |\n"
+            "| 벌크 해운 부문 연결 실적 | 1,007,669 | 1,120,400 | 1,210,800 | 1,337,434 | "
+            "1,410,200 | 1,488,900 | 1,552,100 | 310,450 | +4.2% | 장기운송계약(CVC) 신규 투입 |\n"
+        )
+        wide_docs = [
+            *_sample_e2e_docs(),
+            {
+                "document_id": "doc_wide_table_e2e_3",
+                "text": wide_table_markdown,
+                "source_references": [
+                    {"source_doc_id": 4001, "company": "현대글로비스", "doc_type": "사업보고서"}
+                ],
+            },
+        ]
+
+        with TemporaryDirectory() as tmp_raw, _LocalMockTutorServer() as mock_tutor:
+            app = self._build_app(
+                Path(tmp_raw),
+                mock_tutor.base_url,
+                require_debug_pin=True,
+                debug_pin="2026",
+                docs=wide_docs,
+            )
+            port = _pick_free_port()
+            config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
+            server = uvicorn.Server(config)
+            server_thread = threading.Thread(target=server.run, daemon=True)
+            server_thread.start()
+            try:
+                deadline = time.time() + 10.0
+                while not server.started and time.time() < deadline:
+                    time.sleep(0.05)
+                self.assertTrue(server.started, "uvicorn 테스트 서버 기동 시간 초과")
+
+                with sync_playwright() as p:
+                    browser = p.chromium.launch(headless=True)
+                    try:
+                        # 1. 데스크톱(1440x900) 회귀 검증
+                        page = browser.new_page(viewport={"width": 1440, "height": 900})
+                        console_errors: list[str] = []
+                        page_errors: list[str] = []
+                        page.on(
+                            "console",
+                            lambda msg: (
+                                console_errors.append(msg.text) if msg.type == "error" else None
+                            ),
+                        )
+                        page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+                        page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
+
+                        # 1-1. 점검 모드 활성화: 채팅 화면에는 프로파일/추론 모드 바가 노출되고,
+                        #      문서 화면으로 전환하면 프로파일/추론 모드 바가 비노출되어야 한다.
+                        page.get_by_role("button", name="점검 모드").click()
+                        page.locator("#findart-debug-pin").fill("2026")
+                        page.get_by_role("button", name="활성화").click()
+                        page.get_by_label("RAG 프로파일 선택").wait_for(
+                            state="visible", timeout=10000
+                        )
+                        page.get_by_label("추론 모드 선택").wait_for(state="visible", timeout=10000)
+
+                        page.get_by_role("button", name="공시 문서").click()
+                        page.wait_for_function(
+                            """() => {
+                                const view = new URLSearchParams(window.location.search).get('view');
+                                return view === 'docs' && document.body.innerText.includes('수록 공시 문서');
+                            }""",
+                            timeout=10000,
+                        )
+                        self.assertEqual(page.get_by_label("RAG 프로파일 선택").count(), 0)
+                        self.assertEqual(page.get_by_label("추론 모드 선택").count(), 0)
+
+                        # 1-2. 목록 행 '편집' 클릭 시 상세가 아닌 편집 화면으로 직접 진입해야 한다.
+                        page.locator("tbody tr").first.get_by_role(
+                            "button", name="편집", exact=True
+                        ).click()
+                        page.locator("#rag-md-editor").wait_for(state="visible", timeout=10000)
+                        self.assertEqual(
+                            page.get_by_role("heading", name="공시 문서 편집").count(), 1
+                        )
+                        # 목록으로 복귀
+                        page.get_by_role("button", name="목록으로").click()
+                        page.wait_for_function(
+                            "() => document.querySelectorAll('tbody tr').length >= 3",
+                            timeout=10000,
+                        )
+
+                        # 1-3. 신규 공시 등록에서 빈 제목 제출 오류 후 '취소' 시 목록에 [role='alert']가 남지 않아야 한다.
+                        page.get_by_role("button", name="새 공시 등록").click()
+                        page.get_by_label("공시 제목").fill("")
+                        page.get_by_role("button", name="저장 및 반영").click()
+                        page.locator('[role="alert"]').first.wait_for(state="visible", timeout=5000)
+                        page.get_by_role("button", name="취소", exact=True).click()
+                        page.wait_for_function(
+                            "() => document.querySelectorAll('tbody tr').length >= 3",
+                            timeout=10000,
+                        )
+                        self.assertEqual(page.locator('[role="alert"]').count(), 0)
+
+                        # 1-4. 넓은 표 공시 상세에서 표가 우측 '문서 정보' aside와 겹치지 않고
+                        #      문서 전체 가로 오버플로(scrollWidth <= innerWidth)를 유지해야 한다.
+                        page.goto(
+                            f"http://127.0.0.1:{port}/?view=docs&doc=doc_wide_table_e2e_3",
+                            wait_until="networkidle",
+                        )
+                        page.wait_for_function(
+                            "() => document.querySelector('article table') && document.querySelector('aside')",
+                            timeout=10000,
+                        )
+                        layout_metrics = page.evaluate(
+                            """() => {
+                                const table = document.querySelector('article table');
+                                const wrapper = table ? table.parentElement : null;
+                                const article = document.querySelector('article');
+                                const aside = Array.from(document.querySelectorAll('aside')).find(
+                                    (el) => el.innerText.includes('문서 정보')
+                                );
+                                const wrapperRect = wrapper ? wrapper.getBoundingClientRect() : null;
+                                const articleRect = article ? article.getBoundingClientRect() : null;
+                                const asideRect = aside ? aside.getBoundingClientRect() : null;
+                                return {
+                                    docScrollWidth: document.documentElement.scrollWidth,
+                                    innerWidth: window.innerWidth,
+                                    wrapperScrollWidth: wrapper ? wrapper.scrollWidth : 0,
+                                    wrapperClientWidth: wrapper ? wrapper.clientWidth : 0,
+                                    wrapperRight: wrapperRect ? wrapperRect.right : 0,
+                                    articleRight: articleRect ? articleRect.right : 0,
+                                    asideLeft: asideRect ? asideRect.left : 0,
+                                    hasAside: Boolean(asideRect),
+                                };
+                            }"""
+                        )
+                        self.assertTrue(
+                            layout_metrics["hasAside"],
+                            f"'문서 정보' aside를 찾을 수 없습니다: {layout_metrics}",
+                        )
+                        self.assertLessEqual(
+                            layout_metrics["docScrollWidth"],
+                            layout_metrics["innerWidth"],
+                            f"데스크톱 넓은 표 상세에서 가로 오버플로 발생: {layout_metrics}",
+                        )
+                        self.assertGreater(
+                            layout_metrics["wrapperScrollWidth"],
+                            layout_metrics["wrapperClientWidth"],
+                            f"테스트 표가 내부 가로 스크롤을 유발할 만큼 넓어야 합니다: {layout_metrics}",
+                        )
+                        self.assertLessEqual(
+                            layout_metrics["wrapperRight"],
+                            layout_metrics["asideLeft"] + 1,
+                            f"넓은 표 래퍼가 우측 '문서 정보' aside와 겹칩니다: {layout_metrics}",
+                        )
+                        self.assertLessEqual(
+                            layout_metrics["articleRight"],
+                            layout_metrics["asideLeft"] + 1,
+                            f"본문 article이 우측 '문서 정보' aside와 겹칩니다: {layout_metrics}",
+                        )
+
+                        self.assertEqual(console_errors, [], f"콘솔 오류 발생: {console_errors}")
+                        self.assertEqual(page_errors, [], f"페이지 예외 발생: {page_errors}")
+                        page.close()
+
+                        # 2. 모바일(390x844) 문서 목록(카드 뷰)·상세·편집(원문 편집/미리보기 탭) 전 경로
+                        #    가로 오버플로 0건 검증
+                        mobile_page = browser.new_page(viewport={"width": 390, "height": 844})
+                        mobile_console_errors: list[str] = []
+                        mobile_page_errors: list[str] = []
+                        mobile_page.on(
+                            "console",
+                            lambda msg: (
+                                mobile_console_errors.append(msg.text)
+                                if msg.type == "error"
+                                else None
+                            ),
+                        )
+                        mobile_page.on("pageerror", lambda err: mobile_page_errors.append(str(err)))
+
+                        def assert_mobile_no_overflow(stage: str) -> None:
+                            metrics = mobile_page.evaluate(
+                                """() => ({
+                                    scrollWidth: document.documentElement.scrollWidth,
+                                    innerWidth: window.innerWidth,
+                                })"""
+                            )
+                            self.assertLessEqual(
+                                metrics["scrollWidth"],
+                                metrics["innerWidth"],
+                                f"모바일(390x844) {stage}에서 가로 오버플로 발생: {metrics}",
+                            )
+
+                        # 2-1. 모바일 문서 목록(카드 뷰)
+                        mobile_page.goto(
+                            f"http://127.0.0.1:{port}/?view=docs", wait_until="networkidle"
+                        )
+                        mobile_page.wait_for_function(
+                            "() => document.body.innerText.includes('현대글로비스')",
+                            timeout=10000,
+                        )
+                        # 데스크톱 테이블은 숨겨지고 모바일 카드 뷰가 노출되는지 확인
+                        self.assertFalse(mobile_page.locator("table").first.is_visible())
+                        assert_mobile_no_overflow("문서 목록(카드 뷰)")
+
+                        # 2-2. 모바일 넓은 표 공시 상세
+                        mobile_page.goto(
+                            f"http://127.0.0.1:{port}/?view=docs&doc=doc_wide_table_e2e_3",
+                            wait_until="networkidle",
+                        )
+                        mobile_page.wait_for_function(
+                            "() => document.querySelector('article table') !== null",
+                            timeout=10000,
+                        )
+                        assert_mobile_no_overflow("문서 상세")
+
+                        # 2-3. 모바일 편집 잠금 해제 후 편집 화면(원문 편집 탭 / 미리보기 탭)
+                        mobile_page.get_by_role("button", name="편집 잠금 해제").click()
+                        mobile_page.locator("#findart-debug-pin").fill("2026")
+                        mobile_page.get_by_role("button", name="활성화").click()
+                        mobile_page.get_by_role("button", name="본문 편집").wait_for(
+                            state="visible", timeout=10000
+                        )
+                        mobile_page.get_by_role("button", name="본문 편집").click()
+                        mobile_page.locator("#rag-md-editor").wait_for(
+                            state="visible", timeout=10000
+                        )
+
+                        edit_tab = mobile_page.get_by_role("tab", name="원문 편집")
+                        preview_tab = mobile_page.get_by_role("tab", name="미리보기")
+                        edit_tab.wait_for(state="visible", timeout=5000)
+                        self.assertEqual(edit_tab.get_attribute("aria-selected"), "true")
+                        assert_mobile_no_overflow("편집(원문 편집 탭)")
+
+                        preview_tab.click()
+                        self.assertEqual(preview_tab.get_attribute("aria-selected"), "true")
+                        mobile_page.wait_for_function(
+                            "() => document.body.innerText.includes('연결 재무제표 주요 항목 추이')",
+                            timeout=5000,
+                        )
+                        assert_mobile_no_overflow("편집(미리보기 탭)")
+
+                        self.assertEqual(
+                            mobile_console_errors,
+                            [],
+                            f"모바일 콘솔 오류 발생: {mobile_console_errors}",
+                        )
+                        self.assertEqual(
+                            mobile_page_errors,
+                            [],
+                            f"모바일 페이지 예외 발생: {mobile_page_errors}",
+                        )
+                        mobile_page.close()
                     finally:
                         browser.close()
             finally:

@@ -10,6 +10,7 @@ observability:
 
 security:
   require_debug_pin: true
+  session_cookie_secure: true
 
 paths:
   data_dir: "/opt/findart-qa/data"

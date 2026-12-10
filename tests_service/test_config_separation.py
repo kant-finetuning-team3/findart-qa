@@ -97,7 +97,10 @@ class ServiceConfigSeparationTest(unittest.TestCase):
         self.assertEqual(settings.rate_limit_per_min, 20)
         self.assertEqual(settings.debug_pin_rate_limit_per_min, 5)
         self.assertEqual(settings.feedback_rate_limit_per_min, 30)
-        self.assertEqual(settings.thread_ttl_hours, 24)
+        self.assertEqual(settings.thread_ttl_hours, 168)
+        self.assertEqual(settings.max_threads_per_session, 24)
+        self.assertEqual(settings.session_cookie_name, "findart_sid")
+        self.assertFalse(settings.session_cookie_secure)
 
         self.assertEqual(settings.data_dir, Path("data"))
         self.assertEqual(settings.runtime_dir, Path("runtime"))
@@ -119,6 +122,10 @@ class ServiceConfigSeparationTest(unittest.TestCase):
         self.assertTrue(prod.langfuse_configured)
         self.assertTrue(prod.require_debug_pin)
         self.assertTrue(prod.pin_required)
+        self.assertEqual(prod.thread_ttl_hours, 168)
+        self.assertEqual(prod.max_threads_per_session, 24)
+        self.assertEqual(prod.session_cookie_name, "findart_sid")
+        self.assertTrue(prod.session_cookie_secure)
         self.assertEqual(prod.data_dir, Path("/opt/findart-qa/data"))
         self.assertEqual(prod.runtime_dir, Path("/opt/findart-qa/runtime"))
         self.assertEqual(prod.static_dir, Path("/app/web/dist"))
@@ -138,6 +145,10 @@ class ServiceConfigSeparationTest(unittest.TestCase):
         self.assertEqual(test_cfg.langfuse_environment, "test")
         self.assertFalse(test_cfg.require_debug_pin)
         self.assertFalse(test_cfg.pin_required)
+        self.assertEqual(test_cfg.thread_ttl_hours, 168)
+        self.assertEqual(test_cfg.max_threads_per_session, 24)
+        self.assertEqual(test_cfg.session_cookie_name, "findart_sid")
+        self.assertFalse(test_cfg.session_cookie_secure)
 
     def test_unknown_findart_env_fails_fast(self) -> None:
         """허용 목록(local/production/test) 외의 FINDART_ENV는 즉시 실패해야 한다."""

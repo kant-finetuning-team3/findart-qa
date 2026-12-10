@@ -65,6 +65,13 @@ def _clean_optional(raw: str | None) -> str | None:
     return stripped or None
 
 
+def _validate_cookie_name(value: Any) -> Any:
+    """세션 쿠키 이름에 공백이나 빈 문자열이 포함되지 않았는지 검증한다."""
+    if isinstance(value, str) and (not value or any(ch.isspace() for ch in value)):
+        raise ValueError("session_cookie_name은 비어 있거나 공백을 포함할 수 없습니다.")
+    return value
+
+
 def _normalize_secret(value: Any) -> SecretStr | None:
     """평문 문자열 또는 SecretStr을 공백 제거된 SecretStr | None으로 정규화한다."""
     if value is None:
@@ -232,7 +239,18 @@ class SecurityFileConfig(BaseModel):
     rate_limit_per_min: int = Field(default=20, ge=0)
     debug_pin_rate_limit_per_min: int = Field(default=5, ge=0)
     feedback_rate_limit_per_min: int = Field(default=30, ge=0)
-    thread_ttl_hours: int = Field(default=24, ge=1)
+    thread_ttl_hours: int = Field(default=168, ge=1, le=8760)
+    max_threads_per_session: int = Field(default=24, ge=1, le=500)
+    session_cookie_name: str = Field(default="findart_sid", min_length=1)
+    session_cookie_secure: bool = False
+
+    @field_validator("session_cookie_name", mode="before")
+    @classmethod
+    def _check_session_cookie_name(cls, value: Any) -> Any:
+        return _validate_cookie_name(value)
+
+
+SecuritySectionConfig = SecurityFileConfig
 
 
 class PathsFileConfig(BaseModel):
@@ -509,7 +527,10 @@ class ServiceSettings(BaseModel):
     rate_limit_per_min: int = Field(default=20, ge=0)
     debug_pin_rate_limit_per_min: int = Field(default=5, ge=0)
     feedback_rate_limit_per_min: int = Field(default=30, ge=0)
-    thread_ttl_hours: int = Field(default=24, ge=1)
+    thread_ttl_hours: int = Field(default=168, ge=1, le=8760)
+    max_threads_per_session: int = Field(default=24, ge=1, le=500)
+    session_cookie_name: str = Field(default="findart_sid", min_length=1)
+    session_cookie_secure: bool = False
 
     # 파일시스템 및 API 문서 노출 경로
     data_dir: Path = Field(default_factory=lambda: Path("data"))
@@ -566,6 +587,11 @@ class ServiceSettings(BaseModel):
         if isinstance(value, str):
             return value.strip()
         return value
+
+    @field_validator("session_cookie_name", mode="before")
+    @classmethod
+    def _check_session_cookie_name(cls, value: Any) -> Any:
+        return _validate_cookie_name(value)
 
     @field_validator(
         "tutor_llm_base_url",
@@ -703,6 +729,9 @@ class ServiceSettings(BaseModel):
             debug_pin_rate_limit_per_min=file_cfg.security.debug_pin_rate_limit_per_min,
             feedback_rate_limit_per_min=file_cfg.security.feedback_rate_limit_per_min,
             thread_ttl_hours=file_cfg.security.thread_ttl_hours,
+            max_threads_per_session=file_cfg.security.max_threads_per_session,
+            session_cookie_name=file_cfg.security.session_cookie_name,
+            session_cookie_secure=file_cfg.security.session_cookie_secure,
             data_dir=file_cfg.paths.data_dir,
             runtime_dir=file_cfg.paths.runtime_dir,
             static_dir=file_cfg.paths.static_dir,

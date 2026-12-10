@@ -6,6 +6,7 @@ import ast
 import io
 import os
 import re
+import subprocess
 import sys
 import tokenize
 import unicodedata
@@ -29,13 +30,57 @@ _STDLIB_ONLY_RAG_FILES: tuple[Path, ...] = (
     ROOT / "src" / "rag" / "bm25.py",
 )
 
+_U10O0O_ACTIVE_TRACK_DIRS: tuple[Path, ...] = (
+    ROOT / "experimentals/u_10o0o/rag/adaptive_crag",
+    ROOT / "experimentals/u_10o0o/sft/pipeline",
+    ROOT / "experimentals/u_10o0o/sft_test_selection",
+)
+
 _KOREAN_ENFORCED_DIRS = (
     ROOT / "src",
     ROOT / "scripts",
     ROOT / "tests",
     ROOT / "tests_service",
-    ROOT / "experimentals/u_10o0o/sft/pipeline",
+    *_U10O0O_ACTIVE_TRACK_DIRS,
 )
+
+# 공용 계층(src/, scripts/)에서 직접 조회를 허용하는 환경변수 키 allowlist(비표준 설정 키 우회 차단)
+_ALLOWED_SHARED_ENV_KEYS: frozenset[str] = frozenset(
+    {
+        # 2계층 계약 허용 6키(프로파일 선택 및 5종 비밀)
+        "FINDART_ENV",
+        "HF_CALL_TOKEN",
+        "OPENAI_API_KEY",
+        "LANGFUSE_PUBLIC_KEY",
+        "LANGFUSE_SECRET_KEY",
+        "DEBUG_PIN",
+        # 공식 평가 CLI 인증 토큰 및 E2E 테스트 강제 플래그
+        "FINDART_JUDGE_TOKEN",
+        "FINDART_REQUIRE_E2E",
+        # 표준 시스템 및 Hugging Face 캐시 환경변수
+        "HF_HOME",
+        "HUGGINGFACE_HUB_CACHE",
+        "PATH",
+        "HOME",
+        "TMPDIR",
+        "PYTHONPATH",
+        "CI",
+    }
+)
+
+# Makefile check 타깃과 .github/workflows/ci.yml이 공통으로 포함해야 하는 핵심 검증 명령 목록
+_REQUIRED_VERIFY_COMMANDS: tuple[str, ...] = (
+    "uv run ruff check src scripts tests tests_service",
+    "uv run ruff format --check src scripts tests tests_service",
+    "npm --prefix web run typecheck",
+    "npm --prefix web run build",
+    "npm --prefix web test",
+    "uv run python -m unittest discover -s tests -v",
+    "uv run python -m unittest discover -s tests_service -v",
+    "uv run python scripts/verify_live_hf_endpoint.py --mock-local",
+)
+
+_MAX_U10O0O_TRACKED_FILE_BYTES = 512 * 1024
 
 # 예외적으로 유지하는 하위 호환 파사드(로직 정의 없이 re-export만 허용)
 _ALLOWED_COMPAT_SHIMS: frozenset[str] = frozenset({"evaluation_reports"})
@@ -253,6 +298,240 @@ def _find_english_comments(py_file: Path) -> list[str]:
             offenders.append(f"{rel}:{tok.start[0]} [comment] {comment[:60]}")
 
     return offenders
+
+
+def _find_top_level_load_dotenv_calls(
+    source: str, filename: str = "<string>"
+) -> list[tuple[int, str]]:
+    """모듈 최상위(함수·클래스·람다 외부)에서 실행되는 load_dotenv 호출을 AST로 탐지한다."""
+    tree = ast.parse(source, filename=filename)
+    dotenv_aliases: set[str] = {"load_dotenv"}
+    dotenv_module_aliases: set[str] = {"dotenv"}
+
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "dotenv":
+                    dotenv_module_aliases.add(alias.asname or alias.name)
+        elif isinstance(node, ast.ImportFrom) and node.module == "dotenv":
+            for alias in node.names:
+                if alias.name == "load_dotenv":
+                    dotenv_aliases.add(alias.asname or alias.name)
+
+    hits: list[tuple[int, str]] = []
+
+    def visit(node: ast.AST) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            return
+        if isinstance(node, ast.Call):
+            fn = node.func
+            is_direct = isinstance(fn, ast.Name) and fn.id in dotenv_aliases
+            is_attr = (
+                isinstance(fn, ast.Attribute)
+                and fn.attr == "load_dotenv"
+                and (
+                    not isinstance(fn.value, ast.Name)
+                    or fn.value.id in dotenv_module_aliases
+                    or fn.value.id == "dotenv"
+                )
+            )
+            if is_direct or is_attr:
+                hits.append((node.lineno, ast.unparse(node)))
+        for child in ast.iter_child_nodes(node):
+            visit(child)
+
+    for stmt in tree.body:
+        visit(stmt)
+    return hits
+
+
+def _extract_str_literal(node: ast.AST | None) -> str | None:
+    """AST 노드가 문자열 리터럴이면 값을 반환하고 아니면 None을 반환한다."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    return None
+
+
+def _find_disallowed_env_keys(
+    source: str,
+    allowed_keys: frozenset[str],
+    filename: str = "<string>",
+) -> list[tuple[int, str]]:
+    """os.getenv·os.environ.get·os.environ[...] 리터럴 키 중 허용 목록 외 키를 AST로 찾는다."""
+    tree = ast.parse(source, filename=filename)
+    os_aliases: set[str] = {"os"}
+    getenv_aliases: set[str] = set()
+    environ_aliases: set[str] = set()
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "os":
+                    os_aliases.add(alias.asname or alias.name)
+        elif isinstance(node, ast.ImportFrom) and node.module == "os":
+            for alias in node.names:
+                if alias.name == "getenv":
+                    getenv_aliases.add(alias.asname or alias.name)
+                elif alias.name == "environ":
+                    environ_aliases.add(alias.asname or alias.name)
+
+    def _is_os_environ(expr: ast.AST) -> bool:
+        if isinstance(expr, ast.Name) and expr.id in environ_aliases:
+            return True
+        return (
+            isinstance(expr, ast.Attribute)
+            and expr.attr == "environ"
+            and isinstance(expr.value, ast.Name)
+            and expr.value.id in os_aliases
+        )
+
+    def _first_arg_or_kw(call: ast.Call, kw_name: str) -> str | None:
+        if call.args:
+            return _extract_str_literal(call.args[0])
+        for kw in call.keywords:
+            if kw.arg == kw_name:
+                return _extract_str_literal(kw.value)
+        return None
+
+    violations: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        key: str | None = None
+        if isinstance(node, ast.Call):
+            fn = node.func
+            if (
+                (isinstance(fn, ast.Name) and fn.id in getenv_aliases)
+                or (
+                    isinstance(fn, ast.Attribute)
+                    and fn.attr == "getenv"
+                    and isinstance(fn.value, ast.Name)
+                    and fn.value.id in os_aliases
+                )
+                or (
+                    isinstance(fn, ast.Attribute)
+                    and fn.attr in {"get", "pop", "setdefault"}
+                    and _is_os_environ(fn.value)
+                )
+            ):
+                key = _first_arg_or_kw(node, "key")
+        elif isinstance(node, ast.Subscript) and _is_os_environ(node.value):
+            key = _extract_str_literal(node.slice)
+
+        if key is not None and key not in allowed_keys:
+            violations.append((node.lineno, key))
+    return violations
+
+
+def _find_sys_path_references(source: str, filename: str = "<string>") -> list[tuple[int, str]]:
+    """파일 내 sys.path 참조 또는 조작(from sys import path 포함)을 AST로 탐지한다."""
+    tree = ast.parse(source, filename=filename)
+    sys_aliases: set[str] = {"sys"}
+    hits: list[tuple[int, str]] = []
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "sys":
+                    sys_aliases.add(alias.asname or alias.name)
+        elif isinstance(node, ast.ImportFrom) and node.module == "sys":
+            for alias in node.names:
+                if alias.name == "path":
+                    hits.append((node.lineno, "from sys import path"))
+
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Attribute)
+            and node.attr == "path"
+            and isinstance(node.value, ast.Name)
+            and node.value.id in sys_aliases
+        ):
+            hits.append((node.lineno, ast.unparse(node)))
+    return hits
+
+
+def _collect_makefile_target_commands(makefile_text: str, target_name: str) -> list[str]:
+    """Makefile 지정 타깃과 전제 타깃의 모든 레시피 명령줄을 재귀적으로 수집한다."""
+    target_re = re.compile(r"^([A-Za-z0-9_.-]+)\s*:(?!=)\s*(.*)$")
+    deps: dict[str, list[str]] = {}
+    recipes: dict[str, list[str]] = {}
+    current_target: str | None = None
+
+    for raw_line in makefile_text.splitlines():
+        if raw_line.startswith("\t") and current_target is not None:
+            cmd = raw_line.lstrip("\t").strip()
+            if cmd and not cmd.startswith("#"):
+                recipes[current_target].append(cmd)
+            continue
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            if not stripped:
+                current_target = None
+            continue
+        match = target_re.match(raw_line)
+        if match:
+            name = match.group(1)
+            if name.startswith("."):
+                current_target = None
+                continue
+            prereq_part = match.group(2).split("#", 1)[0].strip()
+            prereqs = [tok for tok in prereq_part.split() if tok]
+            deps.setdefault(name, []).extend(prereqs)
+            recipes.setdefault(name, [])
+            current_target = name
+        else:
+            current_target = None
+
+    visited: set[str] = set()
+    collected: list[str] = []
+
+    def dfs(name: str) -> None:
+        if name in visited:
+            return
+        visited.add(name)
+        for prereq in deps.get(name, []):
+            dfs(prereq)
+        collected.extend(recipes.get(name, []))
+
+    dfs(target_name)
+    return collected
+
+
+def _collect_ci_run_commands(ci_yaml_text: str) -> list[str]:
+    """GitHub Actions YAML의 비주석 run: 명령줄을 stdlib만으로 추출한다."""
+    commands: list[str] = []
+    lines = ci_yaml_text.splitlines()
+    idx = 0
+    while idx < len(lines):
+        raw = lines[idx]
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            idx += 1
+            continue
+        match = re.match(r"^(\s*)(?:-\s*)?run\s*:\s*(.*)$", raw)
+        if not match:
+            idx += 1
+            continue
+        base_indent = len(match.group(1))
+        rest = match.group(2).strip()
+        if rest in {"|", "|-", "|+", ">", ">-", ">+"}:
+            idx += 1
+            while idx < len(lines):
+                sub = lines[idx]
+                sub_stripped = sub.strip()
+                if not sub_stripped:
+                    idx += 1
+                    continue
+                sub_indent = len(sub) - len(sub.lstrip(" "))
+                if sub_indent <= base_indent:
+                    break
+                if not sub_stripped.startswith("#"):
+                    commands.append(sub_stripped)
+                idx += 1
+        else:
+            cmd = rest.split(" #", 1)[0].strip()
+            if cmd and not cmd.startswith("#"):
+                commands.append(cmd)
+            idx += 1
+    return commands
 
 
 class RepositoryConventionsTest(unittest.TestCase):
@@ -590,6 +869,185 @@ class RepositoryConventionsTest(unittest.TestCase):
             [],
             "src/ 내부 모듈 간 private(_) 심볼 크로스-임포트가 발견되었습니다:\n"
             + "\n".join(violations),
+        )
+
+    def test_no_import_time_load_dotenv_in_shared_and_u10o0o_active_tracks(self):
+        """공용 계층(src/, scripts/)과 u_10o0o 활성 트랙 3곳에서 모듈 최상위 load_dotenv 호출을 금지한다."""
+        offenders: list[str] = []
+        target_dirs = (ROOT / "src", ROOT / "scripts", *_U10O0O_ACTIVE_TRACK_DIRS)
+        for folder in target_dirs:
+            self.assertTrue(folder.is_dir(), f"검사 대상 디렉터리가 누락되었습니다: {folder}")
+            for py_file in sorted(folder.rglob("*.py")):
+                source = py_file.read_text(encoding="utf-8")
+                rel = py_file.relative_to(ROOT)
+                for lineno, expr in _find_top_level_load_dotenv_calls(
+                    source, filename=str(py_file)
+                ):
+                    offenders.append(f"{rel}:{lineno} ({expr})")
+
+        self.assertEqual(
+            offenders,
+            [],
+            "모듈 최상위 import-time load_dotenv 호출이 발견되었습니다:\n" + "\n".join(offenders),
+        )
+
+    def test_shared_env_key_allowlist(self):
+        """src/ 및 scripts/에서 허용 목록 외 비표준 환경변수(DENSE_BACKEND 등) 직접 조회를 차단한다."""
+        offenders: list[str] = []
+        for folder in (ROOT / "src", ROOT / "scripts"):
+            for py_file in sorted(folder.rglob("*.py")):
+                source = py_file.read_text(encoding="utf-8")
+                rel = py_file.relative_to(ROOT)
+                for lineno, key in _find_disallowed_env_keys(
+                    source,
+                    _ALLOWED_SHARED_ENV_KEYS,
+                    filename=str(py_file),
+                ):
+                    offenders.append(f"{rel}:{lineno} ({key})")
+
+        self.assertEqual(
+            offenders,
+            [],
+            "공용 계층에서 허용 목록 외 비표준 환경변수 키를 조회했습니다:\n"
+            + "\n".join(offenders),
+        )
+
+    def test_makefile_check_and_ci_workflow_verify_commands_in_sync(self):
+        """Makefile check 타깃과 .github/workflows/ci.yml이 핵심 검증 단계를 모두 포함하는지 검사한다."""
+        makefile_path = ROOT / "Makefile"
+        ci_path = ROOT / ".github" / "workflows" / "ci.yml"
+        self.assertTrue(makefile_path.is_file(), "루트 Makefile이 필요합니다")
+        self.assertTrue(ci_path.is_file(), ".github/workflows/ci.yml이 필요합니다")
+
+        make_commands = _collect_makefile_target_commands(
+            makefile_path.read_text(encoding="utf-8"),
+            "check",
+        )
+        ci_commands = _collect_ci_run_commands(ci_path.read_text(encoding="utf-8"))
+
+        missing_in_make = [cmd for cmd in _REQUIRED_VERIFY_COMMANDS if cmd not in make_commands]
+        missing_in_ci = [cmd for cmd in _REQUIRED_VERIFY_COMMANDS if cmd not in ci_commands]
+
+        self.assertEqual(
+            missing_in_make,
+            [],
+            f"Makefile check 타깃에 필수 검증 명령이 누락되었습니다: {missing_in_make}",
+        )
+        self.assertEqual(
+            missing_in_ci,
+            [],
+            f".github/workflows/ci.yml에 필수 검증 명령이 누락되었습니다: {missing_in_ci}",
+        )
+        self.assertIn(
+            "uv run python scripts/evaluate.py check-key",
+            make_commands,
+            "Makefile check 타깃에는 채점표 무결성 검증(check-key)이 포함되어야 합니다",
+        )
+
+    def test_u10o0o_active_tracks_forbid_sys_path_and_large_or_jsonl_tracked_artifacts(self):
+        """u_10o0o 활성 트랙 3곳의 sys.path 조작과 Git 추적 *.jsonl·512KB 초과 산출물을 차단한다."""
+        sys_path_offenders: list[str] = []
+        rel_track_paths: list[str] = []
+        for folder in _U10O0O_ACTIVE_TRACK_DIRS:
+            self.assertTrue(
+                folder.is_dir(), f"u_10o0o 활성 트랙 디렉터리가 누락되었습니다: {folder}"
+            )
+            rel_track_paths.append(str(folder.relative_to(ROOT)))
+            for py_file in sorted(folder.rglob("*.py")):
+                source = py_file.read_text(encoding="utf-8")
+                rel = py_file.relative_to(ROOT)
+                for lineno, expr in _find_sys_path_references(source, filename=str(py_file)):
+                    sys_path_offenders.append(f"{rel}:{lineno} ({expr})")
+
+        self.assertEqual(
+            sys_path_offenders,
+            [],
+            "u_10o0o 활성 트랙에서 sys.path 조작이 발견되었습니다:\n"
+            + "\n".join(sys_path_offenders),
+        )
+
+        # 타 팀원 폴더(Riddlerio·chanyeongg3-design·kokoball-eval)와 archive/는 제외하고 활성 트랙 3곳만 검사한다.
+        proc = subprocess.run(
+            ["git", "ls-files", "-z", "--", *rel_track_paths],
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+        )
+        tracked_files = [p for p in proc.stdout.decode("utf-8").split("\0") if p]
+
+        jsonl_offenders: list[str] = []
+        oversized_offenders: list[str] = []
+        for rel_path in tracked_files:
+            if rel_path.endswith(".jsonl"):
+                jsonl_offenders.append(rel_path)
+            full_path = ROOT / rel_path
+            if full_path.is_file():
+                size = full_path.stat().st_size
+                if size > _MAX_U10O0O_TRACKED_FILE_BYTES:
+                    oversized_offenders.append(f"{rel_path} ({size} bytes)")
+
+        self.assertEqual(
+            jsonl_offenders,
+            [],
+            f"u_10o0o 활성 트랙에 Git 추적 *.jsonl 파일이 포함되었습니다: {jsonl_offenders}",
+        )
+        self.assertEqual(
+            oversized_offenders,
+            [],
+            f"u_10o0o 활성 트랙에 512KB 초과 산출물 파일이 추적되고 있습니다: {oversized_offenders}",
+        )
+
+    def test_convention_ast_guardrails_detect_synthetic_violations(self):
+        """신규 AST·설정 가드레일 헬퍼가 실제 위반 패턴을 정확히 탐지하고 정상 코드는 통과시키는지 검증한다."""
+        # import-time load_dotenv 탐지(최상위는 차단, 함수 내부는 허용)
+        bad_dotenv = (
+            "from dotenv import load_dotenv\nload_dotenv()\ndef main():\n    load_dotenv()\n"
+        )
+        self.assertEqual(len(_find_top_level_load_dotenv_calls(bad_dotenv)), 1)
+        ok_dotenv = "from dotenv import load_dotenv\ndef main():\n    load_dotenv()\n"
+        self.assertEqual(_find_top_level_load_dotenv_calls(ok_dotenv), [])
+
+        # 비표준 환경변수 키 탐지(DENSE_BACKEND 차단, OPENAI_API_KEY 허용)
+        bad_env = (
+            "import os\n"
+            "a = os.getenv('DENSE_BACKEND')\n"
+            "b = os.environ.get('CUSTOM_SETTING')\n"
+            "c = os.environ['UNLISTED_KEY']\n"
+            "ok = os.getenv('OPENAI_API_KEY')\n"
+        )
+        found_keys = [
+            key for _, key in _find_disallowed_env_keys(bad_env, _ALLOWED_SHARED_ENV_KEYS)
+        ]
+        self.assertEqual(found_keys, ["DENSE_BACKEND", "CUSTOM_SETTING", "UNLISTED_KEY"])
+
+        # sys.path 조작 탐지
+        bad_sys = "import sys\nsys.path.insert(0, '/tmp')\n"
+        self.assertEqual(len(_find_sys_path_references(bad_sys)), 1)
+        ok_sys = "import sys\nversion = sys.version\n"
+        self.assertEqual(_find_sys_path_references(ok_sys), [])
+
+        # Makefile check 전제 타깃 전개 및 주석 제외 확인
+        sample_mk = "lint:\n\tuv run ruff check src\ncheck: lint\n\tnpm --prefix web test\n"
+        self.assertEqual(
+            _collect_makefile_target_commands(sample_mk, "check"),
+            ["uv run ruff check src", "npm --prefix web test"],
+        )
+
+        # CI YAML run 블록 파싱(주석 처리된 명령 제외 확인)
+        sample_ci = (
+            "jobs:\n"
+            "  verify:\n"
+            "    steps:\n"
+            "      - name: Lint\n"
+            "        run: |\n"
+            "          # uv run ruff check commented\n"
+            "          uv run ruff check src scripts tests tests_service\n"
+            "      - name: Test\n"
+            "        run: npm --prefix web test\n"
+        )
+        self.assertEqual(
+            _collect_ci_run_commands(sample_ci),
+            ["uv run ruff check src scripts tests tests_service", "npm --prefix web test"],
         )
 
 

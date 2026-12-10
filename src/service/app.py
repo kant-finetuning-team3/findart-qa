@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hmac
 import logging
+import secrets
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
@@ -12,7 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, Header, HTTPException, Query, Request, status
+from fastapi import FastAPI, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from src.service.config import ServiceSettings
@@ -37,9 +38,10 @@ from src.service.schemas import (
     HealthResponse,
     ThreadDeleteResponse,
     ThreadDiagnosticsResponse,
+    ThreadListResponse,
     ThreadResponse,
 )
-from src.service.storage import extract_client_ip
+from src.service.storage import extract_client_ip, hash_session_token
 
 logger = logging.getLogger(__name__)
 
@@ -254,6 +256,56 @@ def create_app(
                 detail="점검 모드 비밀번호 인증이 필요합니다.",
             )
 
+    cookie_name = resolved_settings.session_cookie_name
+    cookie_max_age = resolved_settings.thread_ttl_hours * 3600
+
+    def _extract_session_token(request: Request) -> str | None:
+        """요청 쿠키에서 공백을 제거한 익명 세션 원문 토큰을 추출한다."""
+        raw = request.cookies.get(cookie_name)
+        if not raw:
+            return None
+        cleaned = raw.strip()
+        return cleaned or None
+
+    def _extract_owner_hash(request: Request) -> str | None:
+        """요청 쿠키의 익명 세션 토큰을 SHA-256 해시로 변환해 반환한다."""
+        raw = _extract_session_token(request)
+        return hash_session_token(raw) if raw is not None else None
+
+    def _resolve_or_issue_session(request: Request) -> tuple[str, str]:
+        """기존 세션 쿠키를 재사용하거나 없으면 새 익명 토큰을 지연 발급해 (원문, 해시)를 반환한다."""
+        existing = _extract_session_token(request)
+        raw_token = existing if existing is not None else secrets.token_urlsafe(32)
+        return raw_token, hash_session_token(raw_token)
+
+    def _attach_session_cookie(response: Response, raw_token: str) -> None:
+        """익명 HttpOnly; SameSite=Lax 세션 쿠키와 슬라이딩 Max-Age를 응답에 첨부한다."""
+        response.set_cookie(
+            key=cookie_name,
+            value=raw_token,
+            max_age=cookie_max_age,
+            path="/",
+            httponly=True,
+            secure=resolved_settings.session_cookie_secure,
+            samesite="lax",
+        )
+
+    def _assert_thread_write_access(
+        orch: FinDartChatOrchestrator,
+        thread_id: str | None,
+        owner_hash: str | None,
+    ) -> None:
+        """기존 thread_id 이어쓰기 시 소유권을 선검증해 타 세션·무쿠키 접근을 404로 차단한다."""
+        if not thread_id:
+            return
+        if not orch.storage.thread_exists(thread_id):
+            return
+        if owner_hash is None or not orch.storage.is_thread_owned_by(thread_id, owner_hash):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="대화 스레드를 찾을 수 없습니다.",
+            )
+
     def _enforce_chat_guards(
         request: Request,
         payload: ChatRequest,
@@ -328,26 +380,70 @@ def create_app(
     async def chat_once(
         payload: ChatRequest,
         request: Request,
+        response: Response,
     ) -> ChatResponse:
-        """단건 비스트리밍 공시 질의응답을 처리한다."""
+        """단건 비스트리밍 공시 질의응답을 처리하고 익명 세션 쿠키를 지연 발급·갱신한다."""
         orch = _get_ready_orchestrator()
+        _assert_thread_write_access(orch, payload.thread_id, _extract_owner_hash(request))
         _enforce_chat_guards(request, payload, orch)
-        return await orch.chat(payload)
+        raw_token, owner_hash = _resolve_or_issue_session(request)
+        resolved_thread_id = payload.thread_id or f"thread-{uuid.uuid4().hex[:12]}"
+        run_payload = (
+            payload
+            if payload.thread_id == resolved_thread_id
+            else payload.model_copy(update={"thread_id": resolved_thread_id})
+        )
+        try:
+            result = await orch.chat(run_payload, owner_token_hash=owner_hash)
+        except PermissionError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="대화 스레드를 찾을 수 없습니다.",
+            ) from exc
+        _attach_session_cookie(response, raw_token)
+        return result
 
     @application.post("/api/v1/chat/stream")
     async def chat_stream(
         payload: ChatRequest,
         request: Request,
     ) -> StreamingResponse:
-        """실시간 SSE(text/event-stream) 공시 질의응답 스트림을 반환한다."""
+        """실시간 SSE(text/event-stream) 공시 질의응답 스트림을 반환하고 세션 쿠키를 발급·갱신한다."""
         orch = _get_ready_orchestrator()
+        _assert_thread_write_access(orch, payload.thread_id, _extract_owner_hash(request))
         _enforce_chat_guards(request, payload, orch)
+        raw_token, owner_hash = _resolve_or_issue_session(request)
+        resolved_thread_id = payload.thread_id or f"thread-{uuid.uuid4().hex[:12]}"
+        run_payload = (
+            payload
+            if payload.thread_id == resolved_thread_id
+            else payload.model_copy(update={"thread_id": resolved_thread_id})
+        )
+        try:
+            started_turn = orch.storage.start_turn(
+                resolved_thread_id,
+                owner_token_hash=owner_hash,
+                question=run_payload.question,
+                retry_turn_id=run_payload.retry_turn_id,
+                profile=run_payload.profile or resolved_settings.default_profile,
+                is_running=True,
+            )
+        except PermissionError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="대화 스레드를 찾을 수 없습니다.",
+            ) from exc
+        turn_id = str(started_turn["turn_id"])
 
         async def _event_generator() -> AsyncIterator[str]:
-            async for event in orch.stream_chat(payload):
+            async for event in orch.stream_chat(
+                run_payload,
+                owner_token_hash=owner_hash,
+                turn_id=turn_id,
+            ):
                 yield event.to_sse_wire()
 
-        return StreamingResponse(
+        streaming_resp = StreamingResponse(
             _event_generator(),
             media_type="text/event-stream",
             headers={
@@ -356,6 +452,8 @@ def create_app(
                 "X-Accel-Buffering": "no",
             },
         )
+        _attach_session_cookie(streaming_resp, raw_token)
+        return streaming_resp
 
     @application.post(
         "/api/v1/chat/runs",
@@ -365,20 +463,58 @@ def create_app(
     async def create_chat_run(
         payload: ChatRequest,
         request: Request,
+        response: Response,
     ) -> ChatRunCreateResponse:
-        """가드를 1회 검증한 뒤 백그라운드 Resumable Run을 시작하고 run_id·run_token을 발급한다."""
+        """소유권·가드 검증 후 즉시 DB running 턴을 기록하고 백그라운드 Resumable Run을 시작한다."""
         orch = _get_ready_orchestrator()
+        _assert_thread_write_access(orch, payload.thread_id, _extract_owner_hash(request))
         _enforce_chat_guards(request, payload, orch)
+        try:
+            resolved_run_manager.ensure_capacity()
+        except RunCapacityError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=str(exc),
+            ) from exc
+
+        raw_token, owner_hash = _resolve_or_issue_session(request)
         resolved_thread_id = payload.thread_id or f"thread-{uuid.uuid4().hex[:12]}"
         run_payload = (
             payload
             if payload.thread_id == resolved_thread_id
             else payload.model_copy(update={"thread_id": resolved_thread_id})
         )
+        run_id = resolved_run_manager.allocate_run_id()
         try:
-            return await resolved_run_manager.start_run(
-                lambda: orch.stream_chat(run_payload),
+            started_turn = orch.storage.start_turn(
+                resolved_thread_id,
+                owner_token_hash=owner_hash,
+                question=run_payload.question,
+                retry_turn_id=run_payload.retry_turn_id,
+                run_id=run_id,
+                profile=run_payload.profile or resolved_settings.default_profile,
+                is_running=True,
+            )
+        except PermissionError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="대화 스레드를 찾을 수 없습니다.",
+            ) from exc
+        turn_id = str(started_turn["turn_id"])
+
+        try:
+            created = await resolved_run_manager.start_run(
+                lambda: orch.stream_chat(
+                    run_payload,
+                    owner_token_hash=owner_hash,
+                    turn_id=turn_id,
+                    run_id=run_id,
+                ),
                 thread_id=resolved_thread_id,
+                turn_id=turn_id,
+                owner_token_hash=owner_hash,
+                on_terminal=orch.finalize_run_terminal,
+                run_id=run_id,
             )
         except RunCapacityError as exc:
             raise HTTPException(
@@ -386,19 +522,25 @@ def create_app(
                 detail=str(exc),
             ) from exc
 
+        _attach_session_cookie(response, raw_token)
+        return created
+
     @application.get("/api/v1/chat/runs/{run_id}/stream")
     async def stream_chat_run(
         run_id: str,
+        request: Request,
         after: int = Query(default=0, ge=0),
         x_run_token: str | None = Header(default=None, alias="X-Run-Token"),
         last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
     ) -> StreamingResponse:
-        """X-Run-Token 검증 후 after/Last-Event-ID 기준 무손실 SSE 리플레이·실시간 스트림을 반환한다."""
+        """세션 쿠키 또는 X-Run-Token 검증 후 after/Last-Event-ID 기준 무손실 SSE 스트림을 반환한다."""
         effective_after = max(after, _parse_last_event_id(last_event_id))
+        owner_hash = _extract_owner_hash(request)
         try:
             stream = resolved_run_manager.subscribe(
                 run_id,
                 run_token=x_run_token,
+                owner_token_hash=owner_hash,
                 after=effective_after,
             )
         except RunNotFoundError as exc:
@@ -428,13 +570,16 @@ def create_app(
     )
     async def cancel_chat_run(
         run_id: str,
+        request: Request,
         x_run_token: str | None = Header(default=None, alias="X-Run-Token"),
     ) -> ChatRunCancelResponse:
-        """X-Run-Token 검증 후 실행 중인 백그라운드 Run을 멱등하게 중단한다."""
+        """세션 쿠키 또는 X-Run-Token 검증 후 실행 중인 백그라운드 Run을 멱등하게 중단한다."""
+        owner_hash = _extract_owner_hash(request)
         try:
             return await resolved_run_manager.cancel_run(
                 run_id,
                 run_token=x_run_token,
+                owner_token_hash=owner_hash,
             )
         except RunNotFoundError as exc:
             raise HTTPException(
@@ -481,18 +626,53 @@ def create_app(
                 detail="피드백 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
                 headers={"Retry-After": str(rl_decision.retry_after_seconds)},
             )
-        return orch.record_feedback(payload)
+        return orch.record_feedback(
+            payload,
+            owner_token_hash=_extract_owner_hash(request),
+        )
+
+    @application.get("/api/v1/threads", response_model=ThreadListResponse)
+    async def list_threads(
+        request: Request,
+        response: Response,
+    ) -> ThreadListResponse:
+        """현재 익명 세션이 소유한 스레드 경량 목록을 조회한다(무쿠키 시 쿠키·DB 쓰기 없이 빈 목록 반환)."""
+        orch = _get_ready_orchestrator()
+        raw_token = _extract_session_token(request)
+        if raw_token is None:
+            return ThreadListResponse(threads=[])
+        owner_hash = hash_session_token(raw_token)
+        result = orch.list_threads(owner_hash)
+        _attach_session_cookie(response, raw_token)
+        return result
 
     @application.get("/api/v1/threads/{thread_id}", response_model=ThreadResponse)
-    async def get_thread(thread_id: str) -> ThreadResponse:
-        """지정 스레드의 슬롯 상태와 멀티턴 이력을 조회한다."""
+    async def get_thread(
+        thread_id: str,
+        request: Request,
+        response: Response,
+    ) -> ThreadResponse:
+        """세션 소유권을 검증하고 고아 running 턴을 정리한 뒤 지정 스레드의 상세 이력을 조회한다."""
         orch = _get_ready_orchestrator()
-        thread = orch.get_thread(thread_id)
+        raw_token = _extract_session_token(request)
+        if raw_token is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="대화 스레드를 찾을 수 없습니다.",
+            )
+        owner_hash = hash_session_token(raw_token)
+        active_run_ids = resolved_run_manager.active_run_ids_for_thread(thread_id)
+        thread = orch.get_thread(
+            thread_id,
+            owner_token_hash=owner_hash,
+            active_run_ids=active_run_ids,
+        )
         if thread is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="대화 스레드를 찾을 수 없습니다.",
             )
+        _attach_session_cookie(response, raw_token)
         return thread
 
     @application.get(
@@ -503,10 +683,16 @@ def create_app(
         thread_id: str,
         request: Request,
     ) -> JSONResponse:
-        """점검 모드 인증 후 스레드별 저장된 턴 진단 정보를 온디맨드 일괄 조회한다."""
+        """세션 소유권과 점검 모드 PIN 이중 검증 후 스레드별 저장된 턴 진단 정보를 온디맨드 조회한다."""
         orch = _get_ready_orchestrator()
+        owner_hash = _extract_owner_hash(request)
+        if owner_hash is None or not orch.storage.is_thread_owned_by(thread_id, owner_hash):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="대화 스레드를 찾을 수 없습니다.",
+            )
         _enforce_debug_pin_guard(request, orch)
-        diagnostics = orch.get_thread_diagnostics(thread_id)
+        diagnostics = orch.get_thread_diagnostics(thread_id, owner_token_hash=owner_hash)
         if diagnostics is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -522,11 +708,29 @@ def create_app(
         "/api/v1/threads/{thread_id}",
         response_model=ThreadDeleteResponse,
     )
-    async def delete_thread(thread_id: str) -> ThreadDeleteResponse:
-        """지정 스레드의 서버 측 대화 이력을 삭제한다."""
+    async def delete_thread(
+        thread_id: str,
+        request: Request,
+    ) -> ThreadDeleteResponse:
+        """세션 소유권을 검증한 뒤 활성 Run을 취소하고 서버 측 대화 이력을 CASCADE 삭제한다."""
         orch = _get_ready_orchestrator()
-        deleted = orch.delete_thread(thread_id)
-        return ThreadDeleteResponse(deleted=deleted, thread_id=thread_id)
+        owner_hash = _extract_owner_hash(request)
+        if owner_hash is None or not orch.storage.is_thread_owned_by(thread_id, owner_hash):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="대화 스레드를 찾을 수 없습니다.",
+            )
+        await resolved_run_manager.cancel_thread_runs(
+            thread_id,
+            owner_token_hash=owner_hash,
+        )
+        deleted = orch.delete_thread(thread_id, owner_token_hash=owner_hash)
+        if not deleted:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="대화 스레드를 찾을 수 없습니다.",
+            )
+        return ThreadDeleteResponse(deleted=True, thread_id=thread_id)
 
     @application.post(
         "/api/v1/debug/verify",

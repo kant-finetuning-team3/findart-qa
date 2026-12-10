@@ -108,10 +108,66 @@ export type RagRunStatus = "running" | "completed" | "failed" | "cancelled";
 
 export interface RagRunStartResponse {
   run_id: string;
-  run_token: string;
+  run_token?: string;
   thread_id: string;
+  turn_id?: string;
   status: RagRunStatus;
   created_at: string;
+}
+
+export interface RagThreadSourceItem {
+  id: string;
+  doc_id: string;
+  title: string;
+  section: string;
+  snippet: string;
+  score?: number;
+  department?: string;
+  group_key?: string;
+  line_span?: [number, number] | number[];
+  excerpt_label?: string;
+  excerpt_index?: number;
+  company?: string;
+  doc_type?: string;
+}
+
+export interface RagThreadSummary {
+  thread_id: string;
+  title: string;
+  turn_count: number;
+  has_running_turn: boolean;
+  created_at: string;
+  updated_at: string;
+  expires_at: string;
+}
+
+export interface RagThreadTurnRecord {
+  turn_id: string;
+  turn_index: number;
+  question: string;
+  answer: string;
+  status: string;
+  run_id: string | null;
+  running: boolean;
+  cancelled: boolean;
+  trace_id: string | null;
+  profile: string | null;
+  sources: RagThreadSourceItem[];
+  model_version: string | null;
+  latency_ms: number | null;
+  error_code: string | null;
+  error_message: string | null;
+  feedback_rating: string | null;
+  created_at: string;
+}
+
+export interface RagThreadDetail {
+  thread_id: string;
+  title: string;
+  turns: RagThreadTurnRecord[];
+  created_at: string;
+  updated_at: string;
+  expires_at: string;
 }
 
 export interface RagRunCancelResponse {
@@ -143,23 +199,24 @@ export interface RagChatTurn {
   progressText?: string;
   citations: RagCitation[];
   escalation: RagEscalation | null;
-  errorCode?: string;
+  errorCode?: string | null;
   errorMessage?: string;
   feedbackGiven?: "helpful" | "needs_improvement";
   feedbackPending?: boolean;
   feedbackError?: string;
-  traceId?: string;
-  profile?: string;
+  traceId?: string | null;
+  profile?: string | null;
   thinking?: string;
   langfuseTraceUrl?: string | null;
   diagnostics?: Record<string, unknown> | null;
-  latencyMs?: number;
-  modelVersion?: string;
+  latencyMs?: number | null;
+  modelVersion?: string | null;
   runId?: string;
   runToken?: string;
   lastEventSeq?: number;
   reconnecting?: boolean;
   cancelled?: boolean;
+  createdAt?: string;
 }
 
 export interface RagConversationThread {
@@ -167,6 +224,11 @@ export interface RagConversationThread {
   title: string;
   updatedAt: string;
   turns: RagChatTurn[];
+  turnCount?: number;
+  hasRunningTurn?: boolean;
+  turnsLoaded?: boolean;
+  createdAt?: string;
+  expiresAt?: string;
 }
 
 export interface RagFeedbackItem {

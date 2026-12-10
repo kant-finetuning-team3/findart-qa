@@ -14,6 +14,7 @@ from src.service.config import (
     PathsFileConfig,
     RAGFileConfig,
     SecurityFileConfig,
+    SecuritySectionConfig,
     ServiceFileConfig,
     ServiceMetaConfig,
     ServiceSecrets,
@@ -48,6 +49,7 @@ from src.service.run_manager import (
     RunEvent,
     RunForbiddenError,
     RunNotFoundError,
+    RunTerminalInfo,
 )
 from src.service.schemas import (
     CandidateTelemetry,
@@ -75,7 +77,9 @@ from src.service.schemas import (
     ThinkingMode,
     ThreadDeleteResponse,
     ThreadDiagnosticsResponse,
+    ThreadListResponse,
     ThreadResponse,
+    ThreadSummaryRecord,
     ThreadTurnRecord,
 )
 from src.service.storage import (
@@ -83,6 +87,7 @@ from src.service.storage import (
     RateLimitDecision,
     ServiceStorage,
     extract_client_ip,
+    hash_session_token,
 )
 from src.service.tracing import (
     STAGE_OBSERVATION_TYPES,
@@ -137,9 +142,11 @@ __all__ = [
     "RunForbiddenError",
     "RunNotFoundError",
     "RunStatus",
+    "RunTerminalInfo",
     "SSEEvent",
     "SSEEventName",
     "SecurityFileConfig",
+    "SecuritySectionConfig",
     "ServiceFileConfig",
     "ServiceMetaConfig",
     "ServiceSecrets",
@@ -155,7 +162,9 @@ __all__ = [
     "ThinkingModeLiteral",
     "ThreadDeleteResponse",
     "ThreadDiagnosticsResponse",
+    "ThreadListResponse",
     "ThreadResponse",
+    "ThreadSummaryRecord",
     "ThreadTurnRecord",
     "TurnTraceHandle",
     "TutorLLMClient",
@@ -165,6 +174,7 @@ __all__ = [
     "create_app",
     "deterministic_trace_id",
     "extract_client_ip",
+    "hash_session_token",
     "mask_pii",
     "mask_pii_payload",
     "parse_vllm_context_overflow",

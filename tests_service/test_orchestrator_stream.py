@@ -1580,6 +1580,140 @@ class NonContiguousExcerptSplittingTest(unittest.TestCase):
             finally:
                 asyncio.run(orch.shutdown())
 
+    def test_owner_isolation_retry_turn_feedback_sync_and_orphan_reconcile(self) -> None:
+        """오케스트레이터의 owner_token_hash 격리, retry_turn_id 제자리 갱신, 피드백 동기화, 고아 running 턴 정리를 검증한다."""
+        from src.service.schemas import FeedbackRequest
+        from src.service.storage import hash_session_token
+
+        owner_a = hash_session_token("orch-session-a")
+        owner_b = hash_session_token("orch-session-b")
+        with TemporaryDirectory() as tmp:
+            settings = ServiceSettings.load("test", env={}).model_copy(
+                update={
+                    "runtime_dir": Path(tmp) / "runtime",
+                    "dense_backend": "none",
+                    "langfuse_enabled": False,
+                }
+            )
+            orch = FinDartChatOrchestrator(
+                settings,
+                docs=_sample_docs(),
+                llm_client=DeterministicMockTutorLLM(
+                    model_version="mock-orch-ssot-v1",
+                    emit_thinking=False,
+                ),
+                use_dense=False,
+            )
+            orch.initialize()
+            try:
+                resp1 = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="HMM 기타 부문 당기 매출액은?",
+                            thread_id="thr-orch-1",
+                            profile="bm25_top3",
+                        ),
+                        owner_token_hash=owner_a,
+                    )
+                )
+                self.assertEqual(resp1.status, "sufficient")
+
+                # 세션별 목록·단건 조회 격리
+                list_a = orch.list_threads(owner_a)
+                list_b = orch.list_threads(owner_b)
+                self.assertEqual(len(list_a.threads), 1)
+                self.assertEqual(list_a.threads[0].thread_id, "thr-orch-1")
+                self.assertEqual(list_b.threads, [])
+                self.assertIsNone(orch.get_thread("thr-orch-1", owner_token_hash=owner_b))
+                self.assertIsNone(
+                    orch.get_thread_diagnostics("thr-orch-1", owner_token_hash=owner_b)
+                )
+                self.assertFalse(orch.delete_thread("thr-orch-1", owner_token_hash=owner_b))
+
+                # 피드백 동기화 및 타 세션 보호
+                orch.record_feedback(
+                    FeedbackRequest(
+                        trace_id=resp1.trace_id,
+                        thread_id="thr-orch-1",
+                        rating="up",
+                    ),
+                    owner_token_hash=owner_a,
+                )
+                orch.record_feedback(
+                    FeedbackRequest(
+                        trace_id=resp1.trace_id,
+                        thread_id="thr-orch-1",
+                        rating="down",
+                    ),
+                    owner_token_hash=owner_b,
+                )
+                thread_a = orch.get_thread("thr-orch-1", owner_token_hash=owner_a)
+                assert thread_a is not None
+                self.assertEqual(len(thread_a.turns), 1)
+                first_turn_id = thread_a.turns[0].turn_id
+                self.assertTrue(first_turn_id)
+                self.assertEqual(thread_a.turns[0].feedback_rating, "up")
+                self.assertEqual(thread_a.turns[0].model_version, "mock-orch-ssot-v1")
+                self.assertIsNotNone(thread_a.turns[0].latency_ms)
+
+                # retry_turn_id 제자리 갱신: 턴 수가 늘어나지 않고 동일 turn_id를 덮어쓴다.
+                resp_retry = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="HMM 합계 매출액은?",
+                            thread_id="thr-orch-1",
+                            retry_turn_id=first_turn_id,
+                            profile="bm25_top3",
+                        ),
+                        owner_token_hash=owner_a,
+                    )
+                )
+                self.assertEqual(resp_retry.status, "sufficient")
+                thread_retried = orch.get_thread("thr-orch-1", owner_token_hash=owner_a)
+                assert thread_retried is not None
+                self.assertEqual(len(thread_retried.turns), 1)
+                self.assertEqual(thread_retried.turns[0].turn_id, first_turn_id)
+                self.assertEqual(thread_retried.turns[0].question, "HMM 합계 매출액은?")
+                self.assertIsNone(thread_retried.turns[0].feedback_rating)
+
+                # 고아 running 턴 정리: 타 세션 조회는 건드리지 않고 소유 세션 조회 시 자동 정리
+                started_orphan = orch.storage.start_turn(
+                    "thr-orch-1",
+                    owner_token_hash=owner_a,
+                    question="중단된 질문",
+                    run_id="run_stale_1",
+                    is_running=True,
+                )
+                self.assertIsNone(
+                    orch.get_thread(
+                        "thr-orch-1",
+                        owner_token_hash=owner_b,
+                        active_run_ids=set(),
+                    )
+                )
+                # 타 세션 조회로 인해 고아 턴이 조기 변경되지 않아야 한다.
+                raw_before = orch.storage.get_thread("thr-orch-1", owner_token_hash=owner_a)
+                assert raw_before is not None
+                orphan_raw = next(
+                    t for t in raw_before["turns"] if t["turn_id"] == started_orphan["turn_id"]
+                )
+                self.assertTrue(orphan_raw["running"])
+
+                reconciled = orch.get_thread(
+                    "thr-orch-1",
+                    owner_token_hash=owner_a,
+                    active_run_ids=set(),
+                )
+                assert reconciled is not None
+                orphan_done = next(
+                    t for t in reconciled.turns if t.turn_id == started_orphan["turn_id"]
+                )
+                self.assertFalse(orphan_done.running)
+                self.assertTrue(orphan_done.cancelled)
+                self.assertEqual(orphan_done.error_code, "run_interrupted")
+            finally:
+                asyncio.run(orch.shutdown())
+
 
 if __name__ == "__main__":
     unittest.main()

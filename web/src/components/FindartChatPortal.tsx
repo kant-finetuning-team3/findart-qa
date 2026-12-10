@@ -11,11 +11,9 @@ import { ThinkingPresetToggle } from "@/components/ThinkingPresetToggle";
 import {
   RAG_THEME_PRESETS,
   RagChatWorkspace,
-  loadActiveRagThreadId,
-  loadStoredRagThreads,
-  saveActiveRagThreadId,
-  saveStoredRagThreads,
-  type RagAnswerStatus,
+  clearLegacyRagThreadStorage,
+  readThreadIdFromUrl,
+  writeThreadIdToUrl,
   type RagChatTurn,
   type RagConversationThread,
   type RagExamplePrompt,
@@ -31,11 +29,14 @@ import {
   fetchHealth,
   fetchThread,
   fetchThreadDiagnostics,
+  fetchThreads,
   findRecoveredThreadTurn,
   formatUserFacingStreamError,
   getHealthRefetchInterval,
   isPublicThinkingPreset,
+  mapChatStatusToRagStatus,
   mapSourcesToCitations,
+  mapThreadTurnToRagChatTurn,
   mergeThreadDiagnosticsIntoTurns,
   resolveRequestThinkingMode,
   resolveThinkingModeOnDebugExit,
@@ -44,10 +45,11 @@ import {
   startChatRun,
   subscribeChatRun,
   type ChatDiagnostics,
-  type ChatStatus,
   type PublicThinkingPreset,
   type RagProfile,
   type ThinkingMode,
+  type ThreadResponse,
+  type ThreadSummaryRecord,
 } from "@/lib/rag-api";
 
 const THINKING_MODE_OPTIONS: ReadonlyArray<{ value: ThinkingMode; label: string }> = [
@@ -73,9 +75,12 @@ function formatStreamStatusMessage(stage: string, message?: string): string {
   }
 }
 
-const STORAGE_KEY_THREADS = "findart:chat:threads:v1";
-const STORAGE_KEY_ACTIVE_THREAD = "findart:chat:active-thread:v1";
-const MAX_STORED_THREADS = 24;
+const LEGACY_STORAGE_KEYS: readonly string[] = [
+  "findart:chat:threads:v1",
+  "findart:chat:active-thread:v1",
+];
+const MAX_THREADS_LIST = 24;
+const PENDING_THREAD_PREFIX = "pending-thread-";
 
 const FINDART_EXAMPLES: RagExamplePrompt[] = [
   {
@@ -122,42 +127,59 @@ function makeDiagnosticsTraceKey(threadId: string, traceId: string): string {
   return `${threadId}:${traceId}`;
 }
 
-function mapChatStatus(status: ChatStatus): { status: RagAnswerStatus; label: string } {
-  switch (status) {
-    case "sufficient":
-      return { status: "answered", label: "근거 충족" };
-    case "clarify":
-      return { status: "needs_clarification", label: "추가 확인 필요" };
-    case "evidence_insufficient":
-      return { status: "insufficient", label: "근거 부족" };
-    case "blocked":
-      return { status: "blocked", label: "요청 제한" };
-    case "model_call_failed":
-    default:
-      return { status: "error", label: "답변 생성 실패" };
+function mapThreadSummaryToConversation(summary: ThreadSummaryRecord): RagConversationThread {
+  return {
+    id: summary.thread_id,
+    title: summary.title || "새 대화",
+    updatedAt: summary.updated_at,
+    createdAt: summary.created_at,
+    expiresAt: summary.expires_at,
+    turnCount: summary.turn_count,
+    hasRunningTurn: summary.has_running_turn,
+    turnsLoaded: false,
+    turns: [],
+  };
+}
+
+function mapThreadDetailToConversation(
+  detail: ThreadResponse,
+  existingTurns?: RagChatTurn[],
+): RagConversationThread {
+  const existingByTrace = new Map<string, RagChatTurn>();
+  if (existingTurns) {
+    for (const turn of existingTurns) {
+      if (turn.traceId) {
+        existingByTrace.set(turn.traceId, turn);
+      }
+    }
   }
-}
-
-function loadInitialThreads(): RagConversationThread[] {
-  return loadStoredRagThreads(STORAGE_KEY_THREADS).slice(0, MAX_STORED_THREADS);
-}
-
-function loadInitialActiveThreadId(threads: RagConversationThread[]): string | null {
-  const saved = loadActiveRagThreadId(STORAGE_KEY_ACTIVE_THREAD);
-  if (saved && threads.some((t) => t.id === saved)) return saved;
-  return threads[0]?.id ?? null;
+  const turns = detail.turns.map((record) => {
+    const mapped = mapThreadTurnToRagChatTurn(record);
+    const prev = mapped.traceId ? existingByTrace.get(mapped.traceId) : undefined;
+    if (!prev) return mapped;
+    return {
+      ...mapped,
+      diagnostics: prev.diagnostics ?? mapped.diagnostics,
+      thinking: prev.thinking ?? mapped.thinking,
+      langfuseTraceUrl: prev.langfuseTraceUrl ?? mapped.langfuseTraceUrl,
+    };
+  });
+  return {
+    id: detail.thread_id,
+    title: detail.title || summarizeThreadTitle(turns[0]?.question ?? "") || "새 대화",
+    updatedAt: detail.updated_at,
+    createdAt: detail.created_at,
+    expiresAt: detail.expires_at,
+    turnCount: turns.length,
+    hasRunningTurn: turns.some((t) => t.running),
+    turnsLoaded: true,
+    turns,
+  };
 }
 
 export function FindartChatPortal() {
-  const [initialState] = useState(() => {
-    const storedThreads = loadInitialThreads();
-    return {
-      threads: storedThreads,
-      activeThreadId: loadInitialActiveThreadId(storedThreads),
-    };
-  });
-  const [threads, setThreads] = useState<RagConversationThread[]>(initialState.threads);
-  const [activeThreadId, setActiveThreadId] = useState<string | null>(initialState.activeThreadId);
+  const [threads, setThreads] = useState<RagConversationThread[]>([]);
+  const [activeThreadId, setActiveThreadId] = useState<string | null>(() => readThreadIdFromUrl());
   const [debugMode, setDebugMode] = useState(false);
   const [debugPin, setDebugPin] = useState<string>("");
   const [showPinDialog, setShowPinDialog] = useState(false);
@@ -229,14 +251,6 @@ export function FindartChatPortal() {
   const activeThreadIdRef = useRef<string | null>(activeThreadId);
   activeThreadIdRef.current = activeThreadId;
 
-  useEffect(() => {
-    saveStoredRagThreads(STORAGE_KEY_THREADS, threads.slice(0, MAX_STORED_THREADS));
-  }, [threads]);
-
-  useEffect(() => {
-    saveActiveRagThreadId(STORAGE_KEY_ACTIVE_THREAD, activeThreadId);
-  }, [activeThreadId]);
-
   const activeThread = useMemo(
     () => threads.find((t) => t.id === activeThreadId) ?? null,
     [threads, activeThreadId],
@@ -252,23 +266,23 @@ export function FindartChatPortal() {
       threadId: string,
       turnId: string,
       updater: (turn: RagChatTurn) => RagChatTurn,
-      options?: { persistImmediately?: boolean },
     ) => {
-      setThreads((prev) => {
-        const next = prev.map((thread) =>
-          thread.id === threadId
-            ? {
-                ...thread,
-                updatedAt: new Date().toISOString(),
-                turns: thread.turns.map((turn) => (turn.id === turnId ? updater(turn) : turn)),
-              }
-            : thread,
-        );
-        if (options?.persistImmediately) {
-          saveStoredRagThreads(STORAGE_KEY_THREADS, next.slice(0, MAX_STORED_THREADS));
-        }
-        return next;
-      });
+      setThreads((prev) =>
+        prev.map((thread) => {
+          if (thread.id !== threadId) return thread;
+          const nextTurns = thread.turns.map((turn) =>
+            turn.id === turnId ? updater(turn) : turn,
+          );
+          return {
+            ...thread,
+            updatedAt: new Date().toISOString(),
+            turnCount: nextTurns.length,
+            hasRunningTurn: nextTurns.some((turn) => turn.running),
+            turnsLoaded: true,
+            turns: nextTurns,
+          };
+        }),
+      );
     },
     [],
   );
@@ -280,16 +294,30 @@ export function FindartChatPortal() {
       subscriptionsRef.current.delete(oldId);
       subscriptionsRef.current.set(newId, existingSub);
     }
-    setThreads((prev) => {
-      const next = prev.map((thread) => (thread.id === oldId ? { ...thread, id: newId } : thread));
-      saveStoredRagThreads(STORAGE_KEY_THREADS, next.slice(0, MAX_STORED_THREADS));
-      return next;
-    });
+    setThreads((prev) =>
+      prev.map((thread) => (thread.id === oldId ? { ...thread, id: newId } : thread)),
+    );
     if (activeThreadIdRef.current === oldId) {
       activeThreadIdRef.current = newId;
-      saveActiveRagThreadId(STORAGE_KEY_ACTIVE_THREAD, newId);
+      writeThreadIdToUrl(newId);
     }
     setActiveThreadId((prev) => (prev === oldId ? newId : prev));
+  }, []);
+
+  const rekeyTurnId = useCallback((threadId: string, oldTurnId: string, newTurnId: string) => {
+    if (!newTurnId || oldTurnId === newTurnId) return;
+    setThreads((prev) =>
+      prev.map((thread) =>
+        thread.id === threadId
+          ? {
+              ...thread,
+              turns: thread.turns.map((turn) =>
+                turn.id === oldTurnId ? { ...turn, id: newTurnId } : turn,
+              ),
+            }
+          : thread,
+      ),
+    );
   }, []);
 
   const recoverExpiredTurn = useCallback(
@@ -300,59 +328,45 @@ export function FindartChatPortal() {
 
       try {
         const serverThread = await fetchThread(threadId);
-        const matched = targetTurn
-          ? findRecoveredThreadTurn(serverThread, {
-              question: targetTurn.question,
-              traceId: targetTurn.traceId,
-            })
-          : null;
+        const matched =
+          serverThread?.turns.find((rec) => rec.turn_id && rec.turn_id === turnId) ??
+          (targetTurn
+            ? findRecoveredThreadTurn(serverThread, {
+                question: targetTurn.question,
+                traceId: targetTurn.traceId,
+              })
+            : null);
 
-        if (matched) {
-          const mapped = mapChatStatus(matched.status);
-          updateTurn(
-            threadId,
-            turnId,
-            (turn) => ({
-              ...turn,
-              running: false,
-              reconnecting: false,
-              cancelled: false,
-              runToken: undefined,
-              answer: matched.answer || turn.answer,
-              citations:
-                matched.sources.length > 0
-                  ? mapSourcesToCitations(matched.sources)
-                  : turn.citations,
-              status: mapped.status,
-              statusLabel: mapped.label,
-              traceId: matched.trace_id,
-              profile: matched.profile,
-              errorMessage: undefined,
-            }),
-            { persistImmediately: true },
-          );
+        if (matched && !matched.running) {
+          const recovered = mapThreadTurnToRagChatTurn(matched);
+          updateTurn(threadId, turnId, (turn) => ({
+            ...turn,
+            ...recovered,
+            id: turn.id,
+            running: false,
+            reconnecting: false,
+            answer: recovered.answer || turn.answer,
+            citations: recovered.citations.length > 0 ? recovered.citations : turn.citations,
+            diagnostics: turn.diagnostics,
+            thinking: turn.thinking,
+            langfuseTraceUrl: turn.langfuseTraceUrl,
+          }));
           return;
         }
       } catch {
         // 영속 스레드 조회 실패 시 아래 폴백 안내로 마무리한다.
       }
 
-      updateTurn(
-        threadId,
-        turnId,
-        (turn) => ({
-          ...turn,
-          running: false,
-          reconnecting: false,
-          runToken: undefined,
-          status: turn.answer ? "answered" : "error",
-          statusLabel: turn.answer ? "답변 중단" : "연결 만료",
-          errorMessage: turn.answer
-            ? "이전 응답 연결이 만료되어 일부 답변만 표시되었습니다. 필요하면 다시 시도해 주세요."
-            : "이전 응답의 연결 시간이 만료되었습니다. 아래 '다시 답변' 버튼을 눌러 주세요.",
-        }),
-        { persistImmediately: true },
-      );
+      updateTurn(threadId, turnId, (turn) => ({
+        ...turn,
+        running: false,
+        reconnecting: false,
+        status: turn.answer ? "answered" : "error",
+        statusLabel: turn.answer ? "답변 중단" : "연결 만료",
+        errorMessage: turn.answer
+          ? "이전 응답 연결이 만료되어 일부 답변만 표시되었습니다. 필요하면 다시 시도해 주세요."
+          : "이전 응답의 연결 시간이 만료되었습니다. 아래 '다시 답변' 버튼을 눌러 주세요.",
+      }));
     },
     [updateTurn],
   );
@@ -362,10 +376,9 @@ export function FindartChatPortal() {
       threadId: string;
       turnId: string;
       runId: string;
-      runToken: string;
       afterSeq: number;
     }) => {
-      const { turnId, runId, runToken, afterSeq } = params;
+      const { turnId, runId, afterSeq } = params;
       let currentThreadId = params.threadId;
 
       if (subscriptionsRef.current.has(currentThreadId)) {
@@ -378,7 +391,6 @@ export function FindartChatPortal() {
       try {
         const result = await subscribeChatRun({
           runId,
-          runToken,
           afterSeq,
           signal: controller.signal,
           onReconnecting: () => {
@@ -452,136 +464,112 @@ export function FindartChatPortal() {
                 rekeyThreadId(currentThreadId, ev.data.thread_id);
                 currentThreadId = ev.data.thread_id;
               }
-              updateTurn(
-                currentThreadId,
-                turnId,
-                (turn) => {
-                  const finalAnswer = ev.data.answer || turn.answer;
-                  return {
-                    ...turn,
-                    running: false,
-                    reconnecting: false,
-                    cancelled: true,
-                    runToken: undefined,
-                    lastEventSeq: nextSeq(turn.lastEventSeq),
-                    answer: finalAnswer,
-                    citations:
-                      ev.data.sources.length > 0
-                        ? mapSourcesToCitations(ev.data.sources)
-                        : turn.citations,
-                    traceId: ev.data.trace_id ?? turn.traceId,
-                    status: finalAnswer ? "answered" : "error",
-                    statusLabel: "응답 중단",
-                    errorMessage: finalAnswer
-                      ? "응답 생성을 중단했습니다. 이어서 질문하거나 다시 시도할 수 있습니다."
-                      : "응답 생성을 중단했습니다.",
-                  };
-                },
-                { persistImmediately: true },
-              );
+              updateTurn(currentThreadId, turnId, (turn) => {
+                const finalAnswer = ev.data.answer || turn.answer;
+                return {
+                  ...turn,
+                  running: false,
+                  reconnecting: false,
+                  cancelled: true,
+                  lastEventSeq: nextSeq(turn.lastEventSeq),
+                  answer: finalAnswer,
+                  citations:
+                    ev.data.sources.length > 0
+                      ? mapSourcesToCitations(ev.data.sources)
+                      : turn.citations,
+                  traceId: ev.data.trace_id ?? turn.traceId,
+                  status: finalAnswer ? "answered" : "error",
+                  statusLabel: "응답 중단",
+                  errorMessage: finalAnswer
+                    ? "응답 생성을 중단했습니다. 이어서 질문하거나 다시 시도할 수 있습니다."
+                    : "응답 생성을 중단했습니다.",
+                };
+              });
             } else if (ev.event === "done") {
               if (ev.data.thread_id && ev.data.thread_id !== currentThreadId) {
                 rekeyThreadId(currentThreadId, ev.data.thread_id);
                 currentThreadId = ev.data.thread_id;
               }
-              const mapped = mapChatStatus(ev.data.status);
-              updateTurn(
-                currentThreadId,
-                turnId,
-                (turn) => ({
-                  ...turn,
-                  running: false,
-                  reconnecting: false,
-                  cancelled: false,
-                  runToken: undefined,
-                  lastEventSeq: nextSeq(turn.lastEventSeq),
-                  answer: ev.data.answer || turn.answer,
-                  citations:
-                    ev.data.sources.length > 0
-                      ? mapSourcesToCitations(ev.data.sources)
-                      : turn.citations,
-                  status: mapped.status,
-                  statusLabel: mapped.label,
-                  traceId: ev.data.trace_id,
-                  profile: ev.data.profile,
-                  thinking: ev.data.thinking ?? turn.thinking,
-                  langfuseTraceUrl: ev.data.langfuse_trace_url ?? turn.langfuseTraceUrl,
-                  diagnostics:
-                    (ev.data.diagnostics as unknown as Record<string, unknown> | null) ??
-                    turn.diagnostics,
-                  latencyMs: ev.data.latency_ms,
-                  modelVersion: ev.data.model_version,
-                  errorCode: ev.data.error_code ?? undefined,
-                  errorMessage: ev.data.error_message
-                    ? formatUserFacingStreamError(ev.data.error_code, ev.data.error_message)
-                    : undefined,
-                }),
-                { persistImmediately: true },
-              );
+              const mapped = mapChatStatusToRagStatus(ev.data.status);
+              updateTurn(currentThreadId, turnId, (turn) => ({
+                ...turn,
+                running: false,
+                reconnecting: false,
+                cancelled: false,
+                lastEventSeq: nextSeq(turn.lastEventSeq),
+                answer: ev.data.answer || turn.answer,
+                citations:
+                  ev.data.sources.length > 0
+                    ? mapSourcesToCitations(ev.data.sources)
+                    : turn.citations,
+                status: mapped.status,
+                statusLabel: mapped.label,
+                traceId: ev.data.trace_id,
+                profile: ev.data.profile,
+                thinking: ev.data.thinking ?? turn.thinking,
+                langfuseTraceUrl: ev.data.langfuse_trace_url ?? turn.langfuseTraceUrl,
+                diagnostics:
+                  (ev.data.diagnostics as unknown as Record<string, unknown> | null) ??
+                  turn.diagnostics,
+                latencyMs: ev.data.latency_ms,
+                modelVersion: ev.data.model_version,
+                errorCode: ev.data.error_code ?? undefined,
+                errorMessage: ev.data.error_message
+                  ? formatUserFacingStreamError(ev.data.error_code, ev.data.error_message)
+                  : undefined,
+              }));
             } else if (ev.event === "error") {
               if (ev.data.thread_id && ev.data.thread_id !== currentThreadId) {
                 rekeyThreadId(currentThreadId, ev.data.thread_id);
                 currentThreadId = ev.data.thread_id;
               }
-              const mapped = mapChatStatus(ev.data.status);
-              updateTurn(
-                currentThreadId,
-                turnId,
-                (turn) => ({
-                  ...turn,
-                  running: false,
-                  reconnecting: false,
-                  runToken: undefined,
-                  lastEventSeq: nextSeq(turn.lastEventSeq),
-                  answer: ev.data.answer || turn.answer,
-                  citations:
-                    ev.data.sources.length > 0
-                      ? mapSourcesToCitations(ev.data.sources)
-                      : turn.citations,
-                  status: mapped.status,
-                  statusLabel: mapped.label,
-                  traceId: ev.data.trace_id,
-                  profile: ev.data.profile,
-                  thinking: ev.data.thinking ?? turn.thinking,
-                  langfuseTraceUrl: ev.data.langfuse_trace_url ?? turn.langfuseTraceUrl,
-                  diagnostics:
-                    (ev.data.diagnostics as unknown as Record<string, unknown> | null) ??
-                    turn.diagnostics,
-                  latencyMs: ev.data.latency_ms,
-                  modelVersion: ev.data.model_version,
-                  errorCode: ev.data.error_code ?? "model_call_failed",
-                  errorMessage: formatUserFacingStreamError(
-                    ev.data.error_code,
-                    ev.data.error_message,
-                  ),
-                }),
-                { persistImmediately: true },
-              );
+              const mapped = mapChatStatusToRagStatus(ev.data.status);
+              updateTurn(currentThreadId, turnId, (turn) => ({
+                ...turn,
+                running: false,
+                reconnecting: false,
+                lastEventSeq: nextSeq(turn.lastEventSeq),
+                answer: ev.data.answer || turn.answer,
+                citations:
+                  ev.data.sources.length > 0
+                    ? mapSourcesToCitations(ev.data.sources)
+                    : turn.citations,
+                status: mapped.status,
+                statusLabel: mapped.label,
+                traceId: ev.data.trace_id,
+                profile: ev.data.profile,
+                thinking: ev.data.thinking ?? turn.thinking,
+                langfuseTraceUrl: ev.data.langfuse_trace_url ?? turn.langfuseTraceUrl,
+                diagnostics:
+                  (ev.data.diagnostics as unknown as Record<string, unknown> | null) ??
+                  turn.diagnostics,
+                latencyMs: ev.data.latency_ms,
+                modelVersion: ev.data.model_version,
+                errorCode: ev.data.error_code ?? "model_call_failed",
+                errorMessage: formatUserFacingStreamError(
+                  ev.data.error_code,
+                  ev.data.error_message,
+                ),
+              }));
             }
           },
         });
 
         // 언마운트·StrictMode abort가 아닌 실제 비정상 종료인 경우에만 턴을 마감한다.
         if (shouldFinalizeUnterminatedStream(result, controller.signal)) {
-          updateTurn(
-            currentThreadId,
-            turnId,
-            (turn) => {
-              if (!turn.running) return turn;
-              return {
-                ...turn,
-                running: false,
-                reconnecting: false,
-                runToken: undefined,
-                status: turn.answer ? "answered" : "error",
-                statusLabel: turn.answer ? "근거 충족" : "답변 생성 실패",
-                errorMessage: turn.answer
-                  ? undefined
-                  : "응답이 정상적으로 마무리되지 않았습니다. 다시 시도해 주세요.",
-              };
-            },
-            { persistImmediately: true },
-          );
+          updateTurn(currentThreadId, turnId, (turn) => {
+            if (!turn.running) return turn;
+            return {
+              ...turn,
+              running: false,
+              reconnecting: false,
+              status: turn.answer ? "answered" : "error",
+              statusLabel: turn.answer ? "근거 충족" : "답변 생성 실패",
+              errorMessage: turn.answer
+                ? undefined
+                : "응답이 정상적으로 마무리되지 않았습니다. 다시 시도해 주세요.",
+            };
+          });
         }
       } catch (err) {
         if (
@@ -594,20 +582,14 @@ export function FindartChatPortal() {
         if (err instanceof RagRunStreamError && err.code === "expired") {
           await recoverExpiredTurn(currentThreadId, turnId);
         } else if (err instanceof RagRunStreamError && err.code === "unauthorized") {
-          updateTurn(
-            currentThreadId,
-            turnId,
-            (turn) => ({
-              ...turn,
-              running: false,
-              reconnecting: false,
-              runToken: undefined,
-              status: "error",
-              statusLabel: "연결 만료",
-              errorMessage: "응답 연결 확인이 만료되었습니다. 아래 '다시 답변' 버튼을 눌러 주세요.",
-            }),
-            { persistImmediately: true },
-          );
+          updateTurn(currentThreadId, turnId, (turn) => ({
+            ...turn,
+            running: false,
+            reconnecting: false,
+            status: "error",
+            statusLabel: "연결 만료",
+            errorMessage: "응답 연결 확인이 만료되었습니다. 아래 '다시 답변' 버튼을 눌러 주세요.",
+          }));
         } else {
           const isServerStreamError =
             err instanceof RagRunStreamError &&
@@ -627,28 +609,22 @@ export function FindartChatPortal() {
               : isServerStreamError
                 ? "일시적인 서버 오류가 발생했습니다. 잠시 후 아래 '다시 답변' 버튼을 눌러 다시 시도해 주세요."
                 : "일시적인 연결 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.";
-          updateTurn(
-            currentThreadId,
-            turnId,
-            (turn) => ({
-              ...turn,
-              running: false,
-              reconnecting: false,
-              runToken: undefined,
-              status: turn.answer ? "answered" : "error",
-              statusLabel: turn.answer ? "답변 중단" : "답변 생성 실패",
-              errorCode:
-                err instanceof RagRunStreamError
-                  ? err.status
-                    ? `stream_http_${err.status}`
-                    : `stream_${err.code}`
-                  : err instanceof RagApiError
-                    ? `api_http_${err.status}`
-                    : "network_error",
-              errorMessage: message,
-            }),
-            { persistImmediately: true },
-          );
+          updateTurn(currentThreadId, turnId, (turn) => ({
+            ...turn,
+            running: false,
+            reconnecting: false,
+            status: turn.answer ? "answered" : "error",
+            statusLabel: turn.answer ? "답변 중단" : "답변 생성 실패",
+            errorCode:
+              err instanceof RagRunStreamError
+                ? err.status
+                  ? `stream_http_${err.status}`
+                  : `stream_${err.code}`
+                : err instanceof RagApiError
+                  ? `api_http_${err.status}`
+                  : "network_error",
+            errorMessage: message,
+          }));
         }
       } finally {
         if (subscriptionsRef.current.get(currentThreadId) === controller) {
@@ -659,42 +635,122 @@ export function FindartChatPortal() {
     [recoverExpiredTurn, refetchHealth, rekeyThreadId, updateTurn],
   );
 
-  // 마운트 시 진행 중인 실행(running + runId + runToken)을 자동 재개하고, 언마운트 시 구독만 해제한다.
-  useEffect(() => {
-    const activeRuns: Array<{
-      threadId: string;
-      turnId: string;
-      runId: string;
-      runToken: string;
-      afterSeq: number;
-    }> = [];
+  const loadThreadDetail = useCallback(
+    async (threadId: string, signal?: AbortSignal) => {
+      if (!threadId || threadId.startsWith(PENDING_THREAD_PREFIX)) return null;
+      try {
+        const detail = await fetchThread(threadId, { signal });
+        if (signal?.aborted) return null;
 
-    for (const thread of threadsRef.current) {
-      for (const turn of thread.turns) {
-        if (turn.running && turn.runId && turn.runToken) {
-          activeRuns.push({
-            threadId: thread.id,
-            turnId: turn.id,
-            runId: turn.runId,
-            runToken: turn.runToken,
-            afterSeq: turn.lastEventSeq ?? 0,
-          });
+        if (!detail) {
+          setThreads((prev) => prev.filter((t) => t.id !== threadId));
+          if (activeThreadIdRef.current === threadId) {
+            activeThreadIdRef.current = null;
+            setActiveThreadId(null);
+            writeThreadIdToUrl(null);
+          } else if (readThreadIdFromUrl() === threadId) {
+            writeThreadIdToUrl(null);
+          }
+          return null;
+        }
+
+        const existingTurns = threadsRef.current.find((t) => t.id === threadId)?.turns;
+        const hydrated = mapThreadDetailToConversation(detail, existingTurns);
+
+        setThreads((prev) => {
+          const exists = prev.some((t) => t.id === hydrated.id);
+          if (exists) {
+            return prev.map((t) => (t.id === hydrated.id ? hydrated : t));
+          }
+          return [hydrated, ...prev].slice(0, MAX_THREADS_LIST);
+        });
+
+        for (const turn of hydrated.turns) {
+          if (turn.running && turn.runId && !subscriptionsRef.current.has(hydrated.id)) {
+            void attachToRun({
+              threadId: hydrated.id,
+              turnId: turn.id,
+              runId: turn.runId,
+              afterSeq: 0,
+            });
+            break;
+          }
+        }
+        return hydrated;
+      } catch (err) {
+        if (signal?.aborted || (err instanceof DOMException && err.name === "AbortError")) {
+          return null;
+        }
+        return null;
+      }
+    },
+    [attachToRun],
+  );
+
+  // 부팅 시 구 localStorage 키를 1회 정리하고 서버 스레드 목록 및 URL ?thread=<id>를 복원한다.
+  useEffect(() => {
+    clearLegacyRagThreadStorage(LEGACY_STORAGE_KEYS);
+
+    const bootController = new AbortController();
+    const initialUrlThreadId = readThreadIdFromUrl();
+
+    void (async () => {
+      try {
+        const summaries = await fetchThreads({ signal: bootController.signal });
+        if (bootController.signal.aborted) return;
+
+        setThreads((prev) => {
+          const existingById = new Map(prev.map((t) => [t.id, t]));
+          const nextList: RagConversationThread[] = [];
+          for (const summary of summaries) {
+            const existing = existingById.get(summary.thread_id);
+            if (existing?.turnsLoaded) {
+              nextList.push({
+                ...existing,
+                title: summary.title || existing.title,
+                updatedAt: summary.updated_at,
+                expiresAt: summary.expires_at,
+              });
+            } else {
+              nextList.push(mapThreadSummaryToConversation(summary));
+            }
+          }
+          // 로컬 낙관적 임시 스레드가 있으면 상단에 보존한다.
+          const pending = prev.filter((t) => t.id.startsWith(PENDING_THREAD_PREFIX));
+          return [...pending, ...nextList].slice(0, MAX_THREADS_LIST);
+        });
+      } catch {
+        // 초기 목록 조회 실패 시 빈 목록으로 안전하게 시작한다.
+      }
+
+      if (initialUrlThreadId && !bootController.signal.aborted) {
+        await loadThreadDetail(initialUrlThreadId, bootController.signal);
+      }
+    })();
+
+    const handlePopState = () => {
+      const nextThreadId = readThreadIdFromUrl();
+      activeThreadIdRef.current = nextThreadId;
+      setActiveThreadId(nextThreadId);
+      if (nextThreadId) {
+        const existing = threadsRef.current.find((t) => t.id === nextThreadId);
+        if (!existing?.turnsLoaded) {
+          void loadThreadDetail(nextThreadId);
         }
       }
-    }
-
-    for (const item of activeRuns) {
-      void attachToRun(item);
-    }
+    };
+    window.addEventListener("popstate", handlePopState);
 
     const subs = subscriptionsRef.current;
     return () => {
+      bootController.abort();
+      window.removeEventListener("popstate", handlePopState);
       for (const controller of subs.values()) {
         controller.abort();
       }
       subs.clear();
     };
-  }, [attachToRun]);
+  }, [loadThreadDetail]);
 
   // 점검 모드 진입·스레드 전환·턴 완료 시 활성 스레드의 누락된 진단을 서버에서 1회 일괄 조회한다.
   // 스트리밍 delta 등 무관한 activeThread 참조 변경에 의해 진행 중인 조회가 abort되지 않도록 문자열 시그니처로 안정화한다.
@@ -859,11 +915,13 @@ export function FindartChatPortal() {
       if (!cleaned) return;
 
       const nowIso = new Date().toISOString();
-      const turnId = options?.retryTurnId ?? createId("turn");
-      let currentThreadId = options?.existingThreadId ?? activeThreadIdRef.current;
+      let resolvedTurnId = options?.retryTurnId ?? createId("turn");
+      const rawThreadId = options?.existingThreadId ?? activeThreadIdRef.current;
+      const isNewServerThread = !rawThreadId || rawThreadId.startsWith(PENDING_THREAD_PREFIX);
+      let currentThreadId = rawThreadId;
 
       const pendingTurn: RagChatTurn = {
-        id: turnId,
+        id: resolvedTurnId,
         question: cleaned,
         answer: "",
         status: "answered",
@@ -877,16 +935,18 @@ export function FindartChatPortal() {
       };
 
       if (!currentThreadId) {
-        currentThreadId = createId("thread");
+        currentThreadId = createId("pending-thread");
         const newThread: RagConversationThread = {
           id: currentThreadId,
           title: summarizeThreadTitle(cleaned),
           updatedAt: nowIso,
+          turnCount: 1,
+          hasRunningTurn: true,
+          turnsLoaded: true,
           turns: [pendingTurn],
         };
-        setThreads((prev) => [newThread, ...prev].slice(0, MAX_STORED_THREADS));
+        setThreads((prev) => [newThread, ...prev].slice(0, MAX_THREADS_LIST));
         activeThreadIdRef.current = currentThreadId;
-        saveActiveRagThreadId(STORAGE_KEY_ACTIVE_THREAD, currentThreadId);
         setActiveThreadId(currentThreadId);
       } else {
         const targetId = currentThreadId;
@@ -903,10 +963,13 @@ export function FindartChatPortal() {
                 id: targetId,
                 title: summarizeThreadTitle(cleaned),
                 updatedAt: nowIso,
+                turnCount: 1,
+                hasRunningTurn: true,
+                turnsLoaded: true,
                 turns: [pendingTurn],
               },
               ...prev,
-            ].slice(0, MAX_STORED_THREADS);
+            ].slice(0, MAX_THREADS_LIST);
           }
           return prev.map((thread) => {
             if (thread.id !== targetId) return thread;
@@ -917,6 +980,9 @@ export function FindartChatPortal() {
               ...thread,
               title: thread.turns.length === 0 ? summarizeThreadTitle(cleaned) : thread.title,
               updatedAt: nowIso,
+              turnCount: nextTurns.length,
+              hasRunningTurn: true,
+              turnsLoaded: true,
               turns: nextTurns,
             };
           });
@@ -933,7 +999,8 @@ export function FindartChatPortal() {
         });
         const started = await startChatRun({
           question: cleaned,
-          threadId: resolvedThreadId,
+          threadId: isNewServerThread ? undefined : resolvedThreadId,
+          retryTurnId: options?.retryTurnId,
           profile: debugMode ? selectedProfile : undefined,
           thinkingMode: effectiveThinkingMode,
           includeDiagnostics: debugMode,
@@ -944,63 +1011,51 @@ export function FindartChatPortal() {
         if (started.thread_id && started.thread_id !== resolvedThreadId) {
           rekeyThreadId(resolvedThreadId, started.thread_id);
           resolvedThreadId = started.thread_id;
+        } else if (started.thread_id && activeThreadIdRef.current === started.thread_id) {
+          writeThreadIdToUrl(started.thread_id);
         }
 
-        updateTurn(
-          resolvedThreadId,
-          turnId,
-          (turn) => ({
-            ...turn,
-            runId: started.run_id,
-            runToken: started.run_token,
-            lastEventSeq: 0,
-            reconnecting: false,
-            cancelled: false,
-          }),
-          { persistImmediately: true },
-        );
+        if (started.turn_id && started.turn_id !== resolvedTurnId) {
+          rekeyTurnId(resolvedThreadId, resolvedTurnId, started.turn_id);
+          resolvedTurnId = started.turn_id;
+        }
+
+        updateTurn(resolvedThreadId, resolvedTurnId, (turn) => ({
+          ...turn,
+          runId: started.run_id,
+          lastEventSeq: 0,
+          reconnecting: false,
+          cancelled: false,
+        }));
 
         await attachToRun({
           threadId: resolvedThreadId,
-          turnId,
+          turnId: resolvedTurnId,
           runId: started.run_id,
-          runToken: started.run_token,
           afterSeq: 0,
         });
       } catch (err) {
         if (err instanceof RagApiError && err.isRateLimit) {
-          updateTurn(
-            resolvedThreadId,
-            turnId,
-            (turn) => ({
-              ...turn,
-              running: false,
-              reconnecting: false,
-              runToken: undefined,
-              status: "blocked",
-              statusLabel: "요청 한도 초과",
-              errorMessage: err.message,
-            }),
-            { persistImmediately: true },
-          );
+          updateTurn(resolvedThreadId, resolvedTurnId, (turn) => ({
+            ...turn,
+            running: false,
+            reconnecting: false,
+            status: "blocked",
+            statusLabel: "요청 한도 초과",
+            errorMessage: err.message,
+          }));
         } else if (err instanceof RagApiError && err.status === 403) {
           setDebugPin("");
           setDebugMode(false);
           setShowPinDialog(true);
-          updateTurn(
-            resolvedThreadId,
-            turnId,
-            (turn) => ({
-              ...turn,
-              running: false,
-              reconnecting: false,
-              runToken: undefined,
-              status: "blocked",
-              statusLabel: "점검 인증 필요",
-              errorMessage: "점검 모드 비밀번호를 다시 확인해 주세요.",
-            }),
-            { persistImmediately: true },
-          );
+          updateTurn(resolvedThreadId, resolvedTurnId, (turn) => ({
+            ...turn,
+            running: false,
+            reconnecting: false,
+            status: "blocked",
+            statusLabel: "점검 인증 필요",
+            errorMessage: "점검 모드 비밀번호를 다시 확인해 주세요.",
+          }));
         } else {
           if (!(err instanceof RagApiError) || err.status >= 500) {
             void refetchHealth();
@@ -1009,22 +1064,16 @@ export function FindartChatPortal() {
             err instanceof RagApiError
               ? err.message
               : "일시적인 연결 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.";
-          updateTurn(
-            resolvedThreadId,
-            turnId,
-            (turn) => ({
-              ...turn,
-              running: false,
-              reconnecting: false,
-              runToken: undefined,
-              status: "error",
-              statusLabel: "답변 생성 실패",
-              errorCode:
-                err instanceof RagApiError ? `api_http_${err.status}` : "network_error",
-              errorMessage: message,
-            }),
-            { persistImmediately: true },
-          );
+          updateTurn(resolvedThreadId, resolvedTurnId, (turn) => ({
+            ...turn,
+            running: false,
+            reconnecting: false,
+            status: "error",
+            statusLabel: "답변 생성 실패",
+            errorCode:
+              err instanceof RagApiError ? `api_http_${err.status}` : "network_error",
+            errorMessage: message,
+          }));
         }
       }
     },
@@ -1035,6 +1084,7 @@ export function FindartChatPortal() {
       lastPublicPreset,
       refetchHealth,
       rekeyThreadId,
+      rekeyTurnId,
       selectedProfile,
       selectedThinkingMode,
       updateTurn,
@@ -1062,32 +1112,25 @@ export function FindartChatPortal() {
     }
 
     if (runningTurn) {
-      if (runningTurn.runId && runningTurn.runToken) {
+      if (runningTurn.runId) {
         void cancelChatRun({
           runId: runningTurn.runId,
-          runToken: runningTurn.runToken,
         }).catch(() => {
           // 이미 종료되었거나 만료된 실행의 취소 실패는 조용히 무시한다.
         });
       }
 
-      updateTurn(
-        threadId,
-        runningTurn.id,
-        (turn) => ({
-          ...turn,
-          running: false,
-          reconnecting: false,
-          cancelled: true,
-          runToken: undefined,
-          status: turn.answer ? "answered" : "error",
-          statusLabel: "응답 중단",
-          errorMessage: turn.answer
-            ? "응답 생성을 중단했습니다. 이어서 질문하거나 다시 시도할 수 있습니다."
-            : "응답 생성을 중단했습니다.",
-        }),
-        { persistImmediately: true },
-      );
+      updateTurn(threadId, runningTurn.id, (turn) => ({
+        ...turn,
+        running: false,
+        reconnecting: false,
+        cancelled: true,
+        status: turn.answer ? "answered" : "error",
+        statusLabel: "응답 중단",
+        errorMessage: turn.answer
+          ? "응답 생성을 중단했습니다. 이어서 질문하거나 다시 시도할 수 있습니다."
+          : "응답 생성을 중단했습니다.",
+      }));
     }
   }, [updateTurn]);
 
@@ -1106,22 +1149,37 @@ export function FindartChatPortal() {
 
   const handleResetChat = useCallback(() => {
     // 다른 스레드의 백그라운드 스트리밍 구독은 유지한 채 새 대화 화면으로 전환한다.
+    activeThreadIdRef.current = null;
     setActiveThreadId(null);
+    writeThreadIdToUrl(null);
   }, []);
 
-  const handleSelectThread = useCallback((threadId: string) => {
-    // 다른 스레드의 백그라운드 스트리밍 구독은 유지한 채 활성 스레드만 전환한다.
-    setActiveThreadId(threadId);
-  }, []);
+  const handleSelectThread = useCallback(
+    (threadId: string) => {
+      // 다른 스레드의 백그라운드 스트리밍 구독은 유지한 채 활성 스레드만 전환한다.
+      activeThreadIdRef.current = threadId;
+      setActiveThreadId(threadId);
+      if (!threadId.startsWith(PENDING_THREAD_PREFIX)) {
+        writeThreadIdToUrl(threadId);
+      }
+      const existing = threadsRef.current.find((t) => t.id === threadId);
+      if (
+        !existing?.turnsLoaded ||
+        (existing.hasRunningTurn && !subscriptionsRef.current.has(threadId))
+      ) {
+        void loadThreadDetail(threadId);
+      }
+    },
+    [loadThreadDetail],
+  );
 
   const handleDeleteThread = useCallback((threadId: string) => {
     const targetThread = threadsRef.current.find((t) => t.id === threadId);
     if (targetThread) {
       for (const turn of targetThread.turns) {
-        if (turn.running && turn.runId && turn.runToken) {
+        if (turn.running && turn.runId) {
           void cancelChatRun({
             runId: turn.runId,
-            runToken: turn.runToken,
           }).catch(() => {
             // 이미 종료되었거나 만료된 실행은 조용히 무시한다.
           });
@@ -1153,16 +1211,17 @@ export function FindartChatPortal() {
       return changed ? next : prev;
     });
 
-    setThreads((prev) => {
-      const remaining = prev.filter((t) => t.id !== threadId);
-      if (activeThreadIdRef.current === threadId) {
-        setActiveThreadId(remaining[0]?.id ?? null);
-      }
-      return remaining;
-    });
-    void deleteThread(threadId).catch(() => {
-      // 서버에 만료되었거나 아직 생성되지 않은 스레드는 조용히 무시한다.
-    });
+    setThreads((prev) => prev.filter((t) => t.id !== threadId));
+    if (activeThreadIdRef.current === threadId) {
+      activeThreadIdRef.current = null;
+      setActiveThreadId(null);
+      writeThreadIdToUrl(null);
+    }
+    if (!threadId.startsWith(PENDING_THREAD_PREFIX)) {
+      void deleteThread(threadId).catch(() => {
+        // 서버에 만료되었거나 아직 생성되지 않은 스레드는 조용히 무시한다.
+      });
+    }
   }, []);
 
   const handleSendFeedback = useCallback(

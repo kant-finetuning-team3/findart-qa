@@ -13,7 +13,9 @@ import {
   SSECancelledPayloadSchema,
   ThinkingModeSchema,
   ThreadDiagnosticsResponseSchema,
+  ThreadListResponseSchema,
   ThreadResponseSchema,
+  ThreadSummaryRecordSchema,
   ThreadTurnRecordSchema,
   applyStreamEvent,
   buildChatStreamRequest,
@@ -21,15 +23,18 @@ import {
   cancelChatRun,
   createInitialStreamState,
   decodeSseEvent,
+  deleteThread,
   deriveServiceReadiness,
   fetchThread,
   fetchThreadDiagnostics,
+  fetchThreads,
   findRecoveredThreadTurn,
   formatUserFacingStreamError,
   getHealthRefetchInterval,
   isLineRangeOverlapping,
   isPublicThinkingPreset,
   mapSourcesToCitations,
+  mapThreadTurnToRagChatTurn,
   mergeThreadDiagnosticsIntoTurns,
   normalizeLineSpan,
   parseSseFrame,
@@ -1101,4 +1106,246 @@ test("public thinking presets serialize without X-Debug-Pin and recover safely o
   assert.equal(firstCall.body.include_diagnostics, false);
   assert.equal(firstCall.body.include_thinking, false);
   assert.equal("profile" in firstCall.body, false);
+});
+
+test("DB SSOT API calls send credentials same-origin, support cookie-only runs, and serialize retry_turn_id", async () => {
+  const newReq = buildChatStreamRequest({
+    question: "삼성전자 배당?",
+    threadId: null,
+  });
+  assert.equal("thread_id" in newReq, false);
+  assert.equal("retry_turn_id" in newReq, false);
+
+  const retryReq = buildChatStreamRequest({
+    question: "삼성전자 배당?",
+    threadId: "th_srv_1",
+    retryTurnId: "turn_srv_1",
+  });
+  assert.equal(retryReq.thread_id, "th_srv_1");
+  assert.equal(retryReq.retry_turn_id, "turn_srv_1");
+
+  const calls: Array<{
+    url: string;
+    method?: string;
+    credentials?: RequestCredentials;
+    headers: Headers;
+    body?: Record<string, unknown>;
+  }> = [];
+
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    calls.push({
+      url,
+      method: init?.method,
+      credentials: init?.credentials,
+      headers: new Headers(init?.headers),
+      body: init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined,
+    });
+
+    if (url === "/api/v1/threads" && init?.method === "GET") {
+      return new Response(
+        JSON.stringify({
+          threads: [
+            {
+              thread_id: "th_srv_1",
+              title: "삼성전자 배당?",
+              turn_count: 2,
+              has_running_turn: true,
+              created_at: "2026-12-10T01:00:00Z",
+              updated_at: "2026-12-10T01:05:00Z",
+              expires_at: "2026-12-17T01:05:00Z",
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    if (url === "/api/v1/chat/runs" && init?.method === "POST") {
+      return new Response(
+        JSON.stringify({
+          run_id: "run_srv_1",
+          thread_id: "th_srv_1",
+          turn_id: "turn_srv_1",
+          status: "running",
+          created_at: "2026-12-10T01:05:00Z",
+        }),
+        { status: 202, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    if (url.startsWith("/api/v1/chat/runs/run_srv_1/stream")) {
+      const encoder = new TextEncoder();
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              `id: 1\nevent: done\ndata: ${JSON.stringify({
+                answer: "완료 답변",
+                sources: [],
+                model_version: "qwen",
+                latency_ms: 120,
+                trace_id: "trace_srv_1",
+                status: "sufficient",
+                thread_id: "th_srv_1",
+                profile: "adaptive_crag",
+              })}\n\n`,
+            ),
+          );
+          controller.close();
+        },
+      });
+      return new Response(body, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+    }
+    if (url === "/api/v1/chat/runs/run_srv_1/cancel" && init?.method === "POST") {
+      return new Response(
+        JSON.stringify({ run_id: "run_srv_1", status: "cancelled", cancelled: true }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    if (url === "/api/v1/threads/th_srv_1" && init?.method === "DELETE") {
+      return new Response(
+        JSON.stringify({ deleted: true, thread_id: "th_srv_1" }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    return new Response(JSON.stringify({ detail: "not found" }), { status: 404 });
+  };
+
+  const list = await fetchThreads({ fetchImpl });
+  assert.equal(list.length, 1);
+  assert.equal(ThreadSummaryRecordSchema.parse(list[0]).has_running_turn, true);
+  assert.equal(ThreadListResponseSchema.parse({ threads: list }).threads[0]?.turn_count, 2);
+
+  const started = await startChatRun({
+    question: "삼성전자 배당?",
+    threadId: "th_srv_1",
+    retryTurnId: "turn_srv_1",
+    fetchImpl,
+  });
+  assert.equal(started.run_id, "run_srv_1");
+  assert.equal(started.turn_id, "turn_srv_1");
+  assert.equal(started.run_token, undefined);
+
+  const sub = await subscribeChatRun({
+    runId: "run_srv_1",
+    fetchImpl,
+    onEvent: () => {},
+  });
+  assert.equal(sub.terminated, true);
+  assert.equal(sub.finalResponse?.answer, "완료 답변");
+
+  const cancelled = await cancelChatRun({
+    runId: "run_srv_1",
+    fetchImpl,
+  });
+  assert.equal(cancelled.cancelled, true);
+
+  const deleted = await deleteThread("th_srv_1", { fetchImpl });
+  assert.equal(deleted.deleted, true);
+
+  assert.equal(calls.length, 5);
+  for (const call of calls) {
+    assert.equal(call.credentials, "same-origin");
+    assert.equal(call.headers.get("X-Run-Token"), null);
+  }
+  assert.equal(calls[1]?.body?.thread_id, "th_srv_1");
+  assert.equal(calls[1]?.body?.retry_turn_id, "turn_srv_1");
+});
+
+test("mapThreadTurnToRagChatTurn maps finished, running, cancelled, error, and feedback states without runToken or diagnostics", () => {
+  const finished = mapThreadTurnToRagChatTurn(
+    ThreadTurnRecordSchema.parse({
+      turn_id: "turn_1",
+      turn_index: 1,
+      question: "삼성전자 배당은?",
+      answer: "분기 배당을 실시합니다.",
+      status: "sufficient",
+      run_id: "run_1",
+      running: false,
+      cancelled: false,
+      trace_id: "trace_1",
+      profile: "adaptive_crag",
+      sources: [],
+      model_version: "qwen3-14b",
+      latency_ms: 420,
+      error_code: null,
+      error_message: null,
+      feedback_rating: "up",
+      created_at: "2026-12-10T01:00:00Z",
+    }),
+  );
+  assert.equal(finished.id, "turn_1");
+  assert.equal(finished.status, "answered");
+  assert.equal(finished.statusLabel, "근거 충족");
+  assert.equal(finished.running, false);
+  assert.equal(finished.feedbackGiven, "helpful");
+  assert.equal(finished.modelVersion, "qwen3-14b");
+  assert.equal(finished.latencyMs, 420);
+  assert.equal("runToken" in finished, false);
+  assert.equal("diagnostics" in finished, false);
+
+  const running = mapThreadTurnToRagChatTurn(
+    ThreadTurnRecordSchema.parse({
+      turn_id: "turn_2",
+      turn_index: 2,
+      question: "진행 중 질문",
+      answer: "",
+      status: "sufficient",
+      run_id: "run_active_2",
+      running: true,
+      cancelled: false,
+      trace_id: "",
+      profile: "adaptive_crag",
+      sources: [],
+      created_at: "2026-12-10T01:01:00Z",
+    }),
+  );
+  assert.equal(running.running, true);
+  assert.equal(running.runId, "run_active_2");
+  assert.equal(running.statusLabel, "답변 생성 중");
+
+  const cancelled = mapThreadTurnToRagChatTurn(
+    ThreadTurnRecordSchema.parse({
+      turn_id: "turn_3",
+      turn_index: 3,
+      question: "취소 질문",
+      answer: "부분 답변",
+      status: "sufficient",
+      run_id: "run_3",
+      running: false,
+      cancelled: true,
+      trace_id: "trace_3",
+      profile: "adaptive_crag",
+      sources: [],
+      feedback_rating: "down",
+      created_at: "2026-12-10T01:02:00Z",
+    }),
+  );
+  assert.equal(cancelled.cancelled, true);
+  assert.equal(cancelled.status, "answered");
+  assert.equal(cancelled.statusLabel, "응답 중단");
+  assert.equal(cancelled.feedbackGiven, "needs_improvement");
+  assert.ok(cancelled.errorMessage?.includes("중단"));
+
+  const failed = mapThreadTurnToRagChatTurn(
+    ThreadTurnRecordSchema.parse({
+      turn_id: "turn_4",
+      turn_index: 4,
+      question: "실패 질문",
+      answer: "",
+      status: "model_call_failed",
+      run_id: "run_4",
+      running: false,
+      cancelled: false,
+      trace_id: "trace_4",
+      profile: "adaptive_crag",
+      sources: [],
+      error_code: "timeout",
+      error_message: "HTTP 504 timeout",
+      created_at: "2026-12-10T01:03:00Z",
+    }),
+  );
+  assert.equal(failed.status, "error");
+  assert.equal(failed.statusLabel, "답변 생성 실패");
+  assert.ok(failed.errorMessage?.includes("초과"));
+  assert.equal(failed.errorMessage?.includes("HTTP 504"), false);
 });

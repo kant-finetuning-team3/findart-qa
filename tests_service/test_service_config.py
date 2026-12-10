@@ -74,6 +74,62 @@ class ServiceH5ConfigTest(unittest.TestCase):
                 ServiceSettings.load("test", config_dir=cfg_dir, env={})
             self.assertIn("h5_effort", str(ctx.exception))
 
+    def test_security_session_cookie_and_thread_policy_profiles(self) -> None:
+        """base/local/test/production 프로파일의 7일 TTL·24개 상한·쿠키 보안 플래그 계약을 검증한다."""
+        base_cfg = ServiceFileConfig.load_base()
+        self.assertEqual(base_cfg.security.thread_ttl_hours, 168)
+        self.assertEqual(base_cfg.security.max_threads_per_session, 24)
+        self.assertEqual(base_cfg.security.session_cookie_name, "findart_sid")
+        self.assertFalse(base_cfg.security.session_cookie_secure)
+
+        local_cfg = ServiceSettings.load("local", env=_dummy_secrets())
+        self.assertEqual(local_cfg.thread_ttl_hours, 168)
+        self.assertEqual(local_cfg.max_threads_per_session, 24)
+        self.assertEqual(local_cfg.session_cookie_name, "findart_sid")
+        self.assertFalse(local_cfg.session_cookie_secure)
+
+        test_cfg = ServiceSettings.load("test", env={})
+        self.assertEqual(test_cfg.thread_ttl_hours, 168)
+        self.assertEqual(test_cfg.max_threads_per_session, 24)
+        self.assertEqual(test_cfg.session_cookie_name, "findart_sid")
+        self.assertFalse(test_cfg.session_cookie_secure)
+
+        prod_cfg = ServiceSettings.load("production", env=_dummy_secrets())
+        self.assertEqual(prod_cfg.thread_ttl_hours, 168)
+        self.assertEqual(prod_cfg.max_threads_per_session, 24)
+        self.assertEqual(prod_cfg.session_cookie_name, "findart_sid")
+        self.assertTrue(prod_cfg.session_cookie_secure)
+
+    def test_security_thread_policy_rejects_invalid_bounds_and_cookie_whitespace(self) -> None:
+        """thread_ttl_hours·max_threads_per_session 범위 초과 및 공백 포함 쿠키 이름은 거부되어야 한다."""
+        invalid_overrides = [
+            ("thread_ttl_hours: 8761", "thread_ttl_hours"),
+            ("max_threads_per_session: 0", "max_threads_per_session"),
+            ("max_threads_per_session: 501", "max_threads_per_session"),
+            ('session_cookie_name: ""', "session_cookie_name"),
+            ('session_cookie_name: "findart sid"', "session_cookie_name"),
+            ('session_cookie_name: " findart_sid"', "session_cookie_name"),
+        ]
+        for security_line, expected_field in invalid_overrides:
+            with TemporaryDirectory() as tmp:
+                cfg_dir = Path(tmp) / "service"
+                cfg_dir.mkdir(parents=True)
+                for yaml_file in CONFIGS_SERVICE_DIR.glob("*.yaml"):
+                    (cfg_dir / yaml_file.name).write_text(
+                        yaml_file.read_text(encoding="utf-8"),
+                        encoding="utf-8",
+                    )
+                (cfg_dir / "test.yaml").write_text(
+                    "llm:\n  provider: mock\n  model: mock-grounded-v1\n"
+                    "rag:\n  default_profile: bm25_top3\n  dense_backend: none\n"
+                    "observability:\n  langfuse_enabled: false\n"
+                    f"security:\n  require_debug_pin: false\n  {security_line}\n",
+                    encoding="utf-8",
+                )
+                with self.assertRaises(ConfigValidationError) as ctx:
+                    ServiceSettings.load("test", config_dir=cfg_dir, env={})
+                self.assertIn(expected_field, str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

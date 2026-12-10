@@ -8,7 +8,7 @@ import {
   isLineRangeOverlapping,
   normalizeLineSpan,
 } from "@/components/rag/markdownParser";
-import type { RagChatTurn, RagCitation } from "@/components/rag/types";
+import type { RagAnswerStatus, RagChatTurn, RagCitation } from "@/components/rag/types";
 
 export { isLineRangeOverlapping, normalizeLineSpan };
 
@@ -256,8 +256,9 @@ export type RunStatus = z.infer<typeof RunStatusSchema>;
 
 export const ChatRunCreateResponseSchema = z.object({
   run_id: z.string(),
-  run_token: z.string(),
+  run_token: z.string().optional(),
   thread_id: z.string(),
+  turn_id: z.string().nullable().optional(),
   status: RunStatusSchema,
   created_at: z.string(),
 });
@@ -270,20 +271,46 @@ export const ChatRunCancelResponseSchema = z.object({
 });
 export type ChatRunCancelResponse = z.infer<typeof ChatRunCancelResponseSchema>;
 
+export const ThreadSummaryRecordSchema = z.object({
+  thread_id: z.string(),
+  title: z.string().default(""),
+  turn_count: z.number().int().default(0),
+  has_running_turn: z.boolean().default(false),
+  created_at: z.string(),
+  updated_at: z.string(),
+  expires_at: z.string(),
+});
+export type ThreadSummaryRecord = z.infer<typeof ThreadSummaryRecordSchema>;
+
+export const ThreadListResponseSchema = z.object({
+  threads: z.array(ThreadSummaryRecordSchema).default([]),
+});
+export type ThreadListResponse = z.infer<typeof ThreadListResponseSchema>;
+
 export const ThreadTurnRecordSchema = z.object({
+  turn_id: z.string().default(""),
   turn_index: z.number().int(),
   question: z.string(),
-  answer: z.string(),
-  status: ChatStatusSchema,
-  trace_id: z.string(),
+  answer: z.string().default(""),
+  status: ChatStatusSchema.default("sufficient"),
+  run_id: z.string().nullable().optional(),
+  running: z.boolean().default(false),
+  cancelled: z.boolean().default(false),
+  trace_id: z.string().default(""),
   profile: RagProfileSchema.default("adaptive_crag"),
   sources: z.array(SourceCitationSchema).default([]),
+  model_version: z.string().nullable().optional(),
+  latency_ms: z.number().nullable().optional(),
+  error_code: z.string().nullable().optional(),
+  error_message: z.string().nullable().optional(),
+  feedback_rating: FeedbackRatingSchema.nullable().optional(),
   created_at: z.string(),
 });
 export type ThreadTurnRecord = z.infer<typeof ThreadTurnRecordSchema>;
 
 export const ThreadResponseSchema = z.object({
   thread_id: z.string(),
+  title: z.string().default(""),
   slot_state: z.record(z.string(), z.unknown()).default({}),
   turn_history: z.array(z.record(z.string(), z.unknown())).default([]),
   turn_summaries: z.array(z.record(z.string(), z.unknown())).default([]),
@@ -356,6 +383,7 @@ export class RagApiError extends Error {
 export interface ChatStreamRequest {
   question: string;
   thread_id?: string;
+  retry_turn_id?: string;
   profile?: RagProfile;
   thinking_mode?: ThinkingMode;
   include_diagnostics: boolean;
@@ -365,6 +393,7 @@ export interface ChatStreamRequest {
 export interface StreamChatParams {
   question: string;
   threadId?: string | null;
+  retryTurnId?: string | null;
   profile?: RagProfile;
   thinkingMode?: ThinkingMode;
   includeDiagnostics?: boolean;
@@ -378,6 +407,7 @@ export interface StreamChatParams {
 export function buildChatStreamRequest({
   question,
   threadId,
+  retryTurnId,
   profile,
   thinkingMode,
   includeDiagnostics = false,
@@ -388,7 +418,10 @@ export function buildChatStreamRequest({
     include_diagnostics: includeDiagnostics,
     include_thinking: includeThinking,
   };
-  if (threadId) payload.thread_id = threadId;
+  const trimmedThreadId = threadId?.trim();
+  if (trimmedThreadId) payload.thread_id = trimmedThreadId;
+  const trimmedRetryTurnId = retryTurnId?.trim();
+  if (trimmedRetryTurnId) payload.retry_turn_id = trimmedRetryTurnId;
   if (profile) payload.profile = profile;
   if (thinkingMode) payload.thinking_mode = thinkingMode;
   return payload;
@@ -553,6 +586,7 @@ export function formatUserFacingStreamError(
 export async function streamChat({
   question,
   threadId,
+  retryTurnId,
   profile,
   thinkingMode,
   includeDiagnostics = false,
@@ -572,6 +606,7 @@ export async function streamChat({
   const payload = buildChatStreamRequest({
     question,
     threadId,
+    retryTurnId,
     profile,
     thinkingMode,
     includeDiagnostics,
@@ -580,6 +615,7 @@ export async function streamChat({
 
   const res = await fetch("/api/v1/chat/stream", {
     method: "POST",
+    credentials: "same-origin",
     headers,
     body: JSON.stringify(payload),
     signal,
@@ -640,10 +676,11 @@ export interface StartChatRunParams
   fetchImpl?: typeof fetch;
 }
 
-/** POST /api/v1/chat/runs 백그라운드 실행을 시작하고 run_id·run_token을 발급받는다. */
+/** POST /api/v1/chat/runs 백그라운드 실행을 시작하고 서버 발급 thread_id·turn_id·run_id를 받는다. */
 export async function startChatRun({
   question,
   threadId,
+  retryTurnId,
   profile,
   thinkingMode,
   includeDiagnostics = false,
@@ -664,6 +701,7 @@ export async function startChatRun({
   const payload = buildChatStreamRequest({
     question,
     threadId,
+    retryTurnId,
     profile,
     thinkingMode,
     includeDiagnostics,
@@ -672,6 +710,7 @@ export async function startChatRun({
 
   const res = await fetchFn("/api/v1/chat/runs", {
     method: "POST",
+    credentials: "same-origin",
     headers,
     body: JSON.stringify(payload),
     signal,
@@ -688,7 +727,7 @@ export async function startChatRun({
 
 export interface SubscribeChatRunParams {
   runId: string;
-  runToken: string;
+  runToken?: string;
   afterSeq?: number;
   signal?: AbortSignal;
   maxReconnectAttempts?: number;
@@ -760,7 +799,7 @@ export function shouldFinalizeUnterminatedStream(
 
 export interface CancelChatRunParams {
   runId: string;
-  runToken: string;
+  runToken?: string;
   signal?: AbortSignal;
   fetchImpl?: typeof fetch;
 }
@@ -773,14 +812,18 @@ export async function cancelChatRun({
   fetchImpl,
 }: CancelChatRunParams): Promise<ChatRunCancelResponse> {
   const fetchFn = fetchImpl ?? fetch;
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+  };
+  if (runToken) {
+    headers["X-Run-Token"] = runToken;
+  }
   const res = await fetchFn(
     `/api/v1/chat/runs/${encodeURIComponent(runId)}/cancel`,
     {
       method: "POST",
-      headers: {
-        Accept: "application/json",
-        "X-Run-Token": runToken,
-      },
+      credentials: "same-origin",
+      headers,
       signal,
     },
   );
@@ -792,6 +835,105 @@ export async function cancelChatRun({
   return ChatRunCancelResponseSchema.parse(data);
 }
 
+/** 백엔드 ChatStatus를 UI RagAnswerStatus와 한국어 상태 라벨로 변환한다. */
+export function mapChatStatusToRagStatus(
+  status: ChatStatus,
+): { status: RagAnswerStatus; label: string } {
+  switch (status) {
+    case "sufficient":
+      return { status: "answered", label: "근거 충족" };
+    case "clarify":
+      return { status: "needs_clarification", label: "추가 확인 필요" };
+    case "evidence_insufficient":
+      return { status: "insufficient", label: "근거 부족" };
+    case "blocked":
+      return { status: "blocked", label: "요청 제한" };
+    case "model_call_failed":
+    default:
+      return { status: "error", label: "답변 생성 실패" };
+  }
+}
+
+/** 서버 ThreadTurnRecord를 UI RagChatTurn으로 변환한다(runToken·진단 비포함). */
+export function mapThreadTurnToRagChatTurn(record: ThreadTurnRecord): RagChatTurn {
+  const citations = mapSourcesToCitations(record.sources);
+  const feedbackGiven =
+    record.feedback_rating === "up"
+      ? "helpful"
+      : record.feedback_rating === "down"
+        ? "needs_improvement"
+        : undefined;
+
+  let status: RagAnswerStatus;
+  let statusLabel: string;
+  let progressText: string | undefined;
+  let errorMessage: string | undefined;
+
+  if (record.running) {
+    status = "answered";
+    statusLabel = "답변 생성 중";
+    progressText = "이전 답변을 이어서 불러오고 있습니다…";
+  } else if (record.cancelled) {
+    status = record.answer ? "answered" : "error";
+    statusLabel = "응답 중단";
+    errorMessage =
+      record.error_message ||
+      (record.answer
+        ? "응답 생성을 중단했습니다. 이어서 질문하거나 다시 시도할 수 있습니다."
+        : "응답 생성을 중단했습니다.");
+  } else {
+    const mapped = mapChatStatusToRagStatus(record.status);
+    status = mapped.status;
+    statusLabel = mapped.label;
+    errorMessage = record.error_message
+      ? formatUserFacingStreamError(record.error_code, record.error_message)
+      : undefined;
+  }
+
+  return {
+    id: record.turn_id || `turn-${record.turn_index}`,
+    question: record.question,
+    answer: record.answer,
+    status,
+    statusLabel,
+    running: record.running,
+    reconnecting: false,
+    cancelled: record.cancelled,
+    progressText,
+    citations,
+    escalation: null,
+    runId: record.run_id ?? undefined,
+    traceId: record.trace_id || undefined,
+    profile: record.profile,
+    modelVersion: record.model_version ?? undefined,
+    latencyMs: record.latency_ms ?? undefined,
+    errorCode: record.error_code ?? undefined,
+    errorMessage,
+    feedbackGiven,
+    createdAt: record.created_at,
+  };
+}
+
+/** GET /api/v1/threads 현재 익명 세션이 소유한 스레드 경량 목록을 조회한다. */
+export async function fetchThreads(options?: {
+  signal?: AbortSignal;
+  fetchImpl?: typeof fetch;
+}): Promise<ThreadSummaryRecord[]> {
+  const fetchFn = options?.fetchImpl ?? fetch;
+  const res = await fetchFn("/api/v1/threads", {
+    method: "GET",
+    credentials: "same-origin",
+    headers: { Accept: "application/json" },
+    signal: options?.signal,
+  });
+  if (!res.ok) {
+    const detail = await extractErrorDetail(res);
+    throw buildFriendlyHttpError(res.status, detail);
+  }
+  const data: unknown = await res.json();
+  return ThreadListResponseSchema.parse(data).threads;
+}
+
 /** GET /api/v1/threads/{thread_id} SQLite 영속 스레드 턴을 조회한다(404 시 null 반환). */
 export async function fetchThread(
   threadId: string,
@@ -800,6 +942,7 @@ export async function fetchThread(
   const fetchFn = options?.fetchImpl ?? fetch;
   const res = await fetchFn(`/api/v1/threads/${encodeURIComponent(threadId)}`, {
     method: "GET",
+    credentials: "same-origin",
     headers: { Accept: "application/json" },
     signal: options?.signal,
   });
@@ -828,6 +971,7 @@ export async function fetchThreadDiagnostics(
     `/api/v1/threads/${encodeURIComponent(threadId)}/diagnostics`,
     {
       method: "GET",
+      credentials: "same-origin",
       headers,
       signal: options?.signal,
     },
@@ -923,6 +1067,7 @@ export async function fetchDocument(
 ): Promise<DocumentResponse> {
   const res = await fetch(`/api/v1/docs/${encodeURIComponent(documentId)}`, {
     method: "GET",
+    credentials: "same-origin",
     headers: { Accept: "application/json" },
     signal,
   });
@@ -946,6 +1091,7 @@ export async function sendFeedback(params: {
 }): Promise<FeedbackResponse> {
   const res = await fetch("/api/v1/feedback", {
     method: "POST",
+    credentials: "same-origin",
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json",
@@ -966,10 +1112,16 @@ export async function sendFeedback(params: {
 }
 
 /** DELETE /api/v1/threads/{thread_id} 서버에 저장된 대화 맥락을 삭제한다. */
-export async function deleteThread(threadId: string): Promise<ThreadDeleteResponse> {
-  const res = await fetch(`/api/v1/threads/${encodeURIComponent(threadId)}`, {
+export async function deleteThread(
+  threadId: string,
+  options?: { signal?: AbortSignal; fetchImpl?: typeof fetch },
+): Promise<ThreadDeleteResponse> {
+  const fetchFn = options?.fetchImpl ?? fetch;
+  const res = await fetchFn(`/api/v1/threads/${encodeURIComponent(threadId)}`, {
     method: "DELETE",
+    credentials: "same-origin",
     headers: { Accept: "application/json" },
+    signal: options?.signal,
   });
   if (!res.ok) {
     const detail = await extractErrorDetail(res);
@@ -983,6 +1135,7 @@ export async function deleteThread(threadId: string): Promise<ThreadDeleteRespon
 export async function verifyDebugPin(pin: string): Promise<DebugPinVerifyResponse> {
   const res = await fetch("/api/v1/debug/verify", {
     method: "POST",
+    credentials: "same-origin",
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json",
@@ -1158,6 +1311,7 @@ export function getHealthRefetchInterval(
 export async function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
   const res = await fetch("/api/health/ready", {
     method: "GET",
+    credentials: "same-origin",
     headers: { Accept: "application/json" },
     signal,
   });

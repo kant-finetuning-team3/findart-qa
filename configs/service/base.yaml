@@ -84,8 +84,14 @@ security:
   debug_pin_rate_limit_per_min: 5
   # IP당 분당 피드백 제출 레이트리밋
   feedback_rate_limit_per_min: 30
-  # 대화 스레드 SQLite 보존 시간(시간)
-  thread_ttl_hours: 24
+  # 대화 스레드 SQLite 슬라이딩 보존 시간(시간, 기본 7일=168시간)
+  thread_ttl_hours: 168
+  # 익명 세션당 최대 보존 스레드 수 (초과 시 가장 오래된 스레드부터 자동 정리)
+  max_threads_per_session: 24
+  # 익명 세션 소유권 식별용 HttpOnly 쿠키 이름
+  session_cookie_name: "findart_sid"
+  # 세션 쿠키 Secure 속성 (로컬·테스트 HTTP는 false, 운영 HTTPS는 production.yaml에서 true)
+  session_cookie_secure: false
 
 paths:
   # 공시 코퍼스·데이터 루트 디렉터리

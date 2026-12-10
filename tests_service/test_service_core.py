@@ -20,6 +20,7 @@ from src.service import (
     ChatDiagnostics,
     ChatRequest,
     ChatResponse,
+    ChatRunCreateResponse,
     DocumentResponse,
     FeedbackRequest,
     HealthResponse,
@@ -27,9 +28,13 @@ from src.service import (
     ServiceStorage,
     ServiceTracer,
     SourceCitation,
+    ThreadListResponse,
     ThreadResponse,
+    ThreadSummaryRecord,
+    ThreadTurnRecord,
     deterministic_trace_id,
     extract_client_ip,
+    hash_session_token,
     mask_pii,
     mask_pii_payload,
 )
@@ -56,7 +61,10 @@ class ServiceConfigTest(unittest.TestCase):
         self.assertEqual(test_settings.default_profile, "bm25_top3")
         self.assertEqual(test_settings.tutor_llm_provider, "mock")
         self.assertEqual(test_settings.dense_backend, "none")
-        self.assertEqual(test_settings.thread_ttl_hours, 24)
+        self.assertEqual(test_settings.thread_ttl_hours, 168)
+        self.assertEqual(test_settings.max_threads_per_session, 24)
+        self.assertEqual(test_settings.session_cookie_name, "findart_sid")
+        self.assertFalse(test_settings.session_cookie_secure)
         self.assertFalse(test_settings.docs_enabled)
         self.assertFalse(test_settings.langfuse_configured)
         self.assertEqual(
@@ -204,11 +212,66 @@ class ServiceSchemasTest(unittest.TestCase):
 
         thread = ThreadResponse(
             thread_id="t1",
+            title="HMM 매출액 질의",
             created_at="2026-12-09T00:00:00+00:00",
             updated_at="2026-12-09T00:00:00+00:00",
-            expires_at="2026-12-10T00:00:00+00:00",
+            expires_at="2026-12-16T00:00:00+00:00",
         )
         self.assertEqual(thread.thread_id, "t1")
+        self.assertEqual(thread.title, "HMM 매출액 질의")
+
+        # 신규 스레드·턴·재시도 확장 스키마 검증
+        retry_req = ChatRequest(
+            question="  HMM 영업이익 알려줘  ",
+            thread_id="  thread-1  ",
+            retry_turn_id="  turn-1  ",
+        )
+        self.assertEqual(retry_req.thread_id, "thread-1")
+        self.assertEqual(retry_req.retry_turn_id, "turn-1")
+
+        blank_retry_req = ChatRequest(question="HMM", retry_turn_id="   ")
+        self.assertIsNone(blank_retry_req.retry_turn_id)
+
+        run_resp = ChatRunCreateResponse(
+            run_id="run-1",
+            run_token="tok-1",
+            thread_id="thread-1",
+            turn_id="turn-1",
+            status="running",
+            created_at="2026-12-09T00:00:00+00:00",
+        )
+        self.assertEqual(run_resp.turn_id, "turn-1")
+
+        summary = ThreadSummaryRecord(
+            thread_id="t1",
+            title="HMM 매출액 질의",
+            turn_count=2,
+            has_running_turn=True,
+            created_at="2026-12-09T00:00:00+00:00",
+            updated_at="2026-12-09T00:05:00+00:00",
+            expires_at="2026-12-16T00:05:00+00:00",
+        )
+        thread_list = ThreadListResponse(threads=[summary])
+        self.assertEqual(len(thread_list.threads), 1)
+        self.assertTrue(thread_list.threads[0].has_running_turn)
+
+        turn_rec = ThreadTurnRecord(
+            turn_id="turn-1",
+            turn_index=1,
+            question="HMM 매출액은?",
+            answer="10,147,727백만원입니다.",
+            status="sufficient",
+            run_id="run-1",
+            running=False,
+            cancelled=False,
+            trace_id="a" * 32,
+            model_version="v14",
+            latency_ms=320.5,
+            feedback_rating="up",
+            created_at="2026-12-09T00:00:00+00:00",
+        )
+        self.assertEqual(turn_rec.turn_id, "turn-1")
+        self.assertEqual(turn_rec.feedback_rating, "up")
 
 
 class KoreanPiiMaskingTest(unittest.TestCase):
@@ -442,12 +505,17 @@ class ServiceStorageTest(unittest.TestCase):
 
             storage = ServiceStorage(db_path, thread_ttl_hours=24, clock=clock)
             try:
-                # 1) 자동 마이그레이션으로 컬럼이 추가되었는지 확인한다.
+                # 1) 클린 컷 마이그레이션으로 정규화 스키마(owner_token_hash + thread_turns)가 구성되었는지 확인한다.
                 with sqlite3.connect(db_path) as conn:
                     cols = {
                         str(r[1]) for r in conn.execute("PRAGMA table_info(threads)").fetchall()
                     }
-                self.assertIn("turn_diagnostics_json", cols)
+                    turn_cols = {
+                        str(r[1])
+                        for r in conn.execute("PRAGMA table_info(thread_turns)").fetchall()
+                    }
+                self.assertIn("owner_token_hash", cols)
+                self.assertIn("diagnostics_json", turn_cols)
 
                 trace_id_1 = "1234567890123456abcdef1234567890"
                 doc_id_1 = "9876543210987654fedcba9876543210"
@@ -529,6 +597,384 @@ class ServiceStorageTest(unittest.TestCase):
                 clock.advance(24 * 3600 + 10)
                 self.assertIsNone(storage.get_thread_diagnostics("thr-diag-1"))
                 self.assertIsNone(storage.get_thread("thr-diag-1"))
+            finally:
+                storage.close()
+
+    def test_clean_cut_migration_preserves_budget_rate_limits_and_feedback(self) -> None:
+        """구 threads 테이블 클린 컷 마이그레이션 시 daily_budget·rate_limits·feedback 데이터가 100% 보존되어야 한다."""
+        clock = _FakeClock()
+        with TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "legacy_full.sqlite3"
+            with sqlite3.connect(db_path) as conn:
+                conn.executescript(
+                    """
+                    CREATE TABLE threads (
+                        thread_id TEXT PRIMARY KEY,
+                        slot_state_json TEXT NOT NULL DEFAULT '{}',
+                        turn_history_json TEXT NOT NULL DEFAULT '[]',
+                        turn_summaries_json TEXT NOT NULL DEFAULT '[]',
+                        turns_json TEXT NOT NULL DEFAULT '[]',
+                        turn_diagnostics_json TEXT NOT NULL DEFAULT '{}',
+                        created_at REAL NOT NULL,
+                        updated_at REAL NOT NULL,
+                        expires_at REAL NOT NULL
+                    );
+                    INSERT INTO threads (thread_id, created_at, updated_at, expires_at)
+                    VALUES ('legacy-orphan', 1770000000.0, 1770000000.0, 1770086400.0);
+
+                    CREATE TABLE daily_budget (
+                        day_key TEXT PRIMARY KEY,
+                        chat_count INTEGER NOT NULL DEFAULT 0,
+                        updated_at REAL NOT NULL
+                    );
+                    INSERT INTO daily_budget (day_key, chat_count, updated_at)
+                    VALUES ('2026-02-02', 17, 1770000000.0);
+
+                    CREATE TABLE rate_limits (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        scope TEXT NOT NULL DEFAULT 'chat',
+                        client_ip TEXT NOT NULL,
+                        ts REAL NOT NULL
+                    );
+                    INSERT INTO rate_limits (scope, client_ip, ts)
+                    VALUES ('chat', '203.0.113.9', 1770000000.0);
+
+                    CREATE TABLE feedback (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        trace_id TEXT NOT NULL,
+                        thread_id TEXT,
+                        rating TEXT NOT NULL,
+                        comment TEXT,
+                        langfuse_exported INTEGER NOT NULL DEFAULT 0,
+                        created_at REAL NOT NULL
+                    );
+                    INSERT INTO feedback (trace_id, thread_id, rating, comment, langfuse_exported, created_at)
+                    VALUES ('trace-preserved-1', 'legacy-orphan', 'up', '유용했습니다', 1, 1770000000.0);
+                    """
+                )
+
+            storage = ServiceStorage(db_path, clock=clock)
+            try:
+                # 구 소유자 없는 스레드는 클린 컷으로 제거되어야 한다.
+                self.assertFalse(storage.thread_exists("legacy-orphan"))
+                self.assertIsNone(storage.get_thread("legacy-orphan"))
+
+                # daily_budget·rate_limits·feedback는 무손실 보존되어야 한다.
+                self.assertEqual(storage.get_daily_budget_usage("2026-02-02"), 17)
+                fb_rows = storage.list_feedback(trace_id="trace-preserved-1")
+                self.assertEqual(len(fb_rows), 1)
+                self.assertEqual(fb_rows[0]["rating"], "up")
+                self.assertEqual(fb_rows[0]["comment"], "유용했습니다")
+                rl = storage.check_rate_limit("203.0.113.9", scope="chat", limit_per_min=5)
+                self.assertEqual(rl.remaining, 4)
+            finally:
+                storage.close()
+
+    def test_owner_hash_isolation_list_threads_and_cascade_delete(self) -> None:
+        """익명 세션 해시별 스레드 격리, 경량 목록 조회, 소유권 검증 및 CASCADE 삭제를 확인한다."""
+        clock = _FakeClock()
+        owner_a = hash_session_token("session-token-alpha")
+        owner_b = hash_session_token("session-token-beta")
+        self.assertEqual(len(owner_a), 64)
+        self.assertNotEqual(owner_a, owner_b)
+
+        with TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "owner_iso.sqlite3"
+            storage = ServiceStorage(db_path, thread_ttl_hours=168, clock=clock)
+            try:
+                started = storage.start_turn(
+                    "thr-a-1",
+                    owner_token_hash=owner_a,
+                    question="HMM 2024년 매출액은 얼마인가요?",
+                    run_id="run-a-1",
+                    is_running=True,
+                )
+                self.assertEqual(started["turn_index"], 1)
+                self.assertTrue(storage.thread_exists("thr-a-1"))
+                self.assertTrue(storage.is_thread_owned_by("thr-a-1", owner_a))
+                self.assertFalse(storage.is_thread_owned_by("thr-a-1", owner_b))
+
+                # 타 세션 소유자는 목록·조회·진단·삭제·이어쓰기 모두 차단되어야 한다.
+                self.assertEqual(storage.list_threads(owner_b), [])
+                self.assertIsNone(storage.get_thread("thr-a-1", owner_token_hash=owner_b))
+                self.assertIsNone(
+                    storage.get_thread_diagnostics("thr-a-1", owner_token_hash=owner_b)
+                )
+                self.assertFalse(storage.delete_thread("thr-a-1", owner_token_hash=owner_b))
+                with self.assertRaises(PermissionError):
+                    storage.start_turn(
+                        "thr-a-1",
+                        owner_token_hash=owner_b,
+                        question="타인 스레드 탈취 시도",
+                    )
+
+                # 본인 세션은 경량 목록에서 has_running_turn=True 및 turn_count=1을 확인한다.
+                list_a = storage.list_threads(owner_a)
+                self.assertEqual(len(list_a), 1)
+                self.assertEqual(list_a[0]["thread_id"], "thr-a-1")
+                self.assertEqual(list_a[0]["turn_count"], 1)
+                self.assertTrue(list_a[0]["has_running_turn"])
+                self.assertIn("HMM", list_a[0]["title"])
+
+                # 턴 마감 후 피드백 갱신 시 소유자 일치일 때만 반영되어야 한다.
+                trace_id = "d" * 32
+                storage.finalize_turn(
+                    "thr-a-1",
+                    started["turn_id"],
+                    owner_token_hash=owner_a,
+                    answer="10,147,727백만원입니다.",
+                    status="sufficient",
+                    trace_id=trace_id,
+                    model_version="v14",
+                    latency_ms=250.0,
+                    slot_state={"company": "HMM"},
+                    turn_history=[{"turn": 1}],
+                    diagnostics={"profile": "adaptive_crag", "trace_id": trace_id},
+                )
+                self.assertFalse(
+                    storage.update_turn_feedback(
+                        trace_id, "down", owner_token_hash=owner_b, thread_id="thr-a-1"
+                    )
+                )
+                self.assertTrue(
+                    storage.update_turn_feedback(
+                        trace_id, "up", owner_token_hash=owner_a, thread_id="thr-a-1"
+                    )
+                )
+                detail = storage.get_thread("thr-a-1", owner_token_hash=owner_a)
+                self.assertIsNotNone(detail)
+                assert detail is not None
+                self.assertEqual(detail["turns"][0]["feedback_rating"], "up")
+                self.assertFalse(detail["turns"][0]["running"])
+                self.assertEqual(detail["turns"][0]["model_version"], "v14")
+                self.assertEqual(detail["turns"][0]["latency_ms"], 250.0)
+
+                # 본인 삭제 시 FK ON DELETE CASCADE로 thread_turns까지 함께 제거되어야 한다.
+                self.assertTrue(storage.delete_thread("thr-a-1", owner_token_hash=owner_a))
+                with sqlite3.connect(db_path) as conn:
+                    remaining_turns = conn.execute(
+                        "SELECT COUNT(*) FROM thread_turns WHERE thread_id = ?",
+                        ("thr-a-1",),
+                    ).fetchone()[0]
+                self.assertEqual(remaining_turns, 0)
+            finally:
+                storage.close()
+
+    def test_max_threads_per_session_cap_and_sliding_seven_day_ttl(self) -> None:
+        """세션당 24개 상한 초과 시 가장 오래된 스레드만 정리되고 슬라이딩 7일 TTL이 연장되어야 한다."""
+        clock = _FakeClock()
+        owner_a = hash_session_token("cap-owner-a")
+        owner_b = hash_session_token("cap-owner-b")
+
+        with TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "cap_ttl.sqlite3"
+            storage = ServiceStorage(
+                db_path,
+                thread_ttl_hours=168,
+                max_threads_per_session=24,
+                clock=clock,
+            )
+            try:
+                # 타 세션 스레드 1개 생성 (owner_a 정리 시 영향받지 않아야 한다)
+                storage.start_turn("thr-b-keep", owner_token_hash=owner_b, question="삼성전자 매출")
+
+                # owner_a에 25개 스레드를 순차 생성한다.
+                for idx in range(1, 26):
+                    clock.advance(10.0)
+                    storage.start_turn(
+                        f"thr-a-{idx:02d}",
+                        owner_token_hash=owner_a,
+                        question=f"질문 {idx}",
+                    )
+
+                list_a = storage.list_threads(owner_a)
+                self.assertEqual(len(list_a), 24)
+                ids_a = [item["thread_id"] for item in list_a]
+                self.assertNotIn("thr-a-01", ids_a)
+                self.assertIn("thr-a-02", ids_a)
+                self.assertIn("thr-a-25", ids_a)
+                self.assertTrue(storage.is_thread_owned_by("thr-b-keep", owner_b))
+
+                # 6일(144시간) 경과 후 thr-a-25에 새 턴 추가 -> 슬라이딩 7일 연장
+                clock.advance(144 * 3600)
+                storage.start_turn("thr-a-25", owner_token_hash=owner_a, question="후속 질문")
+
+                # 추가 2일(48시간, 총 8일) 경과 -> thr-a-02는 만료, thr-a-25는 유지
+                clock.advance(48 * 3600)
+                self.assertIsNone(storage.get_thread("thr-a-02", owner_token_hash=owner_a))
+                self.assertIsNotNone(storage.get_thread("thr-a-25", owner_token_hash=owner_a))
+            finally:
+                storage.close()
+
+    def test_retry_turn_id_in_place_upsert_and_diagnostics_select_isolation(self) -> None:
+        """retry_turn_id 제자리 갱신과 일반 조회(list_threads/get_thread)의 diagnostics_json 컬럼 격리를 검증한다."""
+        clock = _FakeClock()
+        owner = hash_session_token("retry-owner")
+
+        with TemporaryDirectory() as tmp:
+            storage = ServiceStorage(Path(tmp) / "retry_diag.sqlite3", clock=clock)
+            try:
+                t1 = storage.start_turn(
+                    "thr-retry",
+                    owner_token_hash=owner,
+                    question="첫 번째 질문",
+                    turn_id="turn-1",
+                    run_id="run-1",
+                )
+                storage.finalize_turn(
+                    "thr-retry",
+                    t1["turn_id"],
+                    owner_token_hash=owner,
+                    answer="초기 실패 응답",
+                    status="model_call_failed",
+                    trace_id="1" * 32,
+                    error_code="timeout",
+                    error_message="시간 초과",
+                    diagnostics={"profile": "bm25_top3", "trace_id": "1" * 32},
+                )
+                t2 = storage.start_turn(
+                    "thr-retry",
+                    owner_token_hash=owner,
+                    question="두 번째 질문",
+                    turn_id="turn-2",
+                    run_id="run-2",
+                )
+                storage.finalize_turn(
+                    "thr-retry",
+                    t2["turn_id"],
+                    owner_token_hash=owner,
+                    answer="두 번째 답변",
+                    status="sufficient",
+                    trace_id="2" * 32,
+                    diagnostics={"profile": "bm25_top3", "trace_id": "2" * 32},
+                )
+
+                # turn-1 제자리 재시도: turn_index=1 유지, 전체 턴 수 2 유지, 오류·진단 초기화
+                retried = storage.start_turn(
+                    "thr-retry",
+                    owner_token_hash=owner,
+                    question="첫 번째 질문 재시도",
+                    retry_turn_id="turn-1",
+                    run_id="run-1-retry",
+                    is_running=True,
+                )
+                self.assertEqual(retried["turn_id"], "turn-1")
+                self.assertEqual(retried["turn_index"], 1)
+
+                mid_state = storage.get_thread("thr-retry", owner_token_hash=owner)
+                self.assertIsNotNone(mid_state)
+                assert mid_state is not None
+                self.assertEqual(len(mid_state["turns"]), 2)
+                self.assertEqual(mid_state["turns"][0]["turn_id"], "turn-1")
+                self.assertEqual(mid_state["turns"][0]["turn_index"], 1)
+                self.assertTrue(mid_state["turns"][0]["running"])
+                self.assertIsNone(mid_state["turns"][0]["error_code"])
+
+                # 다른 스레드에서 타 스레드 turn_id로 재시도는 차단되어야 한다.
+                storage.start_turn("thr-other", owner_token_hash=owner, question="다른 대화")
+                with self.assertRaises(PermissionError):
+                    storage.start_turn(
+                        "thr-other",
+                        owner_token_hash=owner,
+                        question="타 스레드 턴 재시도",
+                        retry_turn_id="turn-1",
+                    )
+
+                storage.finalize_turn(
+                    "thr-retry",
+                    "turn-1",
+                    owner_token_hash=owner,
+                    answer="재시도 성공 답변",
+                    status="sufficient",
+                    trace_id="3" * 32,
+                    diagnostics={"profile": "bm25_top3", "trace_id": "3" * 32},
+                )
+
+                # SQL 추적으로 list_threads와 get_thread가 diagnostics_json을 절대 SELECT하지 않음을 검증한다.
+                executed_sql: list[str] = []
+                storage._conn.set_trace_callback(executed_sql.append)
+                try:
+                    listed = storage.list_threads(owner)
+                    fetched = storage.get_thread("thr-retry", owner_token_hash=owner)
+                finally:
+                    storage._conn.set_trace_callback(None)
+
+                self.assertTrue(listed)
+                self.assertIsNotNone(fetched)
+                for sql in executed_sql:
+                    self.assertNotIn("diagnostics_json", sql.lower())
+                assert fetched is not None
+                for turn in fetched["turns"]:
+                    self.assertNotIn("diagnostics", turn)
+                    self.assertNotIn("diagnostics_json", turn)
+
+                # 전용 진단 조회에서는 재시도 후 유효한 trace_id 진단만 반환되어야 한다.
+                diags = storage.get_thread_diagnostics("thr-retry", owner_token_hash=owner)
+                self.assertIsNotNone(diags)
+                assert diags is not None
+                self.assertEqual(set(diags["diagnostics_by_trace"].keys()), {"3" * 32, "2" * 32})
+            finally:
+                storage.close()
+
+    def test_reconcile_orphaned_running_turns_and_cancelled_turn_isolation(self) -> None:
+        """활성 Run이 없는 고아 running 턴만 자동 중단 마감되고, 취소 턴은 슬롯·진단을 오염시키지 않아야 한다."""
+        clock = _FakeClock()
+        owner = hash_session_token("orphan-owner")
+
+        with TemporaryDirectory() as tmp:
+            storage = ServiceStorage(Path(tmp) / "orphan.sqlite3", clock=clock)
+            try:
+                t1 = storage.start_turn(
+                    "thr-orphan",
+                    owner_token_hash=owner,
+                    question="질문 1",
+                    run_id="run-dead",
+                    is_running=True,
+                )
+                t2 = storage.start_turn(
+                    "thr-orphan",
+                    owner_token_hash=owner,
+                    question="질문 2",
+                    run_id="run-live",
+                    is_running=True,
+                )
+                reconciled = storage.reconcile_orphaned_running_turns("thr-orphan", {"run-live"})
+                self.assertEqual(reconciled, 1)
+
+                detail = storage.get_thread("thr-orphan", owner_token_hash=owner)
+                self.assertIsNotNone(detail)
+                assert detail is not None
+                turns_by_id = {t["turn_id"]: t for t in detail["turns"]}
+                self.assertFalse(turns_by_id[t1["turn_id"]]["running"])
+                self.assertTrue(turns_by_id[t1["turn_id"]]["cancelled"])
+                self.assertEqual(turns_by_id[t1["turn_id"]]["status"], "model_call_failed")
+                self.assertEqual(turns_by_id[t1["turn_id"]]["error_code"], "run_interrupted")
+                self.assertTrue(turns_by_id[t2["turn_id"]]["running"])
+                self.assertFalse(turns_by_id[t2["turn_id"]]["cancelled"])
+
+                # 취소 마감 시 부분 답변은 보존하되 슬롯·히스토리·진단은 오염시키지 않아야 한다.
+                storage.finalize_turn(
+                    "thr-orphan",
+                    t2["turn_id"],
+                    owner_token_hash=owner,
+                    answer="부분 생성 답변",
+                    status="sufficient",
+                    trace_id="9" * 32,
+                    cancelled=True,
+                    diagnostics={"profile": "bm25_top3", "trace_id": "9" * 32},
+                )
+                after_cancel = storage.get_thread("thr-orphan", owner_token_hash=owner)
+                assert after_cancel is not None
+                t2_after = next(t for t in after_cancel["turns"] if t["turn_id"] == t2["turn_id"])
+                self.assertFalse(t2_after["running"])
+                self.assertTrue(t2_after["cancelled"])
+                self.assertEqual(t2_after["answer"], "부분 생성 답변")
+                self.assertEqual(after_cancel["slot_state"], {})
+                self.assertEqual(after_cancel["turn_history"], [])
+
+                diags = storage.get_thread_diagnostics("thr-orphan", owner_token_hash=owner)
+                assert diags is not None
+                self.assertEqual(diags["diagnostics_by_trace"], {})
             finally:
                 storage.close()
 

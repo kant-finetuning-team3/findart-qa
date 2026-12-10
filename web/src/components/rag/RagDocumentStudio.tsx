@@ -11,6 +11,7 @@ import {
   ArrowRight,
   Bold,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Eye,
@@ -30,8 +31,8 @@ import {
 } from "lucide-react";
 import { RagMarkdown } from "./RagMarkdown";
 import {
+  extractDistinctSectionPreview,
   formatDocumentCountLabel,
-  formatDocumentSummaryPreview,
   resolveStudioViewForInitialDocId,
   type StudioViewState,
 } from "./docClient";
@@ -249,7 +250,7 @@ export function RagDocumentStudio({
 
   const editorTextareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const studioTopRef = useRef<HTMLDivElement>(null);
+  const studioTopRef = useRef<HTMLElement>(null);
   const onQueryChangeRef = useRef(onQueryChange);
   onQueryChangeRef.current = onQueryChange;
   const onFetchDocDetailRef = useRef(onFetchDocDetail);
@@ -830,29 +831,30 @@ export function RagDocumentStudio({
   );
 
   return (
-    <div
+    <main
       ref={studioTopRef}
+      aria-label="문서 목록 및 편집"
       data-rag-theme-scope=""
       className="flex-1 overflow-y-auto text-slate-900 dark:text-[#e6edf3]"
       style={studioScopeStyle}
     >
       <div
-        className={`mx-auto w-full px-4 py-7 sm:px-8 sm:py-9 ${
+        className={`mx-auto w-full px-4 py-5 sm:px-6 sm:py-6 ${
           isWide ? "max-w-[1400px]" : "max-w-[1080px]"
         }`}
       >
         {/* 상단 문맥 헤더 */}
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-          <div className="grid min-w-0 gap-1">
-            <p className="text-xs font-bold tracking-wide" style={{ color: "var(--rag-accent)" }}>
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="grid min-w-0 gap-0.5">
+            <p className="text-[11px] font-semibold tracking-wide" style={{ color: "var(--rag-accent)" }}>
               {copy.eyebrow}
             </p>
             {view.kind === "read" ? (
-              <p className="text-sm font-semibold text-slate-700 dark:text-[#cbd5e1]">
+              <p className="text-[13px] font-semibold text-slate-700 dark:text-[#cbd5e1]">
                 {copy.detailFallbackTitle}
               </p>
             ) : (
-              <h1 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-[#f1f5f9]">
+              <h1 className="text-xl font-semibold tracking-tight text-slate-950 dark:text-[#f1f5f9]">
                 {view.kind === "list"
                   ? copy.listTitle
                   : view.kind === "feedback"
@@ -863,7 +865,7 @@ export function RagDocumentStudio({
               </h1>
             )}
             {view.kind === "list" || view.kind === "feedback" ? (
-              <p className="text-sm text-slate-600 dark:text-[#94a3b8]">{copy.listDescription}</p>
+              <p className="text-[13px] text-slate-600 dark:text-[#94a3b8]">{copy.listDescription}</p>
             ) : null}
           </div>
 
@@ -876,7 +878,7 @@ export function RagDocumentStudio({
                   setConfirmingAction(null);
                   setView({ kind: "list" });
                 }}
-                className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-400 hover:bg-slate-50 dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:hover:border-[#475d75] dark:hover:bg-[#1e2b3a]"
+                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-400 hover:bg-slate-50 dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:hover:border-[#475d75] dark:hover:bg-[#1e2b3a]"
               >
                 <ArrowLeft className="size-3.5" aria-hidden="true" />
                 <span>{copy.backToListLabel}</span>
@@ -887,7 +889,7 @@ export function RagDocumentStudio({
               <button
                 type="button"
                 onClick={onRequestUnlockWrite}
-                className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-400 hover:bg-slate-50 dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:hover:border-[#475d75] dark:hover:bg-[#1e2b3a]"
+                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-400 hover:bg-slate-50 dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:hover:border-[#475d75] dark:hover:bg-[#1e2b3a]"
               >
                 <LockOpen className="size-3.5" aria-hidden="true" />
                 <span>{copy.unlockWriteLabel}</span>
@@ -898,7 +900,7 @@ export function RagDocumentStudio({
               <button
                 type="button"
                 onClick={onLockWrite}
-                className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-400 hover:bg-slate-50 dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:hover:border-[#475d75] dark:hover:bg-[#1e2b3a]"
+                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-400 hover:bg-slate-50 dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:hover:border-[#475d75] dark:hover:bg-[#1e2b3a]"
               >
                 <Lock className="size-3.5" aria-hidden="true" />
                 <span>편집 잠금</span>
@@ -912,7 +914,7 @@ export function RagDocumentStudio({
                   disabled={busy}
                   onClick={() => openCreate()}
                   style={{ backgroundColor: "var(--rag-accent-fill)" }}
-                  className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl px-4 text-xs font-semibold text-white transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold text-white transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <FilePlus2 className="size-3.5" aria-hidden="true" />
                   <span>{copy.createButtonLabel}</span>
@@ -922,7 +924,7 @@ export function RagDocumentStudio({
                     type="button"
                     disabled={busy}
                     onClick={() => setConfirmingAction({ kind: "reset" })}
-                    className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-400 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:hover:border-[#475d75] dark:hover:bg-[#1e2b3a]"
+                    className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-400 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:hover:border-[#475d75] dark:hover:bg-[#1e2b3a]"
                   >
                     <RotateCcw className="size-3.5" aria-hidden="true" />
                     <span>{copy.resetButtonLabel}</span>
@@ -934,7 +936,7 @@ export function RagDocumentStudio({
             <button
               type="button"
               onClick={() => onBackToChat()}
-              className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-800 transition-colors hover:border-slate-400 hover:bg-slate-50 dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:hover:border-[#475d75] dark:hover:bg-[#1e2b3a]"
+              className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 transition-colors hover:border-slate-400 hover:bg-slate-50 dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:hover:border-[#475d75] dark:hover:bg-[#1e2b3a]"
             >
               <span>{copy.backToChatLabel}</span>
               <ArrowRight className="size-3.5" aria-hidden="true" />
@@ -1086,12 +1088,12 @@ export function RagDocumentStudio({
 
         {/* VIEW 1: 문서 목록 (데스크톱 테이블 + 모바일 카드 리스트) */}
         {view.kind === "list" ? (
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:p-7 dark:border-[#243242] dark:bg-[#111922]">
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs sm:p-5 dark:border-[#243242] dark:bg-[#111922]">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                 <div className="relative w-full min-w-[200px] sm:max-w-md sm:flex-1">
                   <Search
-                    className="pointer-events-none absolute left-3 top-3 size-4 text-slate-400 dark:text-[#8b9cb0]"
+                    className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-slate-400 dark:text-[#8b9cb0]"
                     aria-hidden="true"
                   />
                   <input
@@ -1103,40 +1105,52 @@ export function RagDocumentStudio({
                     }}
                     placeholder={copy.searchPlaceholder}
                     aria-label="등록 문서 검색"
-                    className="min-h-10 w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-primary)] dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:placeholder:text-[#7d90a6]"
+                    className="h-9 w-full rounded-lg border border-slate-300 bg-white pl-8.5 pr-3 text-[13px] text-slate-900 placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-primary)] dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:placeholder:text-[#7d90a6]"
                   />
                 </div>
                 {normalizedCategories.length > 1 ? (
+                  <div className="relative w-full sm:w-auto sm:max-w-[220px]">
+                    <select
+                      aria-label={copy.categoryFilterLabel}
+                      value={categoryFilter}
+                      onChange={(e) => {
+                        setCategoryFilter(e.target.value);
+                        if (!isServerPaged) setClientPageOffset(0);
+                      }}
+                      className="h-9 w-full max-w-full cursor-pointer appearance-none truncate rounded-lg border border-slate-300 bg-white py-1.5 pl-3 pr-8 text-[13px] leading-normal text-slate-800 hover:border-slate-400 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-primary)] dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:hover:border-[#475d75] dark:hover:bg-[#1e2b3a]"
+                    >
+                      <option value="전체">{copy.categoryAllLabel}</option>
+                      {normalizedCategories.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown
+                      className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-slate-500 dark:text-[#94a3b8]"
+                      aria-hidden="true"
+                    />
+                  </div>
+                ) : null}
+                <div className="relative w-full sm:w-auto sm:max-w-[220px]">
                   <select
-                    aria-label={copy.categoryFilterLabel}
-                    value={categoryFilter}
+                    aria-label="게시 상태 필터"
+                    value={statusFilter}
                     onChange={(e) => {
-                      setCategoryFilter(e.target.value);
+                      setStatusFilter(e.target.value as RagDocStatus | "all");
                       if (!isServerPaged) setClientPageOffset(0);
                     }}
-                    className="h-10 w-full max-w-full cursor-pointer truncate rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-800 hover:border-slate-400 hover:bg-slate-50 sm:w-auto sm:max-w-[220px] dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:hover:border-[#475d75] dark:hover:bg-[#1e2b3a]"
+                    className="h-9 w-full max-w-full cursor-pointer appearance-none truncate rounded-lg border border-slate-300 bg-white py-1.5 pl-3 pr-8 text-[13px] leading-normal text-slate-800 hover:border-slate-400 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-primary)] dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:hover:border-[#475d75] dark:hover:bg-[#1e2b3a]"
                   >
-                    <option value="전체">{copy.categoryAllLabel}</option>
-                    {normalizedCategories.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
+                    <option value="all">{copy.statusAllLabel}</option>
+                    <option value="published">{copy.publishedLabel}</option>
+                    <option value="withdrawn">{copy.withdrawnLabel}</option>
                   </select>
-                ) : null}
-                <select
-                  aria-label="게시 상태 필터"
-                  value={statusFilter}
-                  onChange={(e) => {
-                    setStatusFilter(e.target.value as RagDocStatus | "all");
-                    if (!isServerPaged) setClientPageOffset(0);
-                  }}
-                  className="h-10 w-full max-w-full cursor-pointer truncate rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-800 hover:border-slate-400 hover:bg-slate-50 sm:w-auto sm:max-w-[220px] dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:hover:border-[#475d75] dark:hover:bg-[#1e2b3a]"
-                >
-                  <option value="all">{copy.statusAllLabel}</option>
-                  <option value="published">{copy.publishedLabel}</option>
-                  <option value="withdrawn">{copy.withdrawnLabel}</option>
-                </select>
+                  <ChevronDown
+                    className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-slate-500 dark:text-[#94a3b8]"
+                    aria-hidden="true"
+                  />
+                </div>
                 {extraToolbarFilters}
               </div>
               <p className="shrink-0 text-xs tabular-nums text-slate-500 dark:text-[#94a3b8]">
@@ -1151,28 +1165,28 @@ export function RagDocumentStudio({
 
             {/* 데스크톱 테이블 뷰 */}
             <div className="hidden overflow-x-auto md:block">
-              <table className="w-full border-collapse text-left text-sm">
+              <table className="w-full border-collapse text-left text-[14px]">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-500 dark:border-[#243242] dark:bg-[#16202b] dark:text-[#94a3b8]">
-                    <th scope="col" className="whitespace-nowrap px-3.5 py-3">
+                    <th scope="col" className="whitespace-nowrap px-3 py-2.5">
                       {copy.titleFieldLabel}
                     </th>
-                    <th scope="col" className="whitespace-nowrap px-3.5 py-3">
+                    <th scope="col" className="whitespace-nowrap px-3 py-2.5">
                       {copy.categoryFieldLabel}
                     </th>
                     {listMetadataFields.map((field) => (
-                      <th key={field.key} scope="col" className="whitespace-nowrap px-3.5 py-3">
+                      <th key={field.key} scope="col" className="whitespace-nowrap px-3 py-2.5">
                         {field.label}
                       </th>
                     ))}
-                    <th scope="col" className="whitespace-nowrap px-3.5 py-3">
+                    <th scope="col" className="whitespace-nowrap px-3 py-2.5">
                       답변 사용
                     </th>
-                    <th scope="col" className="whitespace-nowrap px-3.5 py-3">
+                    <th scope="col" className="whitespace-nowrap px-3 py-2.5">
                       최근 갱신
                     </th>
                     {canManage ? (
-                      <th scope="col" className="whitespace-nowrap px-3.5 py-3 text-right">
+                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-right">
                         관리
                       </th>
                     ) : null}
@@ -1199,7 +1213,7 @@ export function RagDocumentStudio({
                     </tr>
                   ) : (
                     visibleItems.map((item) => {
-                      const previewSummary = formatDocumentSummaryPreview(item.summary);
+                      const sectionPreview = extractDistinctSectionPreview(item);
                       return (
                         <tr
                           key={item.id}
@@ -1207,7 +1221,7 @@ export function RagDocumentStudio({
                         >
                           <th
                             scope="row"
-                            className="min-w-[220px] px-3.5 py-4 font-semibold text-slate-900 dark:text-[#e6edf3]"
+                            className="min-w-[220px] px-3 py-3 font-semibold text-slate-900 dark:text-[#e6edf3]"
                           >
                             <button
                               type="button"
@@ -1217,20 +1231,27 @@ export function RagDocumentStudio({
                                 setView({ kind: "read", docId: item.id });
                               }}
                               style={{ color: "var(--rag-accent)" }}
-                              className="cursor-pointer rounded text-left font-semibold underline decoration-transparent underline-offset-4 transition-colors hover:bg-slate-100 hover:decoration-current dark:hover:bg-[#1c2938]"
+                              className="cursor-pointer rounded text-left text-[14px] font-semibold underline decoration-transparent underline-offset-4 transition-colors hover:bg-slate-100 hover:decoration-current dark:hover:bg-[#1c2938]"
                             >
                               {item.title}
                             </button>
-                            <p className="mt-1 line-clamp-1 text-xs font-normal text-slate-500 dark:text-[#94a3b8]">
+                            {sectionPreview ? (
+                              <p
+                                className="mt-1 line-clamp-1 text-xs font-medium text-slate-700 dark:text-[#cbd5e1]"
+                                title={sectionPreview}
+                              >
+                                {sectionPreview}
+                              </p>
+                            ) : null}
+                            <p className="mt-0.5 line-clamp-1 text-[11px] font-normal text-slate-500 dark:text-[#94a3b8]">
                               {item.version}
                               {typeof item.sectionCount === "number" && item.sectionCount > 0
                                 ? ` · ${item.sectionCount}개 항목`
                                 : ""}
-                              {previewSummary ? ` · ${previewSummary}` : ""}
                             </p>
                           </th>
                           <td
-                            className="max-w-[200px] truncate px-3.5 py-4 text-xs text-slate-700 dark:text-[#cbd5e1]"
+                            className="max-w-[200px] truncate px-3 py-3 text-xs text-slate-700 dark:text-[#cbd5e1]"
                             title={item.category}
                           >
                             {item.category}
@@ -1238,14 +1259,14 @@ export function RagDocumentStudio({
                           {listMetadataFields.map((field) => (
                             <td
                               key={field.key}
-                              className="whitespace-nowrap px-3.5 py-4 text-xs text-slate-700 dark:text-[#cbd5e1]"
+                              className="whitespace-nowrap px-3 py-3 text-xs text-slate-700 dark:text-[#cbd5e1]"
                             >
                               {readMetadataValue(item, field.key) || "-"}
                             </td>
                           ))}
-                          <td className="whitespace-nowrap px-3.5 py-4">
+                          <td className="whitespace-nowrap px-3 py-3">
                             <span
-                              className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${
+                              className={`inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ${
                                 item.status === "published"
                                   ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300"
                                   : "bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300"
@@ -1256,11 +1277,11 @@ export function RagDocumentStudio({
                                 : copy.withdrawnLabel}
                             </span>
                           </td>
-                          <td className="whitespace-nowrap px-3.5 py-4 text-xs tabular-nums text-slate-500 dark:text-[#94a3b8]">
+                          <td className="whitespace-nowrap px-3 py-3 text-xs tabular-nums text-slate-500 dark:text-[#94a3b8]">
                             {item.updated || "-"}
                           </td>
                           {canManage ? (
-                            <td className="whitespace-nowrap px-3.5 py-4 text-right">
+                            <td className="whitespace-nowrap px-3 py-3 text-right">
                               <button
                                 type="button"
                                 disabled={busy}
@@ -1291,13 +1312,13 @@ export function RagDocumentStudio({
                   {copy.emptyListMessage}
                 </div>
               ) : (
-                <ul className="grid gap-3" aria-label={copy.listTitle}>
+                <ul className="grid gap-2.5" aria-label={copy.listTitle}>
                   {visibleItems.map((item) => {
-                    const previewSummary = formatDocumentSummaryPreview(item.summary);
+                    const sectionPreview = extractDistinctSectionPreview(item);
                     return (
                       <li
                         key={item.id}
-                        className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 dark:border-[#243242] dark:bg-[#16202b]/60"
+                        className="min-w-0 rounded-xl border border-slate-200 bg-white p-3.5 dark:border-[#243242] dark:bg-[#16202b]/60"
                       >
                         <div className="flex min-w-0 items-start justify-between gap-2">
                           <button
@@ -1308,12 +1329,12 @@ export function RagDocumentStudio({
                               setView({ kind: "read", docId: item.id });
                             }}
                             style={{ color: "var(--rag-accent)" }}
-                            className="min-w-0 flex-1 cursor-pointer rounded text-left text-sm font-semibold underline decoration-transparent underline-offset-4 transition-colors hover:bg-slate-100 hover:decoration-current dark:hover:bg-[#1c2938]"
+                            className="min-w-0 flex-1 cursor-pointer rounded text-left text-[14px] font-semibold underline decoration-transparent underline-offset-4 transition-colors hover:bg-slate-100 hover:decoration-current dark:hover:bg-[#1c2938]"
                           >
                             {item.title}
                           </button>
                           <span
-                            className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                            className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ${
                               item.status === "published"
                                 ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300"
                                 : "bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300"
@@ -1324,12 +1345,19 @@ export function RagDocumentStudio({
                               : copy.withdrawnLabel}
                           </span>
                         </div>
-                        <p className="mt-1.5 line-clamp-1 text-xs text-slate-500 dark:text-[#94a3b8]">
+                        {sectionPreview ? (
+                          <p
+                            className="mt-1 line-clamp-1 text-xs font-medium text-slate-700 dark:text-[#cbd5e1]"
+                            title={sectionPreview}
+                          >
+                            {sectionPreview}
+                          </p>
+                        ) : null}
+                        <p className="mt-0.5 line-clamp-1 text-[11px] text-slate-500 dark:text-[#94a3b8]">
                           {item.version}
                           {typeof item.sectionCount === "number" && item.sectionCount > 0
                             ? ` · ${item.sectionCount}개 항목`
                             : ""}
-                          {previewSummary ? ` · ${previewSummary}` : ""}
                         </p>
                         <div className="mt-2.5 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600 dark:text-[#94a3b8]">
                           <span
@@ -1486,26 +1514,32 @@ export function RagDocumentStudio({
                           </button>
                           {allListItems.length > 0 ? (
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <select
-                                aria-label="보완할 기존 문서 선택"
-                                value={
-                                  targetDocByFeedback[item.id] ??
-                                  resolveSuggestedDocId(item.question)
-                                }
-                                onChange={(e) =>
-                                  setTargetDocByFeedback((prev) => ({
-                                    ...prev,
-                                    [item.id]: e.target.value,
-                                  }))
-                                }
-                                className="h-8 max-w-[175px] cursor-pointer truncate rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-700 hover:border-slate-400 hover:bg-slate-50 dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:hover:border-[#475d75] dark:hover:bg-[#1e2b3a]"
-                              >
-                                {allListItems.map((doc) => (
-                                  <option key={doc.id} value={doc.id}>
-                                    {doc.title}
-                                  </option>
-                                ))}
-                              </select>
+                              <div className="relative max-w-[185px]">
+                                <select
+                                  aria-label="보완할 기존 문서 선택"
+                                  value={
+                                    targetDocByFeedback[item.id] ??
+                                    resolveSuggestedDocId(item.question)
+                                  }
+                                  onChange={(e) =>
+                                    setTargetDocByFeedback((prev) => ({
+                                      ...prev,
+                                      [item.id]: e.target.value,
+                                    }))
+                                  }
+                                  className="h-8 w-full max-w-[185px] cursor-pointer appearance-none truncate rounded-lg border border-slate-300 bg-white py-1.5 pl-2.5 pr-7 text-xs leading-normal text-slate-700 hover:border-slate-400 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-primary)] dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:hover:border-[#475d75] dark:hover:bg-[#1e2b3a]"
+                                >
+                                  {allListItems.map((doc) => (
+                                    <option key={doc.id} value={doc.id}>
+                                      {doc.title}
+                                    </option>
+                                  ))}
+                                </select>
+                                <ChevronDown
+                                  className="pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 text-slate-500 dark:text-[#94a3b8]"
+                                  aria-hidden="true"
+                                />
+                              </div>
                               <button
                                 type="button"
                                 onClick={() => {
@@ -1547,12 +1581,12 @@ export function RagDocumentStudio({
               문서 원문을 불러오고 있습니다…
             </div>
           ) : activeDoc ? (
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:p-7 dark:border-[#243242] dark:bg-[#111922]">
-              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-5 dark:border-[#243242]">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs sm:p-6 dark:border-[#243242] dark:bg-[#111922]">
+              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-4 dark:border-[#243242]">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span
-                      className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                      className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ${
                         activeDoc.status === "published"
                           ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300"
                           : "bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300"
@@ -1567,7 +1601,7 @@ export function RagDocumentStudio({
                       {activeDoc.updated ? ` · 갱신 ${activeDoc.updated}` : ""}
                     </span>
                   </div>
-                  <h1 className="mt-2 text-xl font-bold tracking-tight text-slate-950 sm:text-2xl dark:text-[#f1f5f9]">
+                  <h1 className="mt-1.5 text-lg font-semibold tracking-tight text-slate-950 sm:text-xl dark:text-[#f1f5f9]">
                     {activeDoc.title}
                   </h1>
                 </div>
@@ -1583,7 +1617,7 @@ export function RagDocumentStudio({
                       )
                     }
                     style={{ backgroundColor: "var(--rag-accent-fill)" }}
-                    className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl px-4 text-xs font-semibold text-white transition-colors hover:opacity-90"
+                    className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold text-white transition-colors hover:opacity-90"
                   >
                     <MessageSquare className="size-3.5" aria-hidden="true" />
                     <span>{copy.askAboutDocLabel}</span>
@@ -1595,7 +1629,7 @@ export function RagDocumentStudio({
                         type="button"
                         disabled={busy}
                         onClick={() => openEdit(activeDoc)}
-                        className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-800 transition-colors hover:border-slate-400 hover:bg-slate-50 disabled:opacity-50 dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:hover:border-[#475d75] dark:hover:bg-[#1e2b3a]"
+                        className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 transition-colors hover:border-slate-400 hover:bg-slate-50 disabled:opacity-50 dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:hover:border-[#475d75] dark:hover:bg-[#1e2b3a]"
                       >
                         <FilePenLine className="size-3.5" aria-hidden="true" />
                         <span>본문 편집</span>
@@ -1604,7 +1638,7 @@ export function RagDocumentStudio({
                         type="button"
                         disabled={busy}
                         onClick={() => void handleToggleStatus(activeDoc)}
-                        className={`inline-flex min-h-10 cursor-pointer items-center rounded-xl border px-3.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                        className={`inline-flex min-h-9 cursor-pointer items-center rounded-lg border px-3 text-xs font-semibold transition-colors disabled:opacity-50 ${
                           activeDoc.status === "published"
                             ? "border-amber-300 bg-white text-amber-900 hover:bg-amber-50 dark:border-amber-500/35 dark:bg-[#16202b] dark:text-amber-300 dark:hover:bg-amber-500/15"
                             : "border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/25"
@@ -1617,7 +1651,7 @@ export function RagDocumentStudio({
                           type="button"
                           disabled={busy}
                           onClick={() => setConfirmingAction({ kind: "delete", doc: activeDoc })}
-                          className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-xl border border-red-200 bg-white px-3 text-xs font-semibold text-red-700 transition-colors hover:border-red-300 hover:bg-red-50 disabled:opacity-50 dark:border-red-500/35 dark:bg-[#16202b] dark:text-red-300 dark:hover:border-red-400/50 dark:hover:bg-red-500/15"
+                          className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-lg border border-red-200 bg-white px-3 text-xs font-semibold text-red-700 transition-colors hover:border-red-300 hover:bg-red-50 disabled:opacity-50 dark:border-red-500/35 dark:bg-[#16202b] dark:text-red-300 dark:hover:border-red-400/50 dark:hover:bg-red-500/15"
                         >
                           {activeDoc.isCustom ? (
                             <>
@@ -1712,7 +1746,7 @@ export function RagDocumentStudio({
             onSubmit={view.kind === "edit" ? handleSubmitEdit : handleSubmitCreate}
             className="grid min-w-0 gap-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:p-6 dark:border-[#243242] dark:bg-[#111922]"
           >
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid gap-3.5 sm:grid-cols-3">
               <label className="grid gap-1.5 text-xs font-semibold text-slate-700 sm:col-span-2 dark:text-[#cbd5e1]">
                 <span>{copy.titleFieldLabel} *</span>
                 <input
@@ -1720,23 +1754,29 @@ export function RagDocumentStudio({
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder={copy.titlePlaceholder}
-                  className="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm font-normal text-slate-900 placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-primary)] dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:placeholder:text-[#7d90a6]"
+                  className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-[13px] font-normal text-slate-900 placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-primary)] dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:placeholder:text-[#7d90a6]"
                 />
               </label>
 
               <label className="grid gap-1.5 text-xs font-semibold text-slate-700 dark:text-[#cbd5e1]">
                 <span>{copy.categoryFieldLabel}</span>
-                <select
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  className="h-10 cursor-pointer rounded-xl border border-slate-300 bg-white px-3 text-sm font-normal text-slate-900 hover:border-slate-400 hover:bg-slate-50 dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:hover:border-[#475d75] dark:hover:bg-[#1e2b3a]"
-                >
-                  {normalizedCategories.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
+                <div className="relative">
+                  <select
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    className="h-9 w-full cursor-pointer appearance-none rounded-lg border border-slate-300 bg-white py-1.5 pl-3 pr-8 text-[13px] font-normal leading-normal text-slate-900 hover:border-slate-400 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-primary)] dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:hover:border-[#475d75] dark:hover:bg-[#1e2b3a]"
+                  >
+                    {normalizedCategories.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown
+                    className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-slate-500 dark:text-[#94a3b8]"
+                    aria-hidden="true"
+                  />
+                </div>
               </label>
             </div>
 
@@ -1973,7 +2013,7 @@ export function RagDocumentStudio({
                       : { kind: "list" },
                   );
                 }}
-                className="inline-flex min-h-10 cursor-pointer items-center rounded-xl border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:hover:bg-[#1e2b3a]"
+                className="inline-flex min-h-9 cursor-pointer items-center rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:hover:bg-[#1e2b3a]"
               >
                 취소
               </button>
@@ -1981,7 +2021,7 @@ export function RagDocumentStudio({
                 type="submit"
                 disabled={busy}
                 style={{ backgroundColor: "var(--rag-accent-fill)" }}
-                className="inline-flex min-h-10 cursor-pointer items-center rounded-xl px-5 text-xs font-semibold text-white transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex min-h-9 cursor-pointer items-center rounded-lg px-4 text-xs font-semibold text-white transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {busy ? "저장 중…" : copy.saveButtonLabel}
               </button>
@@ -1989,6 +2029,6 @@ export function RagDocumentStudio({
           </form>
         ) : null}
       </div>
-    </div>
+    </main>
   );
 }

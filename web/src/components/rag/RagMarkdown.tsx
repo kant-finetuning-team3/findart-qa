@@ -414,7 +414,7 @@ function renderMarkdownBlock(
       return (
         <p
           key={key}
-          className={`leading-[1.75] text-slate-800 dark:text-[#e6edf3] ${baseTextSize}`}
+          className={`leading-[1.68] text-slate-800 dark:text-[#e6edf3] ${baseTextSize}`}
         >
           {renderInline(block.text, ctx, `${key}-p`)}
         </p>
@@ -670,7 +670,7 @@ export function RagMarkdown({
   }
 
   // 모드 3: 일반 채팅 메시지 렌더링
-  const chatTextSize = baseTextSize ?? "text-[15px]";
+  const chatTextSize = baseTextSize ?? "text-[14px]";
   const blocks = parseMarkdownBlocks(text, 1);
   return (
     <div className="space-y-3 break-words [overflow-wrap:anywhere]">

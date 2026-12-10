@@ -49,7 +49,6 @@ import {
 import { findSiblingCitations } from "./citationGrouping";
 import {
   clampSourcePanelWidth,
-  DEFAULT_SOURCE_PANEL_WIDTH,
   MAX_SOURCE_PANEL_WIDTH,
   MIN_SOURCE_PANEL_WIDTH,
 } from "./markdownParser";
@@ -102,6 +101,7 @@ export interface RagChatWorkspaceProps {
   isRunning: boolean;
   submitDisabled?: boolean;
   submitDisabledMessage?: string;
+  showTurnStatusBadge?: boolean;
   isSavingDoc?: boolean;
   enableDocumentManager?: boolean;
   enableThemeToggle?: boolean;
@@ -145,9 +145,13 @@ export interface RagChatWorkspaceProps {
   renderSourcePanel?: (params: RagSourcePanelRenderParams) => ReactNode;
 }
 
-const DEFAULT_SIDEBAR_WIDTH = 264;
-const MIN_SIDEBAR_WIDTH = 216;
+const DEFAULT_SIDEBAR_WIDTH = 240;
+const MIN_SIDEBAR_WIDTH = 200;
 const MAX_SIDEBAR_WIDTH = 440;
+const COMPACT_SOURCE_PANEL_WIDTH = 460;
+const THREE_PANE_MIN_WIDTH = 1440;
+const EMPTY_TEXTAREA_MIN_HEIGHT = 46;
+const DOCKED_TEXTAREA_MIN_HEIGHT = 30;
 const SIDEBAR_STORAGE_KEY = "orae:rag-sidebar-width";
 const SOURCE_PANEL_STORAGE_KEY = "rag-source-panel-width";
 const FEEDBACK_REASON_CHIPS = [
@@ -175,7 +179,7 @@ export function RagChatWorkspace({
   brandSubtitle = "기업 공시 도우미",
   brandMarkSrc,
   assistantName,
-  welcomeEyebrow = "기업 공시 길잡이",
+  welcomeEyebrow: _welcomeEyebrow = "기업 공시 길잡이",
   welcomeTitle = "무엇을 도와드릴까요?",
   welcomeDescription = "수록된 기업 공시 문서를 바탕으로 수치와 사실을 근거 원문과 함께 안내합니다.",
   scopeSummary,
@@ -192,6 +196,7 @@ export function RagChatWorkspace({
   isRunning,
   submitDisabled = false,
   submitDisabledMessage,
+  showTurnStatusBadge = false,
   isSavingDoc = false,
   enableDocumentManager = false,
   enableThemeToggle = true,
@@ -250,7 +255,7 @@ export function RagChatWorkspace({
     }
     onActiveViewChange?.(resolved, nextDocId);
   }
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(() => threads.length > 0);
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
   const [isResizingSidebar, setIsResizingSidebar] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -258,7 +263,7 @@ export function RagChatWorkspace({
   const [inputError, setInputError] = useState("");
   const [activeCitation, setActiveCitation] = useState<RagCitation | null>(null);
   const [activeCitationTurnId, setActiveCitationTurnId] = useState<string | null>(null);
-  const [sourcePanelWidth, setSourcePanelWidth] = useState(DEFAULT_SOURCE_PANEL_WIDTH);
+  const [sourcePanelWidth, setSourcePanelWidth] = useState(COMPACT_SOURCE_PANEL_WIDTH);
   const [isResizingSourcePanel, setIsResizingSourcePanel] = useState(false);
   const [viewportWidth, setViewportWidth] = useState<number | undefined>(undefined);
   const [showGuide, setShowGuide] = useState(false);
@@ -277,6 +282,10 @@ export function RagChatWorkspace({
   const composingRef = useRef(false);
   const resizeCleanupRef = useRef<(() => void) | null>(null);
   const sourceResizeCleanupRef = useRef<(() => void) | null>(null);
+  const userToggledSidebarRef = useRef(false);
+  const prevThreadCountRef = useRef(threads.length);
+  const prevHasActiveCitationRef = useRef(false);
+  const sidebarRestoreOnCitationCloseRef = useRef<boolean | null>(null);
 
   const isEmpty = turns.length === 0;
   const isSendDisabled = draft.trim().length === 0 || isRunning || submitDisabled;
@@ -285,10 +294,12 @@ export function RagChatWorkspace({
   useLayoutEffect(() => {
     const el = inputRef.current;
     if (!el) return;
+    const minHeight = isEmpty ? EMPTY_TEXTAREA_MIN_HEIGHT : DOCKED_TEXTAREA_MIN_HEIGHT;
+    const maxHeight = isEmpty ? 180 : 160;
     el.style.height = "auto";
-    el.style.height = `${Math.min(180, Math.max(54, el.scrollHeight))}px`;
-    el.style.overflowY = el.scrollHeight > 180 ? "auto" : "hidden";
-  }, [draft, mode]);
+    el.style.height = `${Math.min(maxHeight, Math.max(minHeight, el.scrollHeight))}px`;
+    el.style.overflowY = el.scrollHeight > maxHeight ? "auto" : "hidden";
+  }, [draft, mode, isEmpty]);
 
   useEffect(() => {
     if (!submitDisabled) {
@@ -432,6 +443,17 @@ export function RagChatWorkspace({
       return;
     }
     vp.scrollTo({ top: vp.scrollHeight, behavior: "smooth" });
+  }
+
+  function handleResetToNewChat() {
+    setMode("chat", null);
+    setActiveCitation(null);
+    setActiveCitationTurnId(null);
+    setMobileSidebarOpen(false);
+    setDraft("");
+    setInputError("");
+    onResetChat();
+    queueMicrotask(() => inputRef.current?.focus());
   }
 
   function submitDraft(rawText?: string) {
@@ -637,9 +659,54 @@ export function RagChatWorkspace({
     if (typeof window !== "undefined" && window.innerWidth < 1024) {
       setMobileSidebarOpen((v) => !v);
     } else {
+      userToggledSidebarRef.current = true;
+      sidebarRestoreOnCitationCloseRef.current = null;
       setSidebarOpen((v) => !v);
     }
   }
+
+  const hasActiveCitation = Boolean(activeCitation);
+
+  // 대화 0건에서 첫 대화가 생성/로드되면 수동 토글 이력이 없는 경우 사이드바를 자동 오픈한다.
+  useEffect(() => {
+    const prevCount = prevThreadCountRef.current;
+    prevThreadCountRef.current = threads.length;
+    if (prevCount === 0 && threads.length > 0 && !userToggledSidebarRef.current) {
+      const isNarrowThreePane =
+        hasActiveCitation &&
+        typeof window !== "undefined" &&
+        window.innerWidth >= 1024 &&
+        window.innerWidth < THREE_PANE_MIN_WIDTH;
+      if (isNarrowThreePane) {
+        sidebarRestoreOnCitationCloseRef.current = true;
+      } else {
+        setSidebarOpen(true);
+      }
+    }
+  }, [threads.length, hasActiveCitation]);
+
+  // 1024~1439px 구간에서 우측 원문 패널이 열리면 좌측 사이드바를 자동 접힘 처리하고 닫히면 복원한다.
+  useEffect(() => {
+    const wasOpen = prevHasActiveCitationRef.current;
+    prevHasActiveCitationRef.current = hasActiveCitation;
+
+    if (!wasOpen && hasActiveCitation) {
+      if (
+        typeof window !== "undefined" &&
+        window.innerWidth >= 1024 &&
+        window.innerWidth < THREE_PANE_MIN_WIDTH &&
+        sidebarOpen
+      ) {
+        sidebarRestoreOnCitationCloseRef.current = true;
+        setSidebarOpen(false);
+      }
+    } else if (wasOpen && !hasActiveCitation) {
+      if (sidebarRestoreOnCitationCloseRef.current === true) {
+        sidebarRestoreOnCitationCloseRef.current = null;
+        setSidebarOpen(true);
+      }
+    }
+  }, [hasActiveCitation, sidebarOpen]);
 
   useEffect(() => {
     if (!mobileSidebarOpen) return;
@@ -711,21 +778,13 @@ export function RagChatWorkspace({
 
   const historyRailContent = (
     <div className="flex h-full w-full min-w-0 flex-col overflow-hidden bg-[#f8fafb] text-slate-900 dark:bg-[#111922] dark:text-[#e6edf3]">
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 px-3.5 py-3 dark:border-[#243242]">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 px-2.5 py-2.5 dark:border-[#243242]">
         <button
           type="button"
-          onClick={() => {
-            setMode("chat");
-            setActiveCitation(null);
-            setActiveCitationTurnId(null);
-            setMobileSidebarOpen(false);
-            onResetChat();
-            queueMicrotask(() => inputRef.current?.focus());
-          }}
-          style={{ borderColor: "var(--rag-accent)", color: "var(--rag-accent)" }}
-          className="inline-flex min-h-9 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border bg-white px-3 text-xs font-bold transition-colors hover:bg-slate-100 dark:bg-[#16202b] dark:hover:bg-[#1e2b3a]"
+          onClick={handleResetToNewChat}
+          className="inline-flex min-h-9 min-w-0 flex-1 cursor-pointer items-center justify-start gap-2 rounded-lg px-2.5 text-[13px] font-medium text-slate-700 transition-colors hover:bg-slate-200/70 hover:text-slate-950 dark:text-[#cbd5e1] dark:hover:bg-[#16202b] dark:hover:text-[#e6edf3]"
         >
-          <SquarePen className="size-3.5 shrink-0" aria-hidden="true" />
+          <SquarePen className="size-3.5 shrink-0 text-slate-500 dark:text-[#94a3b8]" aria-hidden="true" />
           <span className="truncate">새 대화 시작</span>
         </button>
 
@@ -737,23 +796,23 @@ export function RagChatWorkspace({
             queueMicrotask(() => sidebarToggleRef.current?.focus({ preventScroll: true }));
           }}
           aria-label="대화 기록 닫기"
-          className="inline-flex min-h-10 min-w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-200/70 lg:hidden dark:text-[#94a3b8] dark:hover:bg-[#16202b] dark:hover:text-[#e6edf3]"
+          className="inline-flex min-h-9 min-w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-200/70 lg:hidden dark:text-[#94a3b8] dark:hover:bg-[#16202b] dark:hover:text-[#e6edf3]"
         >
           <X className="size-4" aria-hidden="true" />
         </button>
       </div>
 
-      <div className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-2.5 py-3">
-        <p className="mb-2 truncate px-2 text-[11px] font-bold tracking-wide text-slate-500 dark:text-[#94a3b8]">
-          이전 대화 ({threads.length})
-        </p>
-
+      <div className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-2 py-2.5">
         {threads.length === 0 ? (
-          <div className="mx-1 rounded-xl border border-dashed border-slate-300/90 bg-white/70 p-3.5 text-xs leading-relaxed text-slate-500 dark:border-[#243242] dark:bg-[#16202b]/60 dark:text-[#94a3b8]">
-            질문을 시작하면 이전 대화가 여기에 자동 저장됩니다.
-          </div>
+          <p className="px-2 py-1.5 text-xs text-slate-400 dark:text-[#64748b]">
+            저장된 대화가 없습니다
+          </p>
         ) : (
-          <ul className="flex w-full min-w-0 flex-col gap-1" aria-label="이전 대화 목록">
+          <>
+            <p className="mb-1.5 truncate px-2 text-[11px] font-semibold tracking-wide text-slate-500 dark:text-[#94a3b8]">
+              이전 대화
+            </p>
+            <ul className="flex w-full min-w-0 flex-col gap-1" aria-label="이전 대화 목록">
             {threads.map((thread) => {
               const isSelected = thread.id === activeThreadId && mode === "chat";
               const hasRunningTurn =
@@ -821,7 +880,7 @@ export function RagChatWorkspace({
                       type="button"
                       onClick={() => onDeleteThread(thread.id)}
                       aria-label={`${thread.title} 대화 삭제`}
-                      className="inline-flex min-h-8 min-w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-red-50 hover:text-red-700 dark:text-[#8b9cb0] dark:hover:bg-red-500/15 dark:hover:text-red-300"
+                      className="inline-flex min-h-8 min-w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition-all hover:bg-red-50 hover:text-red-700 focus-visible:opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100 dark:text-[#8b9cb0] dark:hover:bg-red-500/15 dark:hover:text-red-300"
                     >
                       <Trash2 className="size-3.5" aria-hidden="true" />
                     </button>
@@ -829,7 +888,8 @@ export function RagChatWorkspace({
                 </li>
               );
             })}
-          </ul>
+            </ul>
+          </>
         )}
       </div>
     </div>
@@ -842,49 +902,55 @@ export function RagChatWorkspace({
       className={`flex ${viewportHeightClassName} min-h-[600px] w-full flex-col overflow-hidden bg-white text-slate-900 dark:bg-[#0b1117] dark:text-[#e6edf3]`}
     >
       {/* Slim minimalist header */}
-      <header className="flex min-h-[58px] flex-none items-center justify-between gap-3 border-b border-slate-200/90 bg-white px-4 sm:px-5 dark:border-[#243242] dark:bg-[#111922]">
-        <div className="flex min-w-0 items-center gap-2">
+      <header className="flex h-12 min-h-[48px] flex-none items-center justify-between gap-2 border-b border-slate-200/90 bg-white px-3 sm:px-4 dark:border-[#243242] dark:bg-[#111922]">
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
           {mode === "chat" ? (
             <button
               ref={sidebarToggleRef}
               type="button"
               onClick={toggleSidebar}
               aria-label="이전 대화 목록 열기 또는 닫기"
-              className="inline-flex min-h-10 min-w-10 cursor-pointer items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-950 sm:min-h-9 sm:min-w-9 dark:text-[#94a3b8] dark:hover:bg-[#16202b] dark:hover:text-[#e6edf3]"
+              className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-950 dark:text-[#94a3b8] dark:hover:bg-[#16202b] dark:hover:text-[#e6edf3]"
             >
               <PanelLeft className="size-4" aria-hidden="true" />
             </button>
           ) : null}
 
-          {brandMarkSrc ? (
-            <img src={brandMarkSrc} width={25} height={25} alt="" className="shrink-0" />
-          ) : (
-            <span
-              style={{ backgroundColor: "var(--rag-accent-fill)" }}
-              className="grid size-7 shrink-0 place-items-center rounded-lg text-xs font-bold text-white"
-              aria-hidden="true"
-            >
-              {brandName.slice(0, 1)}
-            </span>
-          )}
-          <div className="flex min-w-0 items-baseline gap-2">
-            <button
-              type="button"
-              onClick={() => setMode("chat")}
-              className="cursor-pointer truncate rounded px-1 text-[15px] font-bold tracking-tight text-slate-950 transition-colors hover:bg-slate-100 dark:text-[#e6edf3] dark:hover:bg-[#16202b]"
-            >
+          <button
+            type="button"
+            onClick={handleResetToNewChat}
+            aria-label={`${brandName} 새 대화`}
+            title="새 대화 시작"
+            className="flex min-w-0 cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-slate-100 dark:hover:bg-[#16202b]"
+          >
+            {brandMarkSrc ? (
+              <img src={brandMarkSrc} width={22} height={22} alt="" className="shrink-0" />
+            ) : (
+              <span
+                style={{ backgroundColor: "var(--rag-accent-fill)" }}
+                className="grid size-6 shrink-0 place-items-center rounded-md text-[11px] font-bold text-white"
+                aria-hidden="true"
+              >
+                {brandName.slice(0, 1)}
+              </span>
+            )}
+            <span className="truncate text-[14px] font-bold tracking-tight text-slate-950 dark:text-[#e6edf3]">
               {brandName}
-            </button>
-            <span className="hidden text-xs font-medium text-slate-500 xl:inline dark:text-[#94a3b8]">
+            </span>
+          </button>
+          {brandSubtitle ? (
+            <span className="hidden truncate text-xs font-medium text-slate-500 xl:inline dark:text-[#94a3b8]">
               {brandSubtitle}
             </span>
-          </div>
+          ) : null}
         </div>
 
         <nav className="flex shrink-0 items-center gap-1" aria-label="포털 메뉴">
           {enableDocumentManager ? (
             <button
               type="button"
+              aria-label={resolvedDocNavLabel}
+              title={resolvedDocNavLabel}
               onClick={() => {
                 setStudioInitialDocId(null);
                 setMode((prev) => (prev === "documents" ? "chat" : "documents"), null);
@@ -894,14 +960,14 @@ export function RagChatWorkspace({
                   ? { backgroundColor: "var(--rag-accent-soft)", color: "var(--rag-accent)" }
                   : undefined
               }
-              className={`inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-[13px] font-semibold transition-colors sm:min-h-9 ${
+              className={`inline-flex h-8 min-w-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-[13px] font-semibold transition-colors sm:px-2.5 ${
                 mode === "documents"
                   ? "hover:opacity-85"
                   : "text-slate-700 hover:bg-slate-100 hover:text-slate-950 dark:text-[#cbd5e1] dark:hover:bg-[#16202b] dark:hover:text-[#e6edf3]"
               }`}
             >
-              <FileText className="size-3.5" aria-hidden="true" />
-              <span>{resolvedDocNavLabel}</span>
+              <FileText className="size-4 sm:size-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">{resolvedDocNavLabel}</span>
               {openFeedbackCount > 0 && documentStudioProps?.enableFeedbackQueue ? (
                 <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-amber-600 px-1 text-[10px] font-bold leading-4 text-white">
                   {openFeedbackCount}
@@ -910,45 +976,37 @@ export function RagChatWorkspace({
             </button>
           ) : null}
 
-          <button
-            type="button"
-            disabled={isEmpty && !draft && mode === "chat"}
-            onClick={() => {
-              setMode("chat");
-              setActiveCitation(null);
-              setActiveCitationTurnId(null);
-              setDraft("");
-              setInputError("");
-              onResetChat();
-              queueMicrotask(() => inputRef.current?.focus());
-            }}
-            className={`${
-              mode === "documents"
-                ? "hidden sm:inline-flex"
-                : sidebarOpen
-                  ? "inline-flex lg:hidden"
-                  : "inline-flex"
-            } min-h-10 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-950 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-9 dark:text-[#cbd5e1] dark:hover:bg-[#16202b] dark:hover:text-[#e6edf3]`}
-          >
-            <SquarePen className="size-3.5" aria-hidden="true" />
-            <span>새 대화</span>
-          </button>
+          {mode === "chat" ? (
+            <button
+              type="button"
+              disabled={isEmpty && !draft}
+              onClick={handleResetToNewChat}
+              className={`${
+                sidebarOpen ? "hidden sm:inline-flex lg:hidden" : "hidden sm:inline-flex"
+              } h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-950 disabled:cursor-not-allowed disabled:opacity-45 dark:text-[#cbd5e1] dark:hover:bg-[#16202b] dark:hover:text-[#e6edf3]`}
+            >
+              <SquarePen className="size-3.5" aria-hidden="true" />
+              <span>새 대화</span>
+            </button>
+          ) : null}
 
           {headerExtra}
 
           <button
             ref={guideTriggerRef}
             type="button"
+            aria-label="사용 안내"
+            title="사용 안내"
             aria-haspopup="dialog"
             onClick={() => setShowGuide(true)}
-            className="inline-flex min-h-10 min-w-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-950 sm:min-h-9 sm:min-w-9 sm:px-3 dark:text-[#cbd5e1] dark:hover:bg-[#16202b] dark:hover:text-[#e6edf3]"
+            className="inline-flex h-8 min-w-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-950 sm:px-2.5 dark:text-[#cbd5e1] dark:hover:bg-[#16202b] dark:hover:text-[#e6edf3]"
           >
-            <HelpCircle className="size-3.5" aria-hidden="true" />
+            <HelpCircle className="size-4 sm:size-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">사용 안내</span>
           </button>
 
           {enableThemeToggle ? (
-            <ThemeToggle className="min-h-10 min-w-10 sm:min-h-9 sm:min-w-9" />
+            <ThemeToggle className="h-8 min-w-8" />
           ) : null}
         </nav>
       </header>
@@ -1085,48 +1143,25 @@ export function RagChatWorkspace({
               onTouchMove={handleViewportTouchMove}
               aria-label="대화 내용"
               className={`min-h-0 flex-1 overflow-y-auto px-4 sm:px-6 ${
-                isEmpty ? "flex flex-col justify-center" : "py-7"
+                isEmpty ? "flex flex-col justify-center" : "pt-6 pb-10"
               }`}
-              style={
-                isEmpty
-                  ? {
-                      background:
-                        "radial-gradient(64% 48% at 50% 0%, var(--rag-accent-soft) 0%, transparent 74%)",
-                    }
-                  : undefined
-              }
             >
               {isEmpty ? (
                 <section className="mx-auto flex w-full max-w-[720px] flex-col items-center py-6 text-center">
-                  <span
-                    style={{
-                      backgroundColor: "var(--rag-accent-soft)",
-                      color: "var(--rag-accent)",
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold"
-                  >
-                    <span>{welcomeEyebrow}</span>
-                    {indexMeta.publishedDocs > 0 ? (
-                      <>
-                        <span className="opacity-50">·</span>
-                        <span className="tabular-nums">
-                          {indexMeta.publishedSections > 0
-                            ? `게시 문서 ${indexMeta.publishedDocs.toLocaleString()}종 (${indexMeta.publishedSections.toLocaleString()}조항)`
-                            : `수록 공시 ${indexMeta.publishedDocs.toLocaleString()}건`}
-                        </span>
-                      </>
-                    ) : null}
-                  </span>
-
-                  <h1 className="mt-4 text-2xl font-bold tracking-tight text-slate-950 sm:text-[34px] sm:leading-[1.28] dark:text-[#f1f5f9]">
+                  <h1 className="text-2xl font-semibold tracking-tight text-slate-950 sm:text-[26px] sm:leading-[1.3] dark:text-[#f1f5f9]">
                     {welcomeTitle}
                   </h1>
-                  <p className="mt-2.5 max-w-lg text-sm leading-relaxed text-slate-600 sm:text-[15px] dark:text-[#94a3b8]">
+                  <p className="mt-2 max-w-xl text-[13.5px] leading-relaxed text-slate-500 dark:text-[#94a3b8]">
                     {welcomeDescription}
+                    {indexMeta.publishedDocs > 0 ? (
+                      <span className="tabular-nums text-slate-400 dark:text-[#64748b]">
+                        {" "}· 수록 공시 {indexMeta.publishedDocs.toLocaleString()}건
+                      </span>
+                    ) : null}
                   </p>
 
                   {/* Centered Composer inside Empty State */}
-                  <div className="mt-7 w-full text-left">
+                  <div className="mt-6 w-full text-left">
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
@@ -1135,7 +1170,7 @@ export function RagChatWorkspace({
                       noValidate
                     >
                       <div
-                        className={`rounded-2xl border bg-white p-4 shadow-[0_8px_30px_rgba(23,46,65,0.06)] transition-colors focus-within:border-slate-500 dark:bg-[#16202b] dark:shadow-[0_8px_30px_rgba(0,0,0,0.35)] dark:focus-within:border-[#56a8c8] ${
+                        className={`rounded-2xl border bg-white px-4 py-3 shadow-[0_6px_24px_rgba(23,46,65,0.05)] transition-colors focus-within:border-slate-400 dark:bg-[#16202b] dark:shadow-[0_6px_24px_rgba(0,0,0,0.3)] dark:focus-within:border-[#56a8c8] ${
                           inputError
                             ? "border-red-500 dark:border-red-400"
                             : "border-slate-300/90 dark:border-[#243242]"
@@ -1173,7 +1208,7 @@ export function RagChatWorkspace({
                             }
                           }}
                           placeholder={inputPlaceholder}
-                          className="block w-full resize-none border-0 bg-transparent text-[15px] leading-relaxed text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-[#e6edf3] dark:placeholder:text-[#7d90a6]"
+                          className="block min-h-[46px] w-full resize-none border-0 bg-transparent text-[14px] leading-[1.65] text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-[#e6edf3] dark:placeholder:text-[#7d90a6]"
                         />
 
                         {inputError ? (
@@ -1183,39 +1218,44 @@ export function RagChatWorkspace({
                           >
                             {inputError}
                           </p>
+                        ) : submitDisabled && submitDisabledMessage ? (
+                          <p
+                            role="status"
+                            className="mt-1.5 text-xs font-medium text-amber-700 dark:text-amber-300"
+                          >
+                            {submitDisabledMessage}
+                          </p>
                         ) : null}
 
-                        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+                        <div className="mt-2.5 flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                             {composerControls}
-                            <span className="hidden text-xs text-slate-400 sm:inline dark:text-[#8b9cb0]">
-                              Enter 전송 · Shift+Enter 줄바꿈
-                            </span>
                           </div>
                           <button
                             type="submit"
                             disabled={isSendDisabled}
+                            aria-label="전송"
+                            title={submitDisabled && submitDisabledMessage ? submitDisabledMessage : "전송"}
                             style={
                               isSendDisabled
                                 ? undefined
                                 : { backgroundColor: "var(--rag-accent-fill)" }
                             }
-                            className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl px-4 text-xs font-semibold transition-colors ${
+                            className={`inline-flex size-8 shrink-0 items-center justify-center rounded-full transition-colors ${
                               isSendDisabled
                                 ? "cursor-not-allowed bg-slate-200 text-slate-400 dark:bg-[#243242] dark:text-[#64748b]"
                                 : "cursor-pointer text-white hover:opacity-90"
                             }`}
                           >
-                            <span>전송</span>
-                            <ArrowUp className="size-3.5" aria-hidden="true" />
+                            <ArrowUp className="size-4" aria-hidden="true" />
                           </button>
                         </div>
                       </div>
                     </form>
 
-                    {/* 2x2 Clean Starter Cards */}
+                    {/* 2x2 Clean Mini Starter Cards */}
                     <div
-                      className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+                      className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2"
                       role="group"
                       aria-label="자주 묻는 질문"
                     >
@@ -1225,21 +1265,21 @@ export function RagChatWorkspace({
                           type="button"
                           disabled={isRunning || submitDisabled}
                           onClick={() => submitDraft(ex.question)}
-                          className="group flex min-h-[54px] w-full min-w-0 cursor-pointer items-center justify-between gap-3 overflow-hidden rounded-xl border border-slate-200/90 bg-white/90 px-4 py-3 text-left transition-all hover:border-slate-400 hover:bg-slate-50/90 disabled:cursor-not-allowed disabled:opacity-55 dark:border-[#243242] dark:bg-[#111922] dark:hover:border-[#334457] dark:hover:bg-[#16202b]"
+                          className="group flex min-h-[50px] w-full min-w-0 cursor-pointer items-center justify-between gap-2.5 overflow-hidden rounded-xl border border-slate-200/85 bg-white px-3.5 py-2.5 text-left transition-colors hover:border-slate-300 hover:bg-slate-50/80 disabled:cursor-not-allowed disabled:opacity-55 dark:border-[#243242] dark:bg-[#111922] dark:hover:border-[#334457] dark:hover:bg-[#16202b]"
                         >
                           <div className="min-w-0 flex-1 overflow-hidden">
                             <span
                               style={{ color: "var(--rag-accent)" }}
-                              className="block truncate text-[11px] font-bold"
+                              className="block truncate text-[11px] font-semibold leading-tight"
                             >
                               {ex.label}
                             </span>
-                            <span className="mt-0.5 line-clamp-2 text-[13px] leading-snug font-medium text-slate-800 dark:text-[#e6edf3]">
+                            <span className="mt-0.5 line-clamp-1 text-[12.5px] leading-snug text-slate-700 dark:text-[#cbd5e1]">
                               {ex.question}
                             </span>
                           </div>
                           <ArrowUpRight
-                            className="size-4 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-slate-700 dark:text-[#8b9cb0] dark:group-hover:text-[#e6edf3]"
+                            className="size-3.5 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-slate-700 dark:text-[#8b9cb0] dark:group-hover:text-[#e6edf3]"
                             aria-hidden="true"
                           />
                         </button>
@@ -1250,14 +1290,16 @@ export function RagChatWorkspace({
               ) : (
                 <div ref={contentRef} className="mx-auto w-full max-w-[720px]">
                   <h1 className="sr-only">{brandName} 대화</h1>
-                  <ol className="grid gap-8" aria-label="메시지 목록">
-                    {turns.map((turn) => (
+                  <ol className="grid gap-11 sm:gap-12" aria-label="메시지 목록">
+                    {turns.map((turn, turnIndex) => {
+                      const isLatestTurn = turnIndex === turns.length - 1;
+                      return (
                       <li key={turn.id} className="grid gap-4">
                         {/* User Bubble */}
                         <div className="flex justify-end">
                           <div
                             style={{ backgroundColor: "var(--rag-user-bubble)" }}
-                            className="max-w-[85%] rounded-[20px_20px_5px_20px] px-4 py-3 text-[15px] leading-relaxed text-slate-900 whitespace-pre-wrap break-words dark:text-[#e6edf3]"
+                            className="max-w-[85%] rounded-2xl px-3.5 py-2 text-[14px] leading-[1.65] text-slate-900 whitespace-pre-wrap break-words dark:text-[#e6edf3]"
                           >
                             {turn.question}
                           </div>
@@ -1265,18 +1307,18 @@ export function RagChatWorkspace({
 
                         {/* Assistant Response */}
                         <article className="grid gap-2.5">
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-1.5">
                             <span
                               style={{ backgroundColor: "var(--rag-accent-fill)" }}
-                              className="grid size-6 shrink-0 place-items-center rounded-md text-[11px] font-bold text-white"
+                              className="grid size-5 shrink-0 place-items-center rounded-md text-[10px] font-bold text-white"
                               aria-hidden="true"
                             >
                               {assistantName.slice(0, 1)}
                             </span>
-                            <strong className="text-[13px] font-bold text-slate-900 dark:text-[#e6edf3]">
+                            <strong className="text-xs font-semibold text-slate-900 dark:text-[#e6edf3]">
                               {assistantName}
                             </strong>
-                            {!turn.running ? (
+                            {!turn.running && showTurnStatusBadge && turn.statusLabel ? (
                               <span
                                 className={`ml-auto inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                                   turn.status === "answered"
@@ -1385,27 +1427,29 @@ export function RagChatWorkspace({
                           {/* Quiet Action + Enterprise AX Feedback Loop Bar */}
                           {!turn.running ? (
                             <div className="grid gap-2 pt-0.5">
-                              <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div
+                                className={`flex flex-wrap items-center justify-between gap-2 ${
+                                  isLatestTurn
+                                    ? ""
+                                    : "opacity-65 transition-opacity hover:opacity-100 focus-within:opacity-100"
+                                }`}
+                              >
                                 <div className="flex items-center gap-1">
                                   {turn.answer ? (
                                     <button
                                       type="button"
                                       onClick={() => void handleCopyAnswer(turn)}
-                                      className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-[#94a3b8] dark:hover:bg-[#16202b] dark:hover:text-[#e6edf3]"
+                                      aria-label={copiedId === turn.id ? "복사됨" : "답변 복사"}
+                                      title={copiedId === turn.id ? "복사됨" : "답변 복사"}
+                                      className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-[#94a3b8] dark:hover:bg-[#16202b] dark:hover:text-[#e6edf3]"
                                     >
                                       {copiedId === turn.id ? (
-                                        <>
-                                          <Check
-                                            className="size-3.5 text-emerald-600 dark:text-emerald-400"
-                                            aria-hidden="true"
-                                          />
-                                          <span>복사됨</span>
-                                        </>
+                                        <Check
+                                          className="size-3.5 text-emerald-600 dark:text-emerald-400"
+                                          aria-hidden="true"
+                                        />
                                       ) : (
-                                        <>
-                                          <Copy className="size-3.5" aria-hidden="true" />
-                                          <span>복사</span>
-                                        </>
+                                        <Copy className="size-3.5" aria-hidden="true" />
                                       )}
                                     </button>
                                   ) : null}
@@ -1413,15 +1457,16 @@ export function RagChatWorkspace({
                                     <button
                                       type="button"
                                       disabled={isRunning || submitDisabled}
+                                      aria-label="다시 답변"
+                                      title="다시 답변"
                                       onClick={() => {
                                         followModeRef.current = "pinned";
                                         scrollIntentRef.current = "smooth";
                                         onRetryTurn(turn.id);
                                       }}
-                                      className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-45 dark:text-[#94a3b8] dark:hover:bg-[#16202b] dark:hover:text-[#e6edf3]"
+                                      className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-45 dark:text-[#94a3b8] dark:hover:bg-[#16202b] dark:hover:text-[#e6edf3]"
                                     >
                                       <RotateCw className="size-3.5" aria-hidden="true" />
-                                      <span>다시 답변</span>
                                     </button>
                                   ) : null}
                                 </div>
@@ -1432,9 +1477,14 @@ export function RagChatWorkspace({
                                       type="button"
                                       disabled={Boolean(turn.feedbackPending)}
                                       aria-pressed={turn.feedbackGiven === "helpful"}
+                                      aria-label={
+                                        turn.feedbackGiven === "helpful"
+                                          ? "도움됨 기록됨 (다시 눌러 해제)"
+                                          : "도움됨"
+                                      }
                                       title={
                                         turn.feedbackGiven === "helpful"
-                                          ? "도움됨 기록 완료"
+                                          ? "다시 눌러 도움됨 해제"
                                           : "답변이 도움이 됨"
                                       }
                                       onClick={() => {
@@ -1446,10 +1496,10 @@ export function RagChatWorkspace({
                                           helpful: isActive ? null : true,
                                         });
                                       }}
-                                      className={`inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                                      className={`inline-flex h-7 cursor-pointer items-center justify-center rounded-md text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                                         turn.feedbackGiven === "helpful"
-                                          ? "border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/25"
-                                          : "border border-transparent text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-[#94a3b8] dark:hover:bg-[#16202b] dark:hover:text-[#e6edf3]"
+                                          ? "gap-1 border border-emerald-200 bg-emerald-50 px-2 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/25"
+                                          : "w-7 border border-transparent text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-[#94a3b8] dark:hover:bg-[#16202b] dark:hover:text-[#e6edf3]"
                                       }`}
                                     >
                                       <ThumbsUp
@@ -1460,28 +1510,37 @@ export function RagChatWorkspace({
                                         }`}
                                         aria-hidden="true"
                                       />
-                                      <span>
-                                        {turn.feedbackGiven === "helpful" ? "도움됨 기록됨" : "도움됨"}
-                                      </span>
+                                      {turn.feedbackGiven === "helpful" ? (
+                                        <span>도움됨 기록됨</span>
+                                      ) : null}
                                     </button>
                                     <button
                                       type="button"
                                       disabled={Boolean(turn.feedbackPending)}
                                       aria-pressed={turn.feedbackGiven === "needs_improvement"}
                                       aria-expanded={feedbackOpenTurnId === turn.id}
-                                      title="답변 개선 의견 남기기"
+                                      aria-label={
+                                        turn.feedbackGiven === "needs_improvement"
+                                          ? "보완 요청됨"
+                                          : "보완 요청"
+                                      }
+                                      title={
+                                        turn.feedbackGiven === "needs_improvement"
+                                          ? "보완 요청됨"
+                                          : "답변 개선 의견 남기기"
+                                      }
                                       onClick={() => {
                                         setFeedbackMemo("");
                                         setFeedbackOpenTurnId((prev) =>
                                           prev === turn.id ? null : turn.id,
                                         );
                                       }}
-                                      className={`inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                                      className={`inline-flex h-7 cursor-pointer items-center justify-center rounded-md text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                                         turn.feedbackGiven === "needs_improvement"
-                                          ? "border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100/80 dark:border-amber-500/35 dark:bg-amber-500/15 dark:text-amber-300 dark:hover:bg-amber-500/25"
+                                          ? "gap-1 border border-amber-200 bg-amber-50 px-2 text-amber-800 hover:bg-amber-100/80 dark:border-amber-500/35 dark:bg-amber-500/15 dark:text-amber-300 dark:hover:bg-amber-500/25"
                                           : feedbackOpenTurnId === turn.id
-                                            ? "border border-slate-200 bg-slate-100 text-slate-900 hover:bg-slate-200/70 dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:hover:bg-[#1e2b3a]"
-                                            : "border border-transparent text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-[#94a3b8] dark:hover:bg-[#16202b] dark:hover:text-[#e6edf3]"
+                                            ? "w-7 border border-slate-200 bg-slate-100 text-slate-900 hover:bg-slate-200/70 dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:hover:bg-[#1e2b3a]"
+                                            : "w-7 border border-transparent text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-[#94a3b8] dark:hover:bg-[#16202b] dark:hover:text-[#e6edf3]"
                                       }`}
                                     >
                                       <ThumbsDown
@@ -1492,11 +1551,9 @@ export function RagChatWorkspace({
                                         }`}
                                         aria-hidden="true"
                                       />
-                                      <span>
-                                        {turn.feedbackGiven === "needs_improvement"
-                                          ? "보완 요청됨"
-                                          : "보완 요청"}
-                                      </span>
+                                      {turn.feedbackGiven === "needs_improvement" ? (
+                                        <span>보완 요청됨</span>
+                                      ) : null}
                                     </button>
                                   </div>
                                 ) : null}
@@ -1606,7 +1663,8 @@ export function RagChatWorkspace({
                           {renderTurnFooter ? renderTurnFooter(turn) : null}
                         </article>
                       </li>
-                    ))}
+                      );
+                    })}
                   </ol>
                 </div>
               )}
@@ -1614,15 +1672,20 @@ export function RagChatWorkspace({
 
             {/* Bottom Docked Composer when Conversation is Active */}
             {!isEmpty ? (
-              <footer className="relative flex-none border-t border-slate-100 bg-white/95 px-4 pb-4 pt-3 backdrop-blur-xs sm:px-6 dark:border-[#243242] dark:bg-[#0b1117]/95">
+              <footer className="relative flex-none bg-white/95 px-4 pb-3 pt-1.5 backdrop-blur-xs sm:px-6 dark:bg-[#0b1117]/95">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 -top-6 h-6 bg-gradient-to-t from-white via-white/80 to-transparent dark:from-[#0b1117] dark:via-[#0b1117]/80"
+                />
                 {showScrollBottom ? (
                   <button
                     type="button"
                     onClick={scrollToLatest}
-                    className="absolute -top-11 left-1/2 inline-flex min-h-8 -translate-x-1/2 cursor-pointer items-center gap-1 rounded-full border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 shadow-sm transition-colors hover:bg-slate-50 dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:hover:bg-[#1e2b3a]"
+                    aria-label="최신 답변"
+                    title="최신 답변으로 이동"
+                    className="absolute -top-10 left-1/2 z-10 inline-flex size-8 -translate-x-1/2 cursor-pointer items-center justify-center rounded-full border border-slate-200/90 bg-white text-slate-600 shadow-sm transition-colors hover:bg-slate-50 hover:text-slate-900 dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:hover:bg-[#1e2b3a]"
                   >
-                    <ArrowDown className="size-3.5" aria-hidden="true" />
-                    <span>최신 답변</span>
+                    <ArrowDown className="size-4" aria-hidden="true" />
                   </button>
                 ) : null}
 
@@ -1635,10 +1698,10 @@ export function RagChatWorkspace({
                     noValidate
                   >
                     <div
-                      className={`rounded-2xl border bg-white px-4 pt-3 pb-2.5 shadow-xs transition-colors focus-within:border-slate-500 dark:bg-[#16202b] dark:focus-within:border-[#56a8c8] ${
+                      className={`flex items-end gap-2 rounded-2xl border bg-white px-3.5 py-2 shadow-xs transition-colors focus-within:border-slate-400 dark:bg-[#16202b] dark:focus-within:border-[#56a8c8] ${
                         inputError
                           ? "border-red-500 dark:border-red-400"
-                          : "border-slate-300 dark:border-[#243242]"
+                          : "border-slate-300/90 dark:border-[#243242]"
                       }`}
                     >
                       <label htmlFor="rag-chat-dock-input" className="sr-only">
@@ -1673,57 +1736,61 @@ export function RagChatWorkspace({
                           }
                         }}
                         placeholder={inputPlaceholder}
-                        className="block max-h-[160px] min-h-[32px] w-full resize-none border-0 bg-transparent text-[15px] leading-relaxed text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-[#e6edf3] dark:placeholder:text-[#7d90a6]"
+                        className="block max-h-[160px] min-h-[30px] flex-1 resize-none border-0 bg-transparent py-0.5 text-[14px] leading-[1.65] text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-[#e6edf3] dark:placeholder:text-[#7d90a6]"
                       />
 
-                      {inputError ? (
-                        <p
-                          role="alert"
-                          className="mt-1.5 text-xs font-medium text-red-700 dark:text-red-300"
+                      {isRunning && onCancelRun ? (
+                        <button
+                          type="button"
+                          onClick={onCancelRun}
+                          aria-label="응답 중단"
+                          title="응답 중단"
+                          className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-slate-300 bg-slate-100 text-slate-800 transition-colors hover:bg-slate-200 dark:border-[#334457] dark:bg-[#1e2b3a] dark:text-[#e6edf3] dark:hover:bg-[#27384b]"
                         >
-                          {inputError}
-                        </p>
-                      ) : null}
-
-                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex min-w-0 flex-wrap items-center gap-2">
-                          {composerControls}
-                        </div>
-                        {isRunning && onCancelRun ? (
-                          <button
-                            type="button"
-                            onClick={onCancelRun}
-                            className="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-slate-300 bg-slate-100 px-3 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-200 dark:border-[#334457] dark:bg-[#1e2b3a] dark:text-[#e6edf3] dark:hover:bg-[#27384b]"
-                          >
-                            <Square className="size-3 fill-current" aria-hidden="true" />
-                            <span>중단</span>
-                          </button>
-                        ) : (
-                          <button
-                            type="submit"
-                            disabled={isSendDisabled}
-                            style={
-                              isSendDisabled
-                                ? undefined
-                                : { backgroundColor: "var(--rag-accent-fill)" }
-                            }
-                            className={`inline-flex min-h-9 shrink-0 items-center gap-1 rounded-xl px-3.5 text-xs font-semibold transition-colors ${
-                              isSendDisabled
-                                ? "cursor-not-allowed bg-slate-200 text-slate-400 dark:bg-[#243242] dark:text-[#64748b]"
-                                : "cursor-pointer text-white hover:opacity-90"
-                            }`}
-                          >
-                            <span>전송</span>
-                            <ArrowUp className="size-3.5" aria-hidden="true" />
-                          </button>
-                        )}
-                      </div>
+                          <Square className="size-3 fill-current" aria-hidden="true" />
+                        </button>
+                      ) : (
+                        <button
+                          type="submit"
+                          disabled={isSendDisabled}
+                          aria-label="전송"
+                          title={submitDisabled && submitDisabledMessage ? submitDisabledMessage : "전송"}
+                          style={
+                            isSendDisabled
+                              ? undefined
+                              : { backgroundColor: "var(--rag-accent-fill)" }
+                          }
+                          className={`inline-flex size-8 shrink-0 items-center justify-center rounded-full transition-colors ${
+                            isSendDisabled
+                              ? "cursor-not-allowed bg-slate-200 text-slate-400 dark:bg-[#243242] dark:text-[#64748b]"
+                              : "cursor-pointer text-white hover:opacity-90"
+                          }`}
+                        >
+                          <ArrowUp className="size-4" aria-hidden="true" />
+                        </button>
+                      )}
                     </div>
+                    {composerControls ? (
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        {composerControls}
+                      </div>
+                    ) : null}
                   </form>
-                  <div className="mt-2 hidden items-center justify-between gap-2 px-1 text-[11px] text-slate-400 sm:flex dark:text-[#8b9cb0]">
-                    <span>Enter 전송 · Shift+Enter 줄바꿈</span>
-                    <span>수록된 공시 원문 기준으로 안내합니다</span>
-                  </div>
+                  {inputError ? (
+                    <p
+                      role="alert"
+                      className="mt-1.5 text-xs font-medium text-red-700 dark:text-red-300"
+                    >
+                      {inputError}
+                    </p>
+                  ) : submitDisabled && submitDisabledMessage ? (
+                    <p
+                      role="status"
+                      className="mt-1.5 text-xs font-medium text-amber-700 dark:text-amber-300"
+                    >
+                      {submitDisabledMessage}
+                    </p>
+                  ) : null}
                 </div>
               </footer>
             ) : null}
@@ -1750,7 +1817,7 @@ export function RagChatWorkspace({
                   title="드래그해 원문 패널 너비 조절 (더블클릭 시 초기화)"
                   tabIndex={0}
                   onPointerDown={handleSourcePanelResizeStart}
-                  onDoubleClick={() => updateSourcePanelWidth(DEFAULT_SOURCE_PANEL_WIDTH)}
+                  onDoubleClick={() => updateSourcePanelWidth(COMPACT_SOURCE_PANEL_WIDTH)}
                   onKeyDown={(e) => {
                     if (e.key === "ArrowLeft") {
                       e.preventDefault();

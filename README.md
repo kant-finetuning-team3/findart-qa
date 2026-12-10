@@ -7,10 +7,10 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 - **발표자료 (16:9 PDF)**: [findart-qa-presentation.pdf](reports/presentation/findart-qa-presentation.pdf) (본편 17장 + 부록 5장) · [20분 발표 대본](reports/presentation/speaker-notes.md) · [종합 자료집](reports/presentation-research.md)
 - **핵심 성과**: 지정 원문 `sft-test-200` **59.0%** (`Base P0 36.5% → v14 2-Stage`, `+22.5%p`) · 실배포 `test-200` **62.5%** (보류 제외 66.5%, `H5_Balanced_v6` + `v14 2-Stage`, 8,192 한도 초과 0건)
 
-https://github.com/user-attachments/assets/e4652772-09a6-4e38-a1e1-5970c8cde8dc
+https://github.com/user-attachments/assets/ec8c9a02-53e1-4091-808a-79bb08ab0455
 
 <details>
-<summary>시연 영상 구성 (9개 씬 · 5분 22초 · 1440×900)</summary>
+<summary>시연 영상 구성 (9개 씬 · 5분 20초 · 1440×900)</summary>
 
 1. **첫 화면 & 핵심 인터페이스** — 905건 공시 기반 채팅, 답변 방식 토글, 일반·점검 모드 분리
 2. **빠른 답변 · 근거 원문 검산 · 멀티턴 문맥 상속** — 원문 패널 자동 스크롤·하이라이트·표 가로 스크롤 및 발행사 슬롯 유지

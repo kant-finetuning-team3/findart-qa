@@ -60,6 +60,7 @@ class PrecisionState(TypedDict, total=False):
     mode: str
     run_options: dict[str, Any]
     slot_state: dict[str, Any]
+    corpus_rev: int
 
     routing_plan: dict[str, Any]
     search_result: dict[str, Any]
@@ -128,6 +129,7 @@ class PrecisionToolClient:
         reasoning_effort: str,
         force_commit: bool = False,
         use_cache: bool = True,
+        corpus_rev: int = 0,
     ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         """단일 도구 추론 스텝을 호출해 출력 항목 목록과 지연·토큰 텔레메트리를 반환한다."""
         tool_choice: Any = (
@@ -140,6 +142,7 @@ class PrecisionToolClient:
         )
         req_sig = {
             "v": "prec-v2",
+            "corpus_rev": int(corpus_rev),
             "model": self.model,
             "effort": reasoning_effort,
             "instructions": _PRECISION_SYSTEM_INSTRUCTIONS,
@@ -228,12 +231,14 @@ class PrecisionSpanWorkflow:
         cfg: dict[str, Any],
         *,
         tool_client: PrecisionToolClient,
+        corpus_rev: int = 0,
     ) -> None:
         self.sem_db = sem_db
         self.catalog = sem_db.catalog
         self.retriever = retriever
         self.cfg = cfg
         self.tool_client = tool_client
+        self.corpus_rev = int(corpus_rev)
         self._executors: dict[str, PrecisionToolExecutor] = {}
         self._exec_lock = threading.Lock()
         self.graph = self._compile_graph()
@@ -385,6 +390,7 @@ class PrecisionSpanWorkflow:
                 history=history,
                 reasoning_effort=effort,
                 force_commit=force_commit,
+                corpus_rev=int(state.get("corpus_rev", self.corpus_rev)),
             )
         except Exception as exc:
             telem["fallback_error"] = type(exc).__name__
@@ -674,16 +680,24 @@ class PrecisionSpanWorkflow:
         run_options: dict[str, Any] | None = None,
         thread_id: str = "batch",
         slot_state: dict[str, Any] | None = None,
+        corpus_rev: int | None = None,
     ) -> dict[str, Any]:
         """단일 질문을 Precision-Span Tool-Assisted LangGraph로 실행한다."""
         t0 = time.perf_counter()
+        resolved_opts = run_options or {}
+        resolved_rev = int(
+            corpus_rev
+            if corpus_rev is not None
+            else resolved_opts.get("corpus_rev", self.corpus_rev)
+        )
         out = self.graph.invoke(
             {
                 "question": question,
                 "thread_id": thread_id,
                 "mode": mode,
-                "run_options": run_options or {},
+                "run_options": resolved_opts,
                 "slot_state": slot_state or {},
+                "corpus_rev": resolved_rev,
             }
         )
         total_ms = round((time.perf_counter() - t0) * 1000.0, 2)

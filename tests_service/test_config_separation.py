@@ -88,6 +88,7 @@ class ServiceConfigSeparationTest(unittest.TestCase):
         self.assertFalse(local_cfg.require_debug_pin)
         self.assertFalse(local_cfg.session_cookie_secure)
         self.assertIsInstance(local_cfg.semantic_db_path, Path)
+        self.assertIsInstance(local_cfg.documents.overlay_db_path, Path)
 
         prod_cfg = ServiceSettings.load("production", env=_prod_secrets())
         self.assertEqual(prod_cfg.env_name, "production")
@@ -97,6 +98,7 @@ class ServiceConfigSeparationTest(unittest.TestCase):
         self.assertTrue(prod_cfg.require_debug_pin)
         self.assertTrue(prod_cfg.session_cookie_secure)
         self.assertIsInstance(prod_cfg.semantic_db_path, Path)
+        self.assertIsInstance(prod_cfg.documents.overlay_db_path, Path)
 
         # test 프로파일은 비밀 0개로 기동 가능해야 한다.
         test_cfg = ServiceSettings.load(env={"FINDART_ENV": "test"})
@@ -108,6 +110,7 @@ class ServiceConfigSeparationTest(unittest.TestCase):
         self.assertFalse(test_cfg.require_debug_pin)
         self.assertFalse(test_cfg.session_cookie_secure)
         self.assertIsInstance(test_cfg.semantic_db_path, Path)
+        self.assertIsInstance(test_cfg.documents.overlay_db_path, Path)
 
     def test_invalid_h5_effort_and_security_bounds_rejected(self) -> None:
         """허용되지 않은 rag.h5_effort 및 보안 경계·쿠키 이름 위반은 즉시 거부되어야 한다."""
@@ -220,6 +223,9 @@ class ServiceConfigSeparationTest(unittest.TestCase):
                 "LANGFUSE_HOST": "https://evil.example.com",
                 "DOCS_ENABLED": "true",
                 "DATA_DIR": "/tmp/should-be-ignored",
+                "OVERLAY_DB_PATH": "/tmp/evil_overlay.sqlite3",
+                "DOCUMENTS_WRITE_ENABLED": "false",
+                "MAX_CUSTOM_DOCS": "999",
             },
         )
         self.assertEqual(settings.tutor_llm_provider, baseline.llm.provider)
@@ -230,6 +236,7 @@ class ServiceConfigSeparationTest(unittest.TestCase):
         self.assertEqual(settings.langfuse_host, baseline.observability.langfuse_host)
         self.assertEqual(settings.docs_enabled, baseline.service.docs_enabled)
         self.assertEqual(settings.data_dir, baseline.paths.data_dir)
+        self.assertEqual(settings.documents, baseline.documents)
 
     def test_cross_validation_fails_fast_with_exact_missing_key_names(self) -> None:
         """활성 프로파일의 모든 교차 검증 위반이 정확한 키 이름과 함께 실패해야 한다."""

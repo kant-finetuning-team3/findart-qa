@@ -22,3 +22,6 @@ security:
 
 paths:
   semantic_db_path: "runtime/test_catalog_v2.sqlite3"
+
+documents:
+  overlay_db_path: "runtime/test_overlay_docs.sqlite3"

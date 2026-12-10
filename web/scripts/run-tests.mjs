@@ -36,6 +36,7 @@ try {
     outbase: srcDir,
     bundle: true,
     format: "esm",
+    jsx: "automatic",
     platform: "node",
     target: "node22",
     sourcemap: "inline",

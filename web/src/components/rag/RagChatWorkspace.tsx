@@ -117,6 +117,7 @@ export interface RagChatWorkspaceProps {
   headerExtra?: ReactNode;
   headerSubBar?: ReactNode;
   statusBanner?: ReactNode;
+  composerControls?: ReactNode;
   citationGroupBy?: RagCitationGroupBy;
   citationNumbering?: RagCitationNumbering;
   renderTurnFooter?: (turn: RagChatTurn) => ReactNode;
@@ -186,6 +187,7 @@ export function RagChatWorkspace({
   headerExtra,
   headerSubBar,
   statusBanner,
+  composerControls,
   citationGroupBy = "docId",
   citationNumbering = "hierarchical",
   renderTurnFooter,
@@ -997,10 +999,13 @@ export function RagChatWorkspace({
                           </p>
                         ) : null}
 
-                        <div className="mt-3 flex items-center justify-between gap-3">
-                          <span className="text-xs text-slate-400">
-                            Enter 전송 · Shift+Enter 줄바꿈
-                          </span>
+                        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+                            {composerControls}
+                            <span className="hidden text-xs text-slate-400 sm:inline">
+                              Enter 전송 · Shift+Enter 줄바꿈
+                            </span>
+                          </div>
                           <button
                             type="submit"
                             disabled={isSendDisabled}
@@ -1495,12 +1500,14 @@ export function RagChatWorkspace({
                     <p role="alert" className="mt-1.5 text-xs font-medium text-red-700">
                       {inputError}
                     </p>
-                  ) : (
-                    <div className="mt-1.5 flex items-center justify-between px-1 text-[11px] text-slate-400">
-                      <span>Enter 전송 · Shift+Enter 줄바꿈</span>
-                      <span>수록된 공시 원문 기준으로 안내합니다</span>
+                  ) : null}
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 px-0.5 text-[11px] text-slate-400">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+                      {composerControls}
+                      <span className="hidden sm:inline">Enter 전송 · Shift+Enter 줄바꿈</span>
                     </div>
-                  )}
+                    <span className="hidden sm:inline">수록된 공시 원문 기준으로 안내합니다</span>
+                  </div>
                 </div>
               </footer>
             ) : null}

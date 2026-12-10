@@ -39,6 +39,45 @@ export const ThinkingModeSchema = z.enum([
 ]);
 export type ThinkingMode = z.infer<typeof ThinkingModeSchema>;
 
+/** 일반 모드에서 X-Debug-Pin 없이 전환 허용되는 공개 안전 프리셋 목록. */
+export const PUBLIC_THINKING_PRESETS = ["postthink_b512g", "p0lock"] as const;
+export type PublicThinkingPreset = (typeof PUBLIC_THINKING_PRESETS)[number];
+export const DEFAULT_PUBLIC_THINKING_PRESET: PublicThinkingPreset = "postthink_b512g";
+
+/** 주어진 추론 모드가 일반 모드에서 무인증 전환 가능한 공개 안전 프리셋인지 판별한다. */
+export function isPublicThinkingPreset(
+  mode: ThinkingMode | null | undefined,
+): mode is PublicThinkingPreset {
+  return mode === "postthink_b512g" || mode === "p0lock";
+}
+
+/** 점검 모드 종료 시 비공개 모드가 선택되어 있으면 직전 공개 안전 프리셋으로 복귀한다. */
+export function resolveThinkingModeOnDebugExit(
+  currentMode: ThinkingMode,
+  lastPublicPreset: PublicThinkingPreset = DEFAULT_PUBLIC_THINKING_PRESET,
+): PublicThinkingPreset {
+  return isPublicThinkingPreset(currentMode) ? currentMode : lastPublicPreset;
+}
+
+/** 현재 모드(일반/점검)에 맞춰 API 요청에 실을 thinking_mode를 안전하게 결정한다. */
+export function resolveRequestThinkingMode(params: {
+  debugMode: boolean;
+  selectedThinkingMode: ThinkingMode;
+  lastPublicPreset?: PublicThinkingPreset;
+}): ThinkingMode {
+  const {
+    debugMode,
+    selectedThinkingMode,
+    lastPublicPreset = DEFAULT_PUBLIC_THINKING_PRESET,
+  } = params;
+  if (debugMode) {
+    return selectedThinkingMode;
+  }
+  return isPublicThinkingPreset(selectedThinkingMode)
+    ? selectedThinkingMode
+    : lastPublicPreset;
+}
+
 export const FeedbackRatingSchema = z.enum(["up", "down"]);
 export type FeedbackRating = z.infer<typeof FeedbackRatingSchema>;
 

@@ -4,9 +4,11 @@ import {
   ChatDiagnosticsSchema,
   ChatRunCancelResponseSchema,
   ChatRunCreateResponseSchema,
+  DEFAULT_PUBLIC_THINKING_PRESET,
   DocumentResponseSchema,
   HEALTH_POLL_INTERVAL_MS,
   HealthResponseSchema,
+  PUBLIC_THINKING_PRESETS,
   RunStatusSchema,
   SSECancelledPayloadSchema,
   ThinkingModeSchema,
@@ -26,10 +28,13 @@ import {
   formatUserFacingStreamError,
   getHealthRefetchInterval,
   isLineRangeOverlapping,
+  isPublicThinkingPreset,
   mapSourcesToCitations,
   mergeThreadDiagnosticsIntoTurns,
   normalizeLineSpan,
   parseSseFrame,
+  resolveRequestThinkingMode,
+  resolveThinkingModeOnDebugExit,
   startChatRun,
   streamChat,
   subscribeChatRun,
@@ -999,4 +1004,101 @@ test("mergeThreadDiagnosticsIntoTurns hydrates missing finished turns while pres
   // 미존재 턴과 실행 중인 턴은 변경되지 않는다.
   assert.equal(merged.turns[2]?.diagnostics, undefined);
   assert.equal(merged.turns[3]?.diagnostics, undefined);
+});
+
+test("public thinking presets serialize without X-Debug-Pin and recover safely on debug exit", async () => {
+  assert.deepEqual(PUBLIC_THINKING_PRESETS, ["postthink_b512g", "p0lock"]);
+  assert.equal(DEFAULT_PUBLIC_THINKING_PRESET, "postthink_b512g");
+
+  assert.equal(isPublicThinkingPreset("postthink_b512g"), true);
+  assert.equal(isPublicThinkingPreset("p0lock"), true);
+  assert.equal(isPublicThinkingPreset("adaptive_postthink"), false);
+  assert.equal(isPublicThinkingPreset("b512g"), false);
+  assert.equal(isPublicThinkingPreset("endpoint_default"), false);
+
+  // 점검 모드 종료 시 비공개 모드는 직전 공개 프리셋으로 안전 복귀한다.
+  assert.equal(
+    resolveThinkingModeOnDebugExit("adaptive_postthink", "p0lock"),
+    "p0lock",
+  );
+  assert.equal(
+    resolveThinkingModeOnDebugExit("b512g", "postthink_b512g"),
+    "postthink_b512g",
+  );
+  assert.equal(
+    resolveThinkingModeOnDebugExit("endpoint_default", "postthink_b512g"),
+    "postthink_b512g",
+  );
+  // 점검 모드에서 공개 프리셋을 선택한 경우 그대로 유지한다.
+  assert.equal(
+    resolveThinkingModeOnDebugExit("p0lock", "postthink_b512g"),
+    "p0lock",
+  );
+  assert.equal(
+    resolveThinkingModeOnDebugExit("postthink_b512g", "p0lock"),
+    "postthink_b512g",
+  );
+
+  // 요청 시 일반 모드에서는 안전 프리셋만 허용하고, 점검 모드에서는 선택 모드를 그대로 전달한다.
+  assert.equal(
+    resolveRequestThinkingMode({
+      debugMode: false,
+      selectedThinkingMode: "p0lock",
+      lastPublicPreset: "p0lock",
+    }),
+    "p0lock",
+  );
+  assert.equal(
+    resolveRequestThinkingMode({
+      debugMode: false,
+      selectedThinkingMode: "adaptive_postthink",
+      lastPublicPreset: "postthink_b512g",
+    }),
+    "postthink_b512g",
+  );
+  assert.equal(
+    resolveRequestThinkingMode({
+      debugMode: true,
+      selectedThinkingMode: "adaptive_postthink",
+      lastPublicPreset: "postthink_b512g",
+    }),
+    "adaptive_postthink",
+  );
+
+  // 일반 모드에서 startChatRun이 X-Debug-Pin 없이 공개 프리셋(p0lock)을 직렬화하는지 검증한다.
+  const captured: Array<{ headers: Headers; body: Record<string, unknown> }> = [];
+  await startChatRun({
+    question: "삼성전자 2024년 매출액은?",
+    thinkingMode: resolveRequestThinkingMode({
+      debugMode: false,
+      selectedThinkingMode: "p0lock",
+      lastPublicPreset: "p0lock",
+    }),
+    includeDiagnostics: false,
+    includeThinking: false,
+    fetchImpl: async (_input, init) => {
+      captured.push({
+        headers: new Headers(init?.headers),
+        body: JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
+      });
+      return new Response(
+        JSON.stringify({
+          run_id: "run_pub_1",
+          run_token: "tok_pub_1",
+          thread_id: "thread_pub_1",
+          status: "running",
+          created_at: "2026-12-10T01:00:00Z",
+        }),
+        { status: 202, headers: { "Content-Type": "application/json" } },
+      );
+    },
+  });
+
+  const firstCall = captured[0];
+  assert.ok(firstCall);
+  assert.equal(firstCall.headers.get("X-Debug-Pin"), null);
+  assert.equal(firstCall.body.thinking_mode, "p0lock");
+  assert.equal(firstCall.body.include_diagnostics, false);
+  assert.equal(firstCall.body.include_thinking, false);
+  assert.equal("profile" in firstCall.body, false);
 });

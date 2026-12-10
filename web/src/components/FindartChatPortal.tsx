@@ -7,6 +7,7 @@ import {
   type DiagnosticsFetchStatus,
 } from "@/components/DiagnosticsDrawer";
 import { FindartSourcePanel } from "@/components/FindartSourcePanel";
+import { ThinkingPresetToggle } from "@/components/ThinkingPresetToggle";
 import {
   RAG_THEME_PRESETS,
   RagChatWorkspace,
@@ -21,6 +22,7 @@ import {
   type RagIndexMeta,
 } from "@/components/rag";
 import {
+  DEFAULT_PUBLIC_THINKING_PRESET,
   RagApiError,
   RagRunStreamError,
   cancelChatRun,
@@ -32,14 +34,18 @@ import {
   findRecoveredThreadTurn,
   formatUserFacingStreamError,
   getHealthRefetchInterval,
+  isPublicThinkingPreset,
   mapSourcesToCitations,
   mergeThreadDiagnosticsIntoTurns,
+  resolveRequestThinkingMode,
+  resolveThinkingModeOnDebugExit,
   sendFeedback,
   shouldFinalizeUnterminatedStream,
   startChatRun,
   subscribeChatRun,
   type ChatDiagnostics,
   type ChatStatus,
+  type PublicThinkingPreset,
   type RagProfile,
   type ThinkingMode,
 } from "@/lib/rag-api";
@@ -49,6 +55,7 @@ const THINKING_MODE_OPTIONS: ReadonlyArray<{ value: ThinkingMode; label: string 
   { value: "adaptive_postthink", label: "Adaptive Post-Think" },
   { value: "b512g", label: "Single Think" },
   { value: "p0lock", label: "직답 p0lock" },
+  { value: "endpoint_default", label: "Endpoint Default" },
 ];
 
 function formatStreamStatusMessage(stage: string, message?: string): string {
@@ -156,7 +163,10 @@ export function FindartChatPortal() {
   const [showPinDialog, setShowPinDialog] = useState(false);
   const [selectedProfile, setSelectedProfile] = useState<RagProfile>("adaptive_crag");
   const [selectedThinkingMode, setSelectedThinkingMode] =
-    useState<ThinkingMode>("postthink_b512g");
+    useState<ThinkingMode>(DEFAULT_PUBLIC_THINKING_PRESET);
+  const [lastPublicPreset, setLastPublicPreset] = useState<PublicThinkingPreset>(
+    DEFAULT_PUBLIC_THINKING_PRESET,
+  );
   const thinkingModeEditedRef = useRef(false);
   const hydratedTraceKeysRef = useRef<Set<string>>(new Set());
   const [diagnosticsFetchState, setDiagnosticsFetchState] = useState<
@@ -189,9 +199,14 @@ export function FindartChatPortal() {
       serverDefault &&
       THINKING_MODE_OPTIONS.some((opt) => opt.value === serverDefault)
     ) {
-      setSelectedThinkingMode(serverDefault);
+      if (isPublicThinkingPreset(serverDefault)) {
+        setSelectedThinkingMode(serverDefault);
+        setLastPublicPreset(serverDefault);
+      } else if (debugMode) {
+        setSelectedThinkingMode(serverDefault);
+      }
     }
-  }, [healthQuery.data?.default_thinking_mode]);
+  }, [debugMode, healthQuery.data?.default_thinking_mode]);
 
   const availableProfiles = useMemo<RagProfile[]>(() => {
     const list = healthQuery.data?.available_profiles;
@@ -911,11 +926,16 @@ export function FindartChatPortal() {
       let resolvedThreadId = currentThreadId;
 
       try {
+        const effectiveThinkingMode = resolveRequestThinkingMode({
+          debugMode,
+          selectedThinkingMode,
+          lastPublicPreset,
+        });
         const started = await startChatRun({
           question: cleaned,
           threadId: resolvedThreadId,
           profile: debugMode ? selectedProfile : undefined,
-          thinkingMode: debugMode ? selectedThinkingMode : undefined,
+          thinkingMode: effectiveThinkingMode,
           includeDiagnostics: debugMode,
           includeThinking: debugMode,
           debugPin: debugMode && debugPin ? debugPin : undefined,
@@ -1012,6 +1032,7 @@ export function FindartChatPortal() {
       attachToRun,
       debugMode,
       debugPin,
+      lastPublicPreset,
       refetchHealth,
       rekeyThreadId,
       selectedProfile,
@@ -1222,9 +1243,16 @@ export function FindartChatPortal() {
     setDiagnosticsRetryTick((tick) => tick + 1);
   }, []);
 
+  const handleSelectPublicPreset = useCallback((preset: PublicThinkingPreset) => {
+    thinkingModeEditedRef.current = true;
+    setSelectedThinkingMode(preset);
+    setLastPublicPreset(preset);
+  }, []);
+
   const handleToggleDebugMode = useCallback(() => {
     if (debugMode) {
       setDebugMode(false);
+      setSelectedThinkingMode((prev) => resolveThinkingModeOnDebugExit(prev, lastPublicPreset));
       return;
     }
     if (healthQuery.data?.pin_required && !debugPin) {
@@ -1232,7 +1260,7 @@ export function FindartChatPortal() {
       return;
     }
     setDebugMode(true);
-  }, [debugMode, debugPin, healthQuery.data?.pin_required]);
+  }, [debugMode, debugPin, healthQuery.data?.pin_required, lastPublicPreset]);
 
   const headerExtra = (
     <button
@@ -1279,8 +1307,12 @@ export function FindartChatPortal() {
           aria-label="추론 모드 선택"
           value={selectedThinkingMode}
           onChange={(e) => {
+            const nextMode = e.target.value as ThinkingMode;
             thinkingModeEditedRef.current = true;
-            setSelectedThinkingMode(e.target.value as ThinkingMode);
+            setSelectedThinkingMode(nextMode);
+            if (isPublicThinkingPreset(nextMode)) {
+              setLastPublicPreset(nextMode);
+            }
           }}
           className="min-h-9 max-w-full cursor-pointer rounded-lg border border-[#1d4354]/30 bg-[#e9f2f6] px-2.5 text-xs font-semibold text-[#1d4354] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4354]"
         >
@@ -1303,6 +1335,14 @@ export function FindartChatPortal() {
       <Loader2 className="size-3.5 shrink-0 animate-spin text-amber-700" aria-hidden="true" />
       <span>{serviceReadiness.bannerText}</span>
     </div>
+  ) : null;
+
+  const activePublicPreset: PublicThinkingPreset = isPublicThinkingPreset(selectedThinkingMode)
+    ? selectedThinkingMode
+    : lastPublicPreset;
+
+  const composerControls = !debugMode ? (
+    <ThinkingPresetToggle value={activePublicPreset} onChange={handleSelectPublicPreset} />
   ) : null;
 
   return (
@@ -1332,6 +1372,7 @@ export function FindartChatPortal() {
         headerExtra={headerExtra}
         headerSubBar={headerSubBar}
         statusBanner={statusBanner}
+        composerControls={composerControls}
         onSendQuestion={handleSendQuestion}
         onCancelRun={handleCancelRun}
         onRetryTurn={handleRetryTurn}

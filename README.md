@@ -19,6 +19,18 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 
 첫 실험을 시작할 때는 [개인 실험 폴더 규약](docs/team-rules.md#개인-실험-폴더와-src-승격-기준)에서 작업 위치와 템플릿을 확인하고, [공통 기준선과 실험 비교](docs/evaluation.md#공통-기준선과-실험-비교)에서 비교 조건을 맞춥니다.
 
+## SFT 모델 제출
+
+| 항목 | 제출 내용 |
+| --- | --- |
+| 최종 모델 | `v14_a1_postthink_dual` · Post-Think QLoRA · LoRA `r=16`, `lora_alpha=32` |
+| 비공개 Hugging Face 제출 커밋 | [aicampusLLM/team03 · 622d4cd86939d3f242722c28030d84564f2be809](https://huggingface.co/aicampusLLM/team03/commit/622d4cd86939d3f242722c28030d84564f2be809). [고정 커밋 파일 목록](https://huggingface.co/aicampusLLM/team03/tree/622d4cd86939d3f242722c28030d84564f2be809)에 어댑터 가중치·설정과 `tokenizer.json`, `tokenizer_config.json`, `chat_template.jinja`가 있습니다. |
+| 기본 모델 및 버전 | [unsloth/Qwen3-14B-unsloth-bnb-4bit · 46105e245750aad3be7fd1d81c21cb03a0e438ed](https://huggingface.co/unsloth/Qwen3-14B-unsloth-bnb-4bit/tree/46105e245750aad3be7fd1d81c21cb03a0e438ed) · 4비트 |
+| Colab 복원 | NVIDIA L4에서 고정 베이스 리비전의 모델·토크나이저를 로드하고, Drive에 저장한 v14 LoRA를 가중치 SHA-256 대조 후 PEFT로 복원했습니다. `b512g` greedy, Stage 1 Base 생각 최대 512토큰, Stage 2 v14 답변 최대 768토큰, 입력·생성 예산 8,192토큰입니다. [공용 설정](configs/sft-postthink/v14.json) · [실제 실행 Colab](https://colab.research.google.com/drive/1yqyKp9XqZYvY7KLNb4LHt4A0--8eEhAX) |
+| 복원 모델의 실제 답변 | 질문 “SK 하이닉스 사업보고서 '주요계약 및 연구개발활동' 장 내에서 연구개발 실적을 다루는 소제목은 무엇인가?” → 저장된 Colab L4 Dev 출력 “다. 연구개발 실적” (`A_wide`, Stage 1 근거 점검 적용). |
+| 학습 기록 | RunPod A100 80GB · 529문항 · 134스텝 · 1.4에폭 · 학습률 `7e-5` · 배치 1 · 누적 8. 기록된 CE loss는 `0.9293 → 0.3084`입니다. [v14 학습 리포트](experimentals/u_10o0o/sft/pipeline/report.md) · [학습 ID](configs/sft-postthink/v14_train_ids.json) |
+| 선호쌍 및 DPO | [선호쌍 3쌍 JSONL](experimentals/Riddlerio/sft/submission/preference_pairs.jsonl) · [원문 근거 및 선호 이유](experimentals/Riddlerio/sft/submission/preference_pairs.md). 제출 모델은 Post-Think QLoRA로 학습했고 DPO는 실행하지 않았습니다. 세 쌍은 후속 학습용으로 작성했습니다. |
+
 ## 프로젝트 파일 구조
 
 ```text

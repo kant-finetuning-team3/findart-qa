@@ -1,7 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import {
   findSiblingCitations,
   groupCitations,
@@ -170,46 +168,4 @@ test("findSiblingCitations returns numbered sibling list for active citation", (
   );
 
   assert.deepEqual(findSiblingCitations(citations, null), []);
-});
-
-test("RagCitationTree and RagChatWorkspace have zero Tailwind v4 line-clamp + block conflicts", () => {
-  const filesToCheck = [
-    "src/components/rag/RagCitationTree.tsx",
-    "src/components/rag/RagChatWorkspace.tsx",
-  ];
-
-  for (const relPath of filesToCheck) {
-    const src = readFileSync(resolve(process.cwd(), relPath), "utf8");
-    const classMatches = [...src.matchAll(/className="([^"]+)"/g)].map((m) => m[1]);
-
-    for (const cls of classMatches) {
-      const tokens = cls.split(/\s+/);
-      const hasLineClamp = tokens.some((t) => /^line-clamp-\d+$/.test(t));
-      const hasBlock = tokens.includes("block");
-      assert.equal(
-        hasLineClamp && hasBlock,
-        false,
-        `Tailwind v4 conflict in ${relPath}: 'block' overrides 'line-clamp-*' display:-webkit-box in "${cls}"`,
-      );
-    }
-  }
-
-  const treeSrc = readFileSync(
-    resolve(process.cwd(), "src/components/rag/RagCitationTree.tsx"),
-    "utf8",
-  );
-  const previewTagMatches = [
-    ...treeSrc.matchAll(/<span\s+className="([^"]+)"[^>]*>\s*\{preview\}\s*<\/span>/g),
-  ];
-  assert.ok(
-    previewTagMatches.length >= 2,
-    "Expected preview spans for single and multi-excerpt rows",
-  );
-  for (const match of previewTagMatches) {
-    const tokens = match[1].split(/\s+/);
-    assert.ok(
-      tokens.includes("block") && tokens.includes("truncate"),
-      `Preview span must use 'block truncate', got "${match[1]}"`,
-    );
-  }
 });

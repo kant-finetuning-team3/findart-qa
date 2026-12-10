@@ -1,23 +1,48 @@
-"""실제 HF 엔드포인트 검증 CLI(scripts/verify_live_hf_endpoint.py) 및 my-cloud 배포 스크립트 테스트."""
+"""실제 HF 엔드포인트 검증 CLI(scripts/verify_live_hf_endpoint.py) 회귀 테스트."""
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
-import stat
 import subprocess
 import sys
 import threading
 import unittest
+from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import TracebackType
 from typing import Any, Self
+from unittest.mock import patch
+
+from scripts import verify_live_hf_endpoint
 
 ROOT = Path(__file__).resolve().parents[1]
 VERIFIER_SCRIPT = ROOT / "scripts" / "verify_live_hf_endpoint.py"
-DEPLOY_SCRIPT = ROOT / "deployment" / "deploy_my_cloud.sh"
 SECRET_TOKEN = "hf_test_secret_token_do_not_leak_987654321"
+
+_STRIPPED_ENV_KEYS = (
+    "TUTOR_LLM_API_KEY",
+    "SFT_ENDPOINT_TOKEN",
+    "HF_TOKEN",
+    "FINDART_ENV",
+    "HF_CALL_TOKEN",
+    "OPENAI_API_KEY",
+    "LANGFUSE_PUBLIC_KEY",
+    "LANGFUSE_SECRET_KEY",
+    "DEBUG_PIN",
+)
+
+
+@dataclass(frozen=True)
+class _CLIResult:
+    """인프로세스/서브프로세스 CLI 실행 결과를 통일해 담는 경량 컨테이너."""
+
+    returncode: int
+    stdout: str
+    stderr: str
 
 
 class _MockLiveHFServer:
@@ -210,7 +235,11 @@ class _MockLiveHFServer:
                 )
 
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread = threading.Thread(
+            target=self._server.serve_forever,
+            kwargs={"poll_interval": 0.02},
+            daemon=True,
+        )
         self._thread.start()
         return self
 
@@ -236,8 +265,23 @@ def _extract_json_summary(stdout: str) -> dict[str, Any]:
     return json.loads(stdout[start : end + 1])
 
 
-class LiveHFVerifierAndDeployTest(unittest.TestCase):
-    """실엔드포인트 검증 CLI와 my-cloud 배포 스크립트 동작을 검증한다."""
+class LiveHFVerifierTest(unittest.TestCase):
+    """실엔드포인트 검증 CLI의 4대 점검, 폴백, 비밀 마스킹 및 --mock-local 스모크를 검증한다."""
+
+    @staticmethod
+    def _build_clean_env(
+        *,
+        extra_env: dict[str, str] | None = None,
+        include_hf_token: bool = True,
+    ) -> dict[str, str]:
+        env = os.environ.copy()
+        for key_to_strip in _STRIPPED_ENV_KEYS:
+            env.pop(key_to_strip, None)
+        if include_hf_token:
+            env["HF_CALL_TOKEN"] = SECRET_TOKEN
+        if extra_env:
+            env.update(extra_env)
+        return env
 
     def _run_verifier(
         self,
@@ -245,25 +289,33 @@ class LiveHFVerifierAndDeployTest(unittest.TestCase):
         *,
         extra_env: dict[str, str] | None = None,
         include_hf_token: bool = True,
-    ) -> subprocess.CompletedProcess[str]:
-        env = os.environ.copy()
-        for key_to_strip in (
-            "TUTOR_LLM_API_KEY",
-            "SFT_ENDPOINT_TOKEN",
-            "HF_TOKEN",
-            "FINDART_ENV",
-            "HF_CALL_TOKEN",
-            "OPENAI_API_KEY",
-            "LANGFUSE_PUBLIC_KEY",
-            "LANGFUSE_SECRET_KEY",
-            "DEBUG_PIN",
+    ) -> _CLIResult:
+        """검증 CLI main(argv)을 인프로세스로 호출해 stdout/stderr와 종료코드를 수집한다."""
+        env = self._build_clean_env(extra_env=extra_env, include_hf_token=include_hf_token)
+        stdout_buf = io.StringIO()
+        stderr_buf = io.StringIO()
+        with (
+            patch.dict(os.environ, env, clear=True),
+            contextlib.redirect_stdout(stdout_buf),
+            contextlib.redirect_stderr(stderr_buf),
         ):
-            env.pop(key_to_strip, None)
-        if include_hf_token:
-            env["HF_CALL_TOKEN"] = SECRET_TOKEN
-        if extra_env:
-            env.update(extra_env)
-        return subprocess.run(
+            returncode = verify_live_hf_endpoint.main(args)
+        return _CLIResult(
+            returncode=returncode,
+            stdout=stdout_buf.getvalue(),
+            stderr=stderr_buf.getvalue(),
+        )
+
+    def _run_verifier_subprocess(
+        self,
+        args: list[str],
+        *,
+        extra_env: dict[str, str] | None = None,
+        include_hf_token: bool = True,
+    ) -> _CLIResult:
+        """실제 CLI 엔트리포인트 스모크용으로 별도 Python 서브프로세스를 실행한다."""
+        env = self._build_clean_env(extra_env=extra_env, include_hf_token=include_hf_token)
+        proc = subprocess.run(
             [sys.executable, str(VERIFIER_SCRIPT), *args],
             cwd=str(ROOT),
             env=env,
@@ -271,6 +323,11 @@ class LiveHFVerifierAndDeployTest(unittest.TestCase):
             text=True,
             timeout=60,
             check=False,
+        )
+        return _CLIResult(
+            returncode=proc.returncode,
+            stdout=proc.stdout,
+            stderr=proc.stderr,
         )
 
     def test_verifier_multi_lora_server_passes_all_4_checks_without_secret_leak(self) -> None:
@@ -364,8 +421,8 @@ class LiveHFVerifierAndDeployTest(unittest.TestCase):
         self.assertNotIn("Traceback", combined)
 
     def test_verifier_mock_local_flag_succeeds_self_contained(self) -> None:
-        """--mock-local 옵션은 비밀 키 없이도 base.yaml 기본 모델 ID로 자체 모의 서버 4대 점검을 통과한다."""
-        proc = self._run_verifier(["--mock-local"], include_hf_token=False)
+        """--mock-local 옵션은 실제 서브프로세스 실행에서 비밀 키 없이도 4대 점검을 통과한다."""
+        proc = self._run_verifier_subprocess(["--mock-local"], include_hf_token=False)
         self.assertEqual(proc.returncode, 0, msg=f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}")
         self.assertNotIn(SECRET_TOKEN, proc.stdout + proc.stderr)
         report = _extract_json_summary(proc.stdout)
@@ -393,51 +450,6 @@ class LiveHFVerifierAndDeployTest(unittest.TestCase):
         checks = {item["name"]: item for item in report["checks"]}
         self.assertFalse(checks["long_input_8192_clamp"]["ok"])
         self.assertFalse(checks["long_input_8192_clamp"]["details"]["max_tokens_clamped"])
-
-    def test_deploy_my_cloud_script_syntax_executable_and_dry_run(self) -> None:
-        """deployment/deploy_my_cloud.sh 문법, 실행 권한 및 --dry-run 안전 계약을 검증한다."""
-        self.assertTrue(DEPLOY_SCRIPT.exists(), "deployment/deploy_my_cloud.sh 파일이 필요합니다")
-        mode = DEPLOY_SCRIPT.stat().st_mode
-        self.assertTrue(
-            bool(mode & stat.S_IXUSR), "deployment/deploy_my_cloud.sh에 실행 권한이 필요합니다"
-        )
-
-        syntax = subprocess.run(
-            ["bash", "-n", str(DEPLOY_SCRIPT)],
-            cwd=str(ROOT),
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(syntax.returncode, 0, msg=syntax.stderr)
-
-        dry_run = subprocess.run(
-            [
-                str(DEPLOY_SCRIPT),
-                "--host",
-                "my-cloud",
-                "--remote-dir",
-                "/opt/findart-qa/app",
-                "--dry-run",
-            ],
-            cwd=str(ROOT),
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(dry_run.returncode, 0, msg=dry_run.stderr)
-        self.assertIn("deployment/.env", dry_run.stdout)
-        self.assertIn("compose.production.yaml", dry_run.stdout)
-        self.assertIn("/api/health/ready", dry_run.stdout)
-        self.assertNotIn(".venv-rag", dry_run.stdout)
-        for excluded in (
-            ".ruff_cache/",
-            ".serena/",
-            "tasks/",
-            "*.tsbuildinfo",
-            "findart_qa.egg-info/",
-        ):
-            self.assertIn(excluded, dry_run.stdout)
 
 
 if __name__ == "__main__":

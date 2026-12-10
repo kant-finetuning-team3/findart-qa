@@ -292,18 +292,14 @@ class ResumableConfigAndSchemaTests(unittest.TestCase):
     """YAML service 섹션 확장 및 Resumable Run Pydantic 스키마 계약을 검증한다."""
 
     def test_base_yaml_and_settings_include_resumable_run_defaults(self) -> None:
-        """base.yaml과 ServiceSettings가 run_ttl_sec/max_buffered_runs/stream_heartbeat_sec 기본값을 제공해야 한다."""
+        """ServiceSettings가 base.yaml의 service 섹션 resumable run 설정을 일관되게 노출해야 한다."""
         self.assertIs(ServiceSectionConfig, ServiceMetaConfig)
 
         base_cfg = ServiceFileConfig.load_base()
-        self.assertEqual(base_cfg.service.run_ttl_sec, 600)
-        self.assertEqual(base_cfg.service.max_buffered_runs, 200)
-        self.assertEqual(base_cfg.service.stream_heartbeat_sec, 15.0)
-
         settings = ServiceSettings.load("test", env={})
-        self.assertEqual(settings.run_ttl_sec, 600)
-        self.assertEqual(settings.max_buffered_runs, 200)
-        self.assertEqual(settings.stream_heartbeat_sec, 15.0)
+        self.assertEqual(settings.run_ttl_sec, base_cfg.service.run_ttl_sec)
+        self.assertEqual(settings.max_buffered_runs, base_cfg.service.max_buffered_runs)
+        self.assertEqual(settings.stream_heartbeat_sec, base_cfg.service.stream_heartbeat_sec)
 
     def test_service_section_config_preserves_forbid_frozen_and_bounds(self) -> None:
         """ServiceSectionConfig는 extra='forbid', frozen=True 및 범위 제약을 유지해야 한다."""

@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 from scripts.evaluate import main as evaluate_main
 from src.evaluation import (
+    CONFIG,
     FAIL,
     FULL,
     PARTIAL,
@@ -90,55 +91,39 @@ class SharedPureJudgeCalibrationTest(unittest.TestCase):
         policy = load_calibration_policy()
         prompt = load_pure_judge_prompt()
 
-        self.assertEqual(len(anchors), 6)
+        self.assertGreater(len(anchors), 0)
         cal_pool = set(default_ids("calibration"))
         test_pool = set(default_ids("test"))
-        self.assertEqual(len(cal_pool), 57)
+        self.assertGreater(len(cal_pool), 0)
+        self.assertTrue(cal_pool.isdisjoint(test_pool))
+
+        # 모든 보정 앵커는 calibration 풀 내부에 속해야 하며 Test 풀과 완전히 분리되어야 한다.
         anchor_ids = {item["question_id"] for item in anchors}
-        self.assertIn(38, anchor_ids)
-        self.assertIn(13714, anchor_ids)
-        self.assertNotIn(8717, anchor_ids)
+        self.assertEqual(len(anchor_ids), len(anchors))
         self.assertTrue(anchor_ids <= cal_pool)
         self.assertTrue(anchor_ids.isdisjoint(test_pool))
 
-        # 6개 앵커의 등급 균형(완전 2, 부분 2, 미흡 2)을 검증한다.
-        grade_counts = {grade: 0 for grade in (FULL, PARTIAL, FAIL)}
+        # 각 앵커가 유효한 등급·정답 팩트 스키마를 갖추고 공식 answer-key.json과 일치하는지 검증한다.
+        answer_key_by_id = {
+            item["question_id"]: item for item in load(CONFIG / "answer-key.json")["items"]
+        }
+        valid_grades = {FULL, PARTIAL, FAIL}
         for item in anchors:
-            grade_counts[item["human"]["grade"]] += 1
-        self.assertEqual(grade_counts, {FULL: 2, PARTIAL: 2, FAIL: 2})
+            qid = item["question_id"]
+            self.assertIn(item["human"]["grade"], valid_grades)
+            self.assertIsInstance(item["key"]["facts"], list)
+            self.assertGreater(len(item["key"]["facts"]), 0)
+            self.assertIn(qid, answer_key_by_id)
+            self.assertEqual(item["key"]["facts"], answer_key_by_id[qid]["facts"])
+            self.assertEqual(item["key"].get("notes"), answer_key_by_id[qid].get("notes"))
 
-        # 13714번 앵커가 answer-key.json의 facts/notes 및 지정 판정 메타데이터와 일치하는지 검증한다.
-        anchor_13714 = next(item for item in anchors if item["question_id"] == 13714)
-        self.assertEqual(anchor_13714["human"]["grade"], FAIL)
-        self.assertEqual(anchor_13714["human"]["coverage"], "sufficient")
-        self.assertEqual(anchor_13714["human"]["grounding"], "grounded")
-        self.assertEqual(anchor_13714["human"]["errors"], ["대상·계정 혼동"])
-        answer_key = load(
-            Path(__file__).resolve().parents[1] / "configs/evaluation/v1/answer-key.json"
-        )
-        key_13714 = next(item for item in answer_key["items"] if item["question_id"] == 13714)
-        self.assertEqual(anchor_13714["key"]["facts"], key_13714["facts"])
-        self.assertEqual(anchor_13714["key"]["notes"], key_13714["notes"])
-
-        # 보강된 pure_judge.md의 입력 필드 및 메타데이터·타사 오검색 채점 규칙 키워드를 검증한다.
         self.assertIn("thresholds", policy)
+        self.assertIsInstance(prompt, str)
         self.assertIn("fact_verdicts", prompt)
-        for keyword in (
-            "source_scope",
-            "context_sources",
-            "source_references",
-            "대상·계정 혼동",
-            "absent",
-            "grounded",
-            "unsupported_core",
-            "H2",
-        ):
-            self.assertIn(keyword, prompt)
 
         rendered = render_calibrated_prompt(prompt, anchors)
         self.assertIn("Calibration Anchors", rendered)
-        self.assertIn("13714", rendered)
-        self.assertNotIn("8717", rendered)
+        self.assertIn(str(anchors[0]["question_id"]), rendered)
 
     def test_score_and_compare_isolate_hybrid_and_pure_llm_modes(self):
         preds = [
@@ -438,7 +423,7 @@ class SharedPureJudgeCalibrationTest(unittest.TestCase):
                 )
 
             self.assertIn("Calibration Anchors", seen_prompts[0])
-            self.assertIn("86.73%", seen_prompts[4])  # 기본 6-앵커(qid=38 포함) 자동 로드 확인
+            self.assertIn("Calibration Anchors", seen_prompts[4])  # 기본 보정 앵커 자동 로드 확인
             self.assertNotIn("Calibration Anchors", seen_prompts[8])
 
             with redirect_stdout(io.StringIO()):

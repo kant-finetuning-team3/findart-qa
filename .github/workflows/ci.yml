@@ -14,8 +14,43 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify:
-    name: Web + Python Harness Verification
+  changes:
+    name: Detect Changed Areas
+    runs-on: ubuntu-latest
+    outputs:
+      web: ${{ steps.filter.outputs.web }}
+      python: ${{ steps.filter.outputs.python }}
+      deploy: ${{ steps.filter.outputs.deploy }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Filter changed paths
+        id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            web:
+              - 'web/**'
+              - '.github/workflows/ci.yml'
+            python:
+              - 'src/**'
+              - 'scripts/**'
+              - 'configs/**'
+              - 'tests/**'
+              - 'tests_service/**'
+              - 'pyproject.toml'
+              - 'uv.lock'
+              - '.python-version'
+              - '.github/workflows/ci.yml'
+            deploy:
+              - 'deployment/**'
+              - '.github/workflows/ci.yml'
+
+  web-verify:
+    name: Web Verification
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -34,6 +69,15 @@ jobs:
           npm --prefix web run typecheck
           npm --prefix web test
           npm --prefix web run build
+
+  python-verify:
+    name: Python Verification
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
       - name: Set up uv and Python 3.12
         uses: astral-sh/setup-uv@v5
@@ -56,8 +100,82 @@ jobs:
       - name: Run service integration tests
         run: uv run python -m unittest discover -s tests_service -v
 
-      - name: Run mock HF endpoint verifier
-        run: uv run python scripts/verify_live_hf_endpoint.py --mock-local
-
       # 참고: `uv run python scripts/evaluate.py check-key`는 Git에서 제외되는 대용량
       # `data/prepared/` 원천 데이터셋을 필요로 하므로 CI에서는 생략하고 로컬 `make check`에서 검증한다.
+
+  deploy-verify:
+    name: Deployment Verification
+    needs: changes
+    if: needs.changes.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check deployment script syntax and dry-run smoke
+        run: |
+          set -euo pipefail
+          test -x deployment/deploy_my_cloud.sh
+          bash -n deployment/deploy_my_cloud.sh
+          tmp_db="$(mktemp)"
+          trap 'rm -f "${tmp_db}"' EXIT
+          dry_out="$(deployment/deploy_my_cloud.sh --host my-cloud --remote-dir /opt/findart-qa/app --sync-semantic-db "${tmp_db}" --dry-run)"
+          grep -q "catalog_v2.sqlite3" <<<"${dry_out}"
+
+      - name: Validate compose YAML and container security invariants
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import yaml
+
+          compose = yaml.safe_load(
+              Path("deployment/compose.production.yaml").read_text(encoding="utf-8")
+          )
+          assert isinstance(compose, dict), "compose.production.yaml 최상위는 매핑이어야 합니다."
+          service = compose["services"]["findart-api"]
+          assert service.get("read_only") is True, "findart-api에 read_only: true가 필요합니다."
+          cap_drop = service.get("cap_drop") or []
+          assert "ALL" in cap_drop, "findart-api의 cap_drop에 ALL이 포함되어야 합니다."
+
+          user_directives = []
+          for raw_line in Path("deployment/Dockerfile.api").read_text(encoding="utf-8").splitlines():
+              line = raw_line.strip()
+              if not line or line.startswith("#"):
+                  continue
+              parts = line.split()
+              if len(parts) >= 2 and parts[0].upper() == "USER":
+                  user_directives.append(parts[1])
+
+          assert user_directives, "Dockerfile.api에 USER 지시어가 필요합니다."
+          final_user = user_directives[-1].split(":", 1)[0].strip().lower()
+          assert final_user not in {"", "root", "0"}, f"non-root USER가 필요합니다: {user_directives[-1]}"
+          print(f"deploy-verify OK (read_only=True, cap_drop={cap_drop}, USER={user_directives[-1]})")
+          PY
+
+  ci-passed:
+    name: CI Passed
+    needs: [changes, web-verify, python-verify, deploy-verify]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify all CI jobs succeeded or were skipped
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          WEB_RESULT: ${{ needs.web-verify.result }}
+          PYTHON_RESULT: ${{ needs.python-verify.result }}
+          DEPLOY_RESULT: ${{ needs.deploy-verify.result }}
+        run: |
+          set -euo pipefail
+          for pair in \
+            "changes:${CHANGES_RESULT}" \
+            "web-verify:${WEB_RESULT}" \
+            "python-verify:${PYTHON_RESULT}" \
+            "deploy-verify:${DEPLOY_RESULT}"; do
+            job="${pair%%:*}"
+            result="${pair#*:}"
+            echo "${job}: ${result}"
+            if [[ "${result}" != "success" && "${result}" != "skipped" ]]; then
+              echo "::error::CI job '${job}' ended with status '${result}'."
+              exit 1
+            fi
+          done

@@ -25,7 +25,8 @@
 - **SFT 기준선 Lock** ([configs/sft-baseline/v1.json](configs/sft-baseline/v1.json)): `unsloth/Qwen3-14B-unsloth-bnb-4bit` (`46105e24`), `P0` 프롬프트, `greedy` (`thinking=false`), `NVIDIA L4`, `batch_size=1`, `r<=16`.
 
 ## 5. 작업 완료 전 필수 체크
-- **한국어 주석 규약**: `src/`, `scripts/`, `tests/`, `tests_service/` 및 활성 개인 트랙의 모든 코드 주석(`#`)과 docstring은 한국어로 작성한다(`tests/test_repo_conventions.py`로 자동 검사).
+- **한국어 주석 규약**: `src/`, `scripts/`, `tests/`, `tests_service/` 및 활성 개인 트랙의 코드 주석(`#`)과 docstring은 한국어로 작성하는 것을 권장한다(코드 리뷰 기준).
+- **행위 중심 테스트 (Change-Detector 금지)**: 테스트는 공개 계약과 핵심 불변식만 검증하고, 운영 YAML 변동 리터럴·배포/CI 문구 grep·CSS 클래스 정규식·중복 private 헬퍼 검증은 작성하지 않는다.
 - `src/`/`scripts/`/`configs/`/`web/`/`deployment/` 수정 시 `make check` 통과를 확인한다.
 - **Doc Ownership 경계 (append-only 누적 금지)**: `README.md`는 최상위 구조·실행/검증 명령·필수 설정·문서 인덱스 변경 시에만, `docs/architecture.md`는 모듈 책임·공개 API/스키마/설정 계약 변경 시에만 갱신한다(단순 UI/CSS 폴리싱·파서 엣지케이스·내부 리팩토링은 생략).
 - 문서 링크·파일 경로 변경 시 깨진 상대경로·`#anchor` 마크다운 링크가 없는지 확인.

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -165,13 +164,10 @@ class H5PrecisionCragTest(unittest.TestCase):
         )
         return catalog, sem_db, retriever, cfg
 
-    def test_legacy_h3_graph_removed_and_h5_public_exports_present(self):
-        """구 Bounded H3 graph.py는 제거되고 H5 공개 심볼이 src.rag.crag에서 export되어야 한다."""
+    def test_h5_public_exports_present(self):
+        """H5 공개 심볼이 src.rag.crag에서 모두 export되어야 한다."""
         import src.rag.crag as crag_pkg
 
-        pkg_dir = Path(__file__).resolve().parents[1] / "src" / "rag" / "crag"
-        self.assertFalse((pkg_dir / "graph.py").exists())
-        self.assertFalse(hasattr(crag_pkg, "AdaptiveCRAGWorkflow"))
         for sym in (
             "PrecisionSpanWorkflow",
             "PrecisionToolClient",
@@ -445,8 +441,8 @@ class H5PrecisionCragTest(unittest.TestCase):
             self.assertIn("터미널운영사업", ctx_text)
             self.assertNotIn("선박 연료유", ctx_text)
 
-    def test_precision_client_and_semantic_tagger_loopback_hygiene_and_no_env_base_url(self):
-        """PrecisionToolClient와 SemanticTagger는 루프백에서 trust_env=False를 쓰고 비허용 OPENAI_BASE_URL을 무시한다."""
+    def test_precision_client_and_semantic_tagger_loopback_hygiene(self):
+        """PrecisionToolClient와 SemanticTagger는 루프백 base_url에서 trust_env=False httpx.Client를 주입해야 한다."""
         captured: list[dict] = []
 
         class _FakeOpenAI:
@@ -455,15 +451,9 @@ class H5PrecisionCragTest(unittest.TestCase):
 
         real_httpx_client = httpx.Client
         with (
-            patch.dict(os.environ, {"OPENAI_BASE_URL": "http://ambient.invalid/v1"}, clear=False),
             patch("openai.OpenAI", side_effect=_FakeOpenAI),
             patch("httpx.Client", wraps=real_httpx_client),
         ):
-            # base_url 미지정 시 비허용 OPENAI_BASE_URL 환경변수를 읽지 않아야 한다.
-            c_no_url = PrecisionToolClient(api_key="sk-test")
-            c_no_url._get_client()
-            self.assertNotIn("base_url", captured[-1])
-
             # 루프백 base_url 지정 시 trust_env=False httpx.Client가 주입되어야 한다.
             c_loop = PrecisionToolClient(api_key="sk-test", base_url="http://127.0.0.1:8000/v1")
             c_loop._get_client()

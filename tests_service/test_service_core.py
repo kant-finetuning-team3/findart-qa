@@ -54,18 +54,10 @@ class _FakeClock:
 
 
 class ServiceConfigTest(unittest.TestCase):
-    """2계층 YAML 프로파일과 SecretStr 기반 ServiceSettings 로더 검증."""
+    """ServiceSettings 파생 경로, model_copy 오버라이드 및 헬퍼 동작을 검증한다."""
 
     def test_defaults_and_profile_loading(self) -> None:
         test_settings = ServiceSettings.load("test", env={})
-        self.assertEqual(test_settings.default_profile, "bm25_top3")
-        self.assertEqual(test_settings.tutor_llm_provider, "mock")
-        self.assertEqual(test_settings.dense_backend, "none")
-        self.assertEqual(test_settings.thread_ttl_hours, 168)
-        self.assertEqual(test_settings.max_threads_per_session, 24)
-        self.assertEqual(test_settings.session_cookie_name, "findart_sid")
-        self.assertFalse(test_settings.session_cookie_secure)
-        self.assertFalse(test_settings.docs_enabled)
         self.assertFalse(test_settings.langfuse_configured)
         self.assertEqual(
             test_settings.sqlite_path,
@@ -101,7 +93,6 @@ class ServiceConfigTest(unittest.TestCase):
             }
         )
         self.assertEqual(custom.default_profile, "hybrid_no_luna")
-        self.assertEqual(custom.tutor_llm_provider, "openai_compat")
         self.assertEqual(custom.tutor_llm_base_url, "http://127.0.0.1:8080/v1")
         self.assertEqual(custom.tutor_llm_api_key, "hf-local-token")
         self.assertEqual(custom.tutor_llm_model_version, "v14_a1_postthink_dual")
@@ -117,10 +108,9 @@ class ServiceConfigTest(unittest.TestCase):
         self.assertEqual(custom.daily_chat_limit, 120)
         self.assertEqual(custom.rate_limit_per_min, 15)
         self.assertEqual(custom.thread_ttl_hours, 12)
+        self.assertEqual(custom.sqlite_path, Path("/tmp/findart-runtime/service.sqlite3"))
         self.assertEqual(custom.data_dir, Path("/tmp/findart-data"))
-        self.assertEqual(custom.runtime_dir, Path("/tmp/findart-runtime"))
         self.assertEqual(custom.static_dir, Path("/tmp/findart-static"))
-        self.assertTrue(custom.docs_enabled)
 
 
 class ServiceSchemasTest(unittest.TestCase):

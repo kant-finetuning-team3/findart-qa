@@ -2,9 +2,32 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from src.service.documents.retrievers import OverlaySearchSnapshot
+from src.service.infra.masking import mask_pii
+
+_MARKDOWN_EMPHASIS_RE = re.compile(r"[`*_~]+")
+_WHITESPACE_RE = re.compile(r"\s+")
+_MAX_SUMMARY_STANDALONE_CHARS = 120
+_MAX_ANSWER_PREVIEW_CHARS = 160
+
+
+def format_answer_preview(
+    answer: str,
+    *,
+    max_chars: int = _MAX_ANSWER_PREVIEW_CHARS,
+) -> str | None:
+    """최종 답변을 PII 마스킹·마크다운/공백 정리해 최대 max_chars 길이의 1줄 요약으로 축약한다."""
+    if not answer or not answer.strip():
+        return None
+    masked = mask_pii(answer)
+    cleaned = _MARKDOWN_EMPHASIS_RE.sub("", masked)
+    compact = _WHITESPACE_RE.sub(" ", cleaned).strip()
+    if not compact:
+        return None
+    return compact[:max_chars]
 
 
 def _extract_candidate_names(raw_candidates: Any) -> list[str]:
@@ -101,10 +124,14 @@ def update_multiturn_memory(
                 "contexts": [],
             }
         )
+        compact_standalone = ((standalone_query or question).strip() or question)[
+            :_MAX_SUMMARY_STANDALONE_CHARS
+        ]
         turn_summaries.append(
             {
                 "turn": turn_no,
                 "question": question[:80],
+                "standalone_query": compact_standalone,
                 "company": None,
                 "action": "general",
                 "doc_ids": [],
@@ -174,10 +201,14 @@ def update_multiturn_memory(
             "contexts": contexts,
         }
     )
+    compact_standalone = ((standalone_query or question).strip() or question)[
+        :_MAX_SUMMARY_STANDALONE_CHARS
+    ]
     turn_summaries.append(
         {
             "turn": turn_no,
             "question": question[:80],
+            "standalone_query": compact_standalone,
             "company": plan.get("company"),
             "action": action,
             "doc_ids": [str(c.get("document_id", ""))[:10] for c in contexts],
@@ -284,6 +315,7 @@ def record_bm25_turn_memory(
     contexts: list[dict[str, Any]],
     retrieved_ids: list[str],
     corpus_rev: int | None = None,
+    standalone_query: str | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
     """bm25_top3 검색 결과를 SQLite 저장용 슬롯·이력·요약으로 갱신한다."""
     slot_state = dict(slot_in)
@@ -303,12 +335,13 @@ def record_bm25_turn_memory(
     slot_state["last_contexts"] = contexts
     slot_state["last_retrieved_ids"] = list(retrieved_ids)
 
+    effective_standalone = (standalone_query or question).strip() or question
     turn_no = len(turn_history) + 1
     turn_history.append(
         {
             "turn": turn_no,
             "question": question,
-            "standalone_query": question,
+            "standalone_query": effective_standalone,
             "contexts": contexts,
         }
     )
@@ -316,6 +349,7 @@ def record_bm25_turn_memory(
         {
             "turn": turn_no,
             "question": question[:80],
+            "standalone_query": effective_standalone[:_MAX_SUMMARY_STANDALONE_CHARS],
             "company": filter_company,
             "action": "search",
             "doc_ids": [str(c.get("document_id", ""))[:10] for c in contexts],
@@ -336,6 +370,7 @@ def format_standalone_query(question: str, plan: dict[str, Any]) -> str:
 
 
 __all__ = [
+    "format_answer_preview",
     "format_clarify_message",
     "format_standalone_query",
     "record_bm25_turn_memory",

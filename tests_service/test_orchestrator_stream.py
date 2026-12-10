@@ -3169,6 +3169,339 @@ class OrchestratorQueryGatekeeperIntegrationTest(unittest.TestCase):
             finally:
                 asyncio.run(orch.shutdown())
 
+    def test_multiturn_three_turn_chain_answer_preview_and_inherited_query_notice(self) -> None:
+        """3턴 연쇄 문맥 전달, sufficient 한정 answer_preview PII 마스킹·영속화, 비충족/오류/일상 턴 비오염, query_notice(inherited)를 검증한다."""
+        from src.rag.crag.query_gatekeeper import QueryGatekeeperClient
+        from src.service.infra.llm import LLMStreamChunk
+
+        docs = [
+            {
+                "document_id": "doc_sec_rev",
+                "text": (
+                    "## 1. 연결 매출액\n"
+                    "삼성전자의 2024년(제56기) 연결 매출액은 300조 8,709억원, "
+                    "2023년(제55기)은 258조 9,355억원, 2022년(제54기)은 302조 2,314억원이다."
+                ),
+                "source_references": [
+                    {"source_doc_id": 7001, "company": "삼성전자", "doc_type": "사업보고서"}
+                ],
+            },
+            {
+                "document_id": "doc_skh_rev",
+                "text": "## 1. 연결 매출액\nSK하이닉스의 2024년 연결 매출액은 66조 1,930억원이다.",
+                "source_references": [
+                    {"source_doc_id": 7002, "company": "SK하이닉스", "doc_type": "사업보고서"}
+                ],
+            },
+        ]
+
+        with TemporaryDirectory() as tmp:
+            gk_payloads: list[dict[str, Any]] = []
+            h5_calls: list[dict[str, Any]] = []
+            answer_queue: list[str] = [
+                "**삼성전자** 2024년 매출은 300조 8,709억원입니다.\n문의: 010-9876-5432, ir@samsung.com",
+                "삼성전자 2023년(전년도) 매출은 258조 9,355억원입니다.",
+                "삼성전자 2022년(제54기) 매출은 302조 2,314억원입니다.",
+                "SK하이닉스 2024년 매출은 66조 1,930억원입니다.",
+            ]
+
+            class _QueuedLLM(DeterministicMockTutorLLM):
+                async def stream_chat(
+                    self,
+                    messages: list[dict[str, str]],
+                    *,
+                    thinking_mode: str | None = None,
+                    generation_mode_hint: str | None = None,
+                ) -> Any:
+                    text = answer_queue.pop(0)
+                    yield LLMStreamChunk(kind="delta", text=text)
+                    yield LLMStreamChunk(
+                        kind="usage", usage={"prompt_tokens": 10, "completion_tokens": 20}
+                    )
+
+            def _gk_transport(**kwargs: Any) -> tuple[str, dict[str, int]]:
+                payload = json.loads(kwargs["input_text"])
+                gk_payloads.append(payload)
+                q = payload["question"]
+                if q == "전년도는?":
+                    out = {
+                        "decision": "inherit_active",
+                        "confidence": "high",
+                        "company": "삼성전자",
+                        "candidates": [],
+                        "matched_span": None,
+                        "unsupported_company_name": None,
+                        "normalized_query": "삼성전자 전년도(2023년) 매출은?",
+                        "pending_question": None,
+                        "user_message": None,
+                        "reason": "동일 회사 상대 시점 후속 질의 문맥 복원",
+                    }
+                elif q == "그 전 해는?":
+                    out = {
+                        "decision": "inherit_active",
+                        "confidence": "high",
+                        "company": "삼성전자",
+                        "candidates": [],
+                        "matched_span": None,
+                        "unsupported_company_name": None,
+                        "normalized_query": "삼성전자 2022년 매출은?",
+                        "pending_question": None,
+                        "user_message": None,
+                        "reason": "3턴 연쇄 이전 연도 매출 복원",
+                    }
+                elif q == "그럼 SK하이닉스는?":
+                    out = {
+                        "decision": "inherit_active",
+                        "confidence": "high",
+                        "company": "SK하이닉스",
+                        "candidates": [],
+                        "matched_span": "SK하이닉스",
+                        "unsupported_company_name": None,
+                        "normalized_query": "SK하이닉스 매출은?",
+                        "pending_question": None,
+                        "user_message": None,
+                        "reason": "타사 전환 후속 질의에 직전 지표(매출) 결합",
+                    }
+                else:
+                    out = {
+                        "decision": "clarify",
+                        "confidence": "low",
+                        "company": None,
+                        "candidates": ["삼성전자", "SK하이닉스"],
+                        "matched_span": None,
+                        "unsupported_company_name": None,
+                        "normalized_query": None,
+                        "pending_question": q,
+                        "user_message": "어느 발행사의 공시를 조회할까요?",
+                        "reason": "발행사 미특정",
+                    }
+                return json.dumps(out, ensure_ascii=False), {
+                    "input_tokens": 50,
+                    "output_tokens": 25,
+                    "reasoning_tokens": 0,
+                }
+
+            gk_client = QueryGatekeeperClient(
+                model="gpt-5-nano",
+                cache_dir=Path(tmp) / "gk_cache",
+                transport=_gk_transport,
+            )
+            tool_client = self._make_h5_commit_client(h5_calls)
+            settings = ServiceSettings.model_validate(
+                {
+                    "default_profile": "adaptive_crag",
+                    "tutor_llm_provider": "mock",
+                    "dense_backend": "kure",
+                    "langfuse_enabled": False,
+                    "runtime_dir": Path(tmp) / "runtime",
+                    "rag_gatekeeper_enabled": True,
+                }
+            )
+            orch = FinDartChatOrchestrator(
+                settings,
+                docs=docs,
+                llm_client=_QueuedLLM(),
+                tool_client=tool_client,
+                gatekeeper_client=gk_client,
+                dense_encoder=_MockDenseEncoder(),
+                rag_cfg=_test_rag_cfg(),
+            )
+            orch.initialize()
+            try:
+                # 1턴: "삼성전자 매출은?" -> sufficient 완료 후 standalone_query + PII 마스킹된 answer_preview 영속화
+                r1 = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="삼성전자 매출은?",
+                            thread_id="thr-chain-1",
+                            profile="adaptive_crag",
+                        )
+                    )
+                )
+                self.assertEqual(r1.status, "sufficient")
+                t1 = orch.storage.get_thread("thr-chain-1")
+                assert t1 is not None
+                self.assertEqual(len(t1["turn_summaries"]), 1)
+                self.assertEqual(t1["turn_summaries"][0]["standalone_query"], "삼성전자 매출은?")
+                p1 = t1["turn_summaries"][0].get("answer_preview")
+                self.assertIsNotNone(p1)
+                assert isinstance(p1, str)
+                self.assertIn("2024년", p1)
+                self.assertNotIn("010-9876-5432", p1)
+                self.assertNotIn("ir@samsung.com", p1)
+                self.assertIn("[PHONE]", p1)
+                self.assertIn("[EMAIL]", p1)
+                self.assertNotIn("\n", p1)
+                self.assertNotIn("**", p1)
+                self.assertLessEqual(len(p1), 160)
+
+                # 2턴: "전년도는?" -> Gatekeeper에 1턴 standalone_query·answer_preview 전달 + 투명 query_notice(inherited)
+                r2 = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="전년도는?",
+                            thread_id="thr-chain-1",
+                            profile="adaptive_crag",
+                        )
+                    )
+                )
+                self.assertEqual(r2.status, "sufficient")
+                self.assertEqual(len(gk_payloads), 1)
+                self.assertEqual(
+                    gk_payloads[0]["recent_turn_summaries"][0]["standalone_query"],
+                    "삼성전자 매출은?",
+                )
+                self.assertEqual(gk_payloads[0]["recent_turn_summaries"][0]["answer_preview"], p1)
+                self.assertIsNotNone(r2.query_notice)
+                assert r2.query_notice is not None
+                self.assertEqual(r2.query_notice.kind, "inherited")
+                self.assertEqual(
+                    r2.query_notice.text,
+                    "이전 대화 맥락을 반영해 '삼성전자 전년도(2023년) 매출은?' 기준으로 조회했습니다.",
+                )
+                self.assertEqual(r2.query_notice.original_text, "전년도는?")
+                self.assertEqual(r2.query_notice.resolved_label, "삼성전자")
+
+                # 3턴: "그 전 해는?" -> 1·2턴 연쇄 standalone_query·answer_preview 모두 Gatekeeper에 전달
+                r3 = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="그 전 해는?",
+                            thread_id="thr-chain-1",
+                            profile="adaptive_crag",
+                        )
+                    )
+                )
+                self.assertEqual(r3.status, "sufficient")
+                self.assertEqual(len(gk_payloads), 2)
+                self.assertEqual(len(gk_payloads[1]["recent_turn_summaries"]), 2)
+                self.assertEqual(
+                    gk_payloads[1]["recent_turn_summaries"][1]["standalone_query"],
+                    "삼성전자 전년도(2023년) 매출은?",
+                )
+                self.assertIn("258조", gk_payloads[1]["recent_turn_summaries"][1]["answer_preview"])
+
+                # 4턴: "그럼 SK하이닉스는?" -> 타사 전환 + 직전 지표 상속 투명 query_notice(inherited)
+                r4 = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="그럼 SK하이닉스는?",
+                            thread_id="thr-chain-1",
+                            profile="adaptive_crag",
+                        )
+                    )
+                )
+                self.assertEqual(r4.status, "sufficient")
+                self.assertIsNotNone(r4.query_notice)
+                assert r4.query_notice is not None
+                self.assertEqual(r4.query_notice.kind, "inherited")
+                self.assertEqual(
+                    r4.query_notice.text,
+                    "이전 대화 맥락을 반영해 'SK하이닉스 매출은?' 기준으로 조회했습니다.",
+                )
+                self.assertEqual(r4.query_notice.original_text, "그럼 SK하이닉스는?")
+                self.assertEqual(r4.query_notice.resolved_label, "SK하이닉스")
+
+                # 5) 비충족·일상·되묻기·오류 턴에는 answer_preview를 기록하지 않는다.
+                r_gen = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="안녕하세요",
+                            thread_id="thr-chain-1",
+                            profile="adaptive_crag",
+                        )
+                    )
+                )
+                self.assertEqual(r_gen.status, "general")
+                t_after_gen = orch.storage.get_thread("thr-chain-1")
+                assert t_after_gen is not None
+                self.assertNotIn("answer_preview", t_after_gen["turn_summaries"][-1])
+
+                r_clarify = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="매출 알려줘",
+                            thread_id="thr-non-suff",
+                            profile="adaptive_crag",
+                        )
+                    )
+                )
+                self.assertEqual(r_clarify.status, "clarify")
+                t_clarify = orch.storage.get_thread("thr-non-suff")
+                assert t_clarify is not None
+                self.assertNotIn("answer_preview", t_clarify["turn_summaries"][-1])
+
+                class _FailingLLM(DeterministicMockTutorLLM):
+                    async def stream_chat(self, *args: Any, **kwargs: Any) -> Any:
+                        raise ModelCallError("서버 오류", code="model_call_failed", status_code=500)
+                        yield  # pragma: no cover
+
+                orig_llm = orch.llm_client
+                orch.llm_client = _FailingLLM()
+                try:
+                    r_err = asyncio.run(
+                        orch.chat(
+                            ChatRequest(
+                                question="삼성전자 매출은?",
+                                thread_id="thr-non-suff",
+                                profile="adaptive_crag",
+                            )
+                        )
+                    )
+                    self.assertEqual(r_err.status, "model_call_failed")
+                finally:
+                    orch.llm_client = orig_llm
+                t_after_err = orch.storage.get_thread("thr-non-suff")
+                assert t_after_err is not None
+                self.assertEqual(len(t_after_err["turn_summaries"]), 1)
+                self.assertNotIn("answer_preview", t_after_err["turn_summaries"][-1])
+
+                # evidence_insufficient 턴(bm25_top3 미매칭)에도 answer_preview 미부착
+                r_insuff = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="존재하지않는초희귀토큰xyz999",
+                            thread_id="thr-non-suff",
+                            profile="bm25_top3",
+                        )
+                    )
+                )
+                self.assertEqual(r_insuff.status, "evidence_insufficient")
+                t_insuff = orch.storage.get_thread("thr-non-suff")
+                assert t_insuff is not None
+                self.assertNotIn("answer_preview", t_insuff["turn_summaries"][-1])
+
+                # 취소(CancelledError) 턴도 turn_summaries에 answer_preview를 부착하지 않는다.
+                summaries_before_cancel = list(t_insuff["turn_summaries"])
+
+                class _CancellingLLM(DeterministicMockTutorLLM):
+                    async def stream_chat(self, *args: Any, **kwargs: Any) -> Any:
+                        yield LLMStreamChunk(kind="delta", text="부분 답변")
+                        raise asyncio.CancelledError()
+
+                orch.llm_client = _CancellingLLM()
+                try:
+
+                    async def _consume_until_cancel() -> None:
+                        async for _ in orch.stream_chat(
+                            ChatRequest(
+                                question="삼성전자 매출은?",
+                                thread_id="thr-non-suff",
+                                profile="adaptive_crag",
+                            )
+                        ):
+                            pass
+
+                    with self.assertRaises(asyncio.CancelledError):
+                        asyncio.run(_consume_until_cancel())
+                finally:
+                    orch.llm_client = orig_llm
+                t_after_cancel = orch.storage.get_thread("thr-non-suff")
+                assert t_after_cancel is not None
+                self.assertEqual(t_after_cancel["turn_summaries"], summaries_before_cancel)
+            finally:
+                asyncio.run(orch.shutdown())
+
 
 if __name__ == "__main__":
     unittest.main()

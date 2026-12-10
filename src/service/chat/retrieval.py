@@ -370,7 +370,8 @@ def _apply_gatekeeper_decision(
 
     if decision.decision == "inherit_active" and decision.company:
         company = decision.company
-        effective_q = (decision.normalized_query or "").strip() or f"{company} {question}"
+        simple_prefixed = f"{company} {question}".strip()
+        effective_q = (decision.normalized_query or "").strip() or simple_prefixed
         plan = {
             "action": "search",
             "company": company,
@@ -383,12 +384,25 @@ def _apply_gatekeeper_decision(
             "needs_history_check": needs_history_check,
             "reason": decision.reason,
         }
-        notice = QueryNotice(
-            kind="inherited",
-            text=f"직전 대화의 '{company}' 기준으로 이어서 조회했습니다.",
-            original_text=None,
-            resolved_label=company,
-        )
+        # 단순 회사명 접두 결합을 넘어 직전 주제·시점이 복원되거나 타사 전환으로 재작성된 경우 조회 기준을 투명하게 안내한다.
+        is_context_rewritten = " ".join(effective_q.split()) not in {
+            " ".join(simple_prefixed.split()),
+            " ".join(question.split()),
+        }
+        if is_context_rewritten:
+            notice = QueryNotice(
+                kind="inherited",
+                text=f"이전 대화 맥락을 반영해 '{effective_q}' 기준으로 조회했습니다.",
+                original_text=question,
+                resolved_label=company,
+            )
+        else:
+            notice = QueryNotice(
+                kind="inherited",
+                text=f"직전 대화의 '{company}' 기준으로 이어서 조회했습니다.",
+                original_text=None,
+                resolved_label=company,
+            )
         return plan, effective_q, notice, [], None
 
     if decision.decision == "search_all":
@@ -1173,6 +1187,7 @@ def run_bm25_top3(
         contexts=contexts,
         retrieved_ids=list(assembled.get("retrieved_document_ids") or []),
         corpus_rev=(snapshot.corpus_rev if snapshot is not None else None),
+        standalone_query=effective_q,
     )
 
     insufficient = top_score <= 0.0 or not contexts or not messages

@@ -1241,6 +1241,107 @@ class ServiceV2ContractsAndScopedRateLimitTest(unittest.TestCase):
             finally:
                 storage.close()
 
+    def test_multiturn_memory_standalone_query_legacy_compat_and_answer_preview(self) -> None:
+        """turn_summaries의 standalone_query(120자) 저장, 레거시 하위 호환 및 answer_preview PII 마스킹·정리를 검증한다."""
+        from src.service.chat.memory import (
+            format_answer_preview,
+            record_bm25_turn_memory,
+            update_multiturn_memory,
+        )
+
+        # 레거시 스레드 레코드(standalone_query·answer_preview 미포함)와 함께 갱신해도 무오류여야 한다.
+        legacy_summaries = [
+            {
+                "turn": 1,
+                "question": "삼성전자 매출은?",
+                "company": "삼성전자",
+                "action": "search",
+                "doc_ids": ["doc_0001"],
+            }
+        ]
+        long_standalone = "삼성전자 전년도(2023년) 연결 기준 매출액 및 영업이익 변동 추이 " + (
+            "가" * 120
+        )
+        _, _, summaries = update_multiturn_memory(
+            slot_in={"plan": {"action": "search", "company": "삼성전자"}},
+            hist_in=[
+                {
+                    "turn": 1,
+                    "question": "삼성전자 매출은?",
+                    "standalone_query": "삼성전자 매출은?",
+                    "contexts": [],
+                }
+            ],
+            sum_in=legacy_summaries,
+            question="전년도는?",
+            standalone_query=long_standalone,
+            plan={"action": "search", "company": "삼성전자"},
+            raw_status="ok",
+            contexts=[{"document_id": "doc_0002_long"}],
+            retrieved_ids=["doc_0002_long"],
+        )
+        self.assertEqual(len(summaries), 2)
+        self.assertNotIn("standalone_query", summaries[0])
+        self.assertEqual(summaries[1]["standalone_query"], long_standalone[:120])
+        self.assertLessEqual(len(summaries[1]["standalone_query"]), 120)
+
+        # general 턴도 standalone_query를 저장하되 기존 슬롯은 오염시키지 않는다.
+        _, _, gen_summaries = update_multiturn_memory(
+            slot_in={"plan": {"action": "search", "company": "삼성전자"}},
+            hist_in=[],
+            sum_in=[],
+            question="안녕하세요",
+            standalone_query="안녕하세요",
+            plan={"action": "general", "company": None},
+            raw_status="general",
+            contexts=[],
+            retrieved_ids=[],
+        )
+        self.assertEqual(gen_summaries[0]["standalone_query"], "안녕하세요")
+        self.assertEqual(gen_summaries[0]["action"], "general")
+
+        # record_bm25_turn_memory도 standalone_query(명시/기본값 모두 최대 120자)를 저장한다.
+        _, _, bm25_summaries = record_bm25_turn_memory(
+            slot_in={},
+            hist_in=[],
+            sum_in=legacy_summaries,
+            question="SK하이닉스",
+            standalone_query=long_standalone,
+            plan={"action": "search", "company": "SK하이닉스"},
+            contexts=[],
+            retrieved_ids=[],
+        )
+        self.assertEqual(bm25_summaries[-1]["standalone_query"], long_standalone[:120])
+
+        _, _, bm25_default_summaries = record_bm25_turn_memory(
+            slot_in={},
+            hist_in=[],
+            sum_in=[],
+            question="HMM 2024년 매출은?",
+            plan={"action": "search", "company": "HMM"},
+            contexts=[],
+            retrieved_ids=[],
+        )
+        self.assertEqual(bm25_default_summaries[0]["standalone_query"], "HMM 2024년 매출은?")
+
+        # answer_preview는 PII 마스킹, 마크다운/개행 정리, 160자 상한을 보장한다.
+        raw_answer = (
+            "**삼성전자** 2024년 연결 매출은 `300조 8,709억원`입니다.\n\n"
+            "담당자 연락처는 010-1234-5678 또는 ir@samsung.com 입니다. " + ("상세설명 " * 40)
+        )
+        preview = format_answer_preview(raw_answer)
+        self.assertIsNotNone(preview)
+        assert preview is not None
+        self.assertLessEqual(len(preview), 160)
+        self.assertNotIn("010-1234-5678", preview)
+        self.assertNotIn("ir@samsung.com", preview)
+        self.assertIn("[PHONE]", preview)
+        self.assertIn("[EMAIL]", preview)
+        self.assertNotIn("\n", preview)
+        self.assertNotIn("**", preview)
+        self.assertNotIn("`", preview)
+        self.assertIsNone(format_answer_preview("   \n\t  "))
+
 
 if __name__ == "__main__":
     unittest.main()

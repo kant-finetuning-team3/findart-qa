@@ -11,12 +11,13 @@ from types import TracebackType
 from typing import Any, Self
 
 from src.service.config import ServiceSettings
-from src.service.llm_client import (
+from src.service.infra.llm import (
     DeterministicMockTutorLLM,
     LLMStreamChunk,
     ModelCallError,
     OpenAICompatTutorLLM,
     build_tutor_llm,
+    normalize_openai_error,
     parse_vllm_context_overflow,
 )
 
@@ -643,8 +644,6 @@ class HFEndpointClientTest(unittest.TestCase):
         import httpx
         import openai
 
-        from src.service.llm_client import _normalize_openai_error
-
         req = httpx.Request(
             "POST", "https://example.endpoints.huggingface.cloud/v1/chat/completions"
         )
@@ -656,7 +655,7 @@ class HFEndpointClientTest(unittest.TestCase):
             response=resp_400,
             body={"error": {"message": "invalid continue_final_message"}},
         )
-        err_400 = _normalize_openai_error(exc_400)
+        err_400 = normalize_openai_error(exc_400)
         self.assertEqual(err_400.code, "http_400")
         self.assertEqual(err_400.status_code, 400)
         self.assertTrue(err_400.message.strip())
@@ -672,7 +671,7 @@ class HFEndpointClientTest(unittest.TestCase):
             response=resp_400,
             body=None,
         )
-        err_ctx = _normalize_openai_error(exc_ctx)
+        err_ctx = normalize_openai_error(exc_ctx)
         self.assertEqual(err_ctx.code, "context_overflow")
         self.assertEqual(err_ctx.status_code, 400)
         self.assertTrue(err_ctx.message.strip())
@@ -680,12 +679,12 @@ class HFEndpointClientTest(unittest.TestCase):
         self.assertNotIn("9100", err_ctx.message)
 
         # 3. 타임아웃·예기치 않은 예외는 원시 예외 문자열을 사용자 문구에 포함하면 안 된다.
-        err_timeout = _normalize_openai_error(openai.APITimeoutError(request=req))
+        err_timeout = normalize_openai_error(openai.APITimeoutError(request=req))
         self.assertEqual(err_timeout.code, "timeout")
         self.assertTrue(err_timeout.retryable)
         self.assertTrue(err_timeout.message.strip())
 
-        err_generic = _normalize_openai_error(RuntimeError("internal_secret_boom_1234"))
+        err_generic = normalize_openai_error(RuntimeError("internal_secret_boom_1234"))
         self.assertEqual(err_generic.code, "model_call_failed")
         self.assertTrue(err_generic.message.strip())
         self.assertNotIn("internal_secret_boom_1234", err_generic.message)

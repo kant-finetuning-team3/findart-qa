@@ -29,8 +29,8 @@ from src.rag.crag import (
     build_dense_encoder,
     route_query,
 )
+from src.service.chat.orchestrator import FinDartChatOrchestrator
 from src.service.config import ServiceSettings
-from src.service.orchestrator import FinDartChatOrchestrator
 
 
 def _sample_docs() -> list[dict]:
@@ -522,7 +522,7 @@ class RagCragPromotionTest(unittest.TestCase):
     def test_service_package_reexports_thread_diagnostics_response(self):
         """src.service 패키지는 ThreadDiagnosticsResponse를 import 및 __all__로 공개 재노출해야 한다."""
         import src.service as service_pkg
-        from src.service.schemas import ThreadDiagnosticsResponse
+        from src.service.threads.schemas import ThreadDiagnosticsResponse
 
         self.assertIn("ThreadDiagnosticsResponse", service_pkg.__all__)
         self.assertIs(

@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import hmac
 import inspect
-import json
 import logging
 import secrets
 import time
@@ -14,32 +13,13 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from src.service.orchestrator import SSEEvent
-from src.service.schemas import ChatRunCancelResponse, ChatRunCreateResponse, RunStatus
+from src.service.chat.events import RunEvent, RunTerminalInfo, SSEEvent
+from src.service.chat.schemas import ChatRunCancelResponse, ChatRunCreateResponse, RunStatus
 
 logger = logging.getLogger(__name__)
 
 RunEventItem = SSEEvent | tuple[str, dict[str, Any]]
 EventStreamFactory = Callable[[], AsyncIterator[RunEventItem]]
-
-
-@dataclass(frozen=True, slots=True)
-class RunTerminalInfo:
-    """백그라운드 Run 종료 시 on_terminal 콜백으로 전달되는 마감 요약 정보."""
-
-    run_id: str
-    thread_id: str
-    turn_id: str | None
-    owner_token_hash: str | None
-    status: RunStatus
-    answer: str
-    sources: list[dict[str, Any]]
-    trace_id: str | None
-    error_code: str | None = None
-    error_message: str | None = None
-    unhandled_error: bool = False
-
-
 TerminalCallback = Callable[[RunTerminalInfo], Awaitable[None] | None]
 
 
@@ -72,20 +52,6 @@ async def _close_async_iterator(stream: Any) -> None:
                 await maybe_coro
         except Exception as exc:
             logger.debug("비동기 스트림 close 정리 중 예외 무시: %s", exc)
-
-
-@dataclass(frozen=True, slots=True)
-class RunEvent:
-    """단조 증가 시퀀스 번호(seq)가 부여된 단일 SSE 이벤트 프레임."""
-
-    seq: int
-    event: str
-    data: dict[str, Any]
-
-    def to_sse(self) -> str:
-        """표준 SSE wire 포맷(id + event + data + 빈 줄)으로 직렬화한다."""
-        payload = json.dumps(self.data, ensure_ascii=False)
-        return f"id: {self.seq}\nevent: {self.event}\ndata: {payload}\n\n"
 
 
 @dataclass(slots=True)

@@ -18,18 +18,19 @@ import numpy as np
 
 from src.rag import BM25RetrieverAssembler
 from src.rag.crag.precision_graph import PrecisionToolClient
+from src.service.chat.citation import build_sources_from_contexts
+from src.service.chat.events import SSEEvent
+from src.service.chat.orchestrator import FinDartChatOrchestrator
+from src.service.chat.schemas import ChatRequest, ChatResponse, SourceCitation
 from src.service.config import ServiceSettings
-from src.service.llm_client import (
+from src.service.feedback import FeedbackService
+from src.service.infra.llm import (
     DeterministicMockTutorLLM,
     ModelCallError,
     OpenAICompatTutorLLM,
     ThinkStreamSplitter,
 )
-from src.service.orchestrator import (
-    FinDartChatOrchestrator,
-    SSEEvent,
-)
-from src.service.schemas import ChatRequest, ChatResponse, SourceCitation
+from src.service.threads import ThreadService
 
 
 def _sample_docs() -> list[dict[str, Any]]:
@@ -581,7 +582,8 @@ class OrchestratorProfilesAndMultiturnTest(unittest.TestCase):
                 self.assertIsNone(done_clarify.diagnostics)
                 self.assertEqual(done_clarify.sources, [])
                 self.assertEqual(spy_llm.call_count, calls_before)
-                clarify_diags = orch2.get_thread_diagnostics("thread-clarify")
+                thread_svc2 = ThreadService(orch2.storage.threads)
+                clarify_diags = thread_svc2.get_thread_diagnostics("thread-clarify")
                 self.assertIsNotNone(clarify_diags)
                 assert clarify_diags is not None
                 self.assertIn(done_clarify.trace_id, clarify_diags.diagnostics_by_trace)
@@ -603,7 +605,7 @@ class OrchestratorProfilesAndMultiturnTest(unittest.TestCase):
                 self.assertIsNone(done_insuff.diagnostics)
                 self.assertEqual(done_insuff.sources, [])
                 self.assertEqual(spy_llm.call_count, calls_before)
-                insuff_diags = orch2.get_thread_diagnostics("thread-insuff")
+                insuff_diags = thread_svc2.get_thread_diagnostics("thread-insuff")
                 self.assertIsNotNone(insuff_diags)
                 assert insuff_diags is not None
                 self.assertIn(done_insuff.trace_id, insuff_diags.diagnostics_by_trace)
@@ -624,7 +626,7 @@ class OrchestratorProfilesAndMultiturnTest(unittest.TestCase):
                 self.assertEqual(done_bm25_insuff.status, "evidence_insufficient")
                 self.assertIsNone(done_bm25_insuff.diagnostics)
                 self.assertEqual(spy_llm.call_count, calls_before)
-                bm25_insuff_diags = orch2.get_thread_diagnostics("thread-bm25-insuff")
+                bm25_insuff_diags = thread_svc2.get_thread_diagnostics("thread-bm25-insuff")
                 self.assertIsNotNone(bm25_insuff_diags)
                 assert bm25_insuff_diags is not None
                 self.assertIn(done_bm25_insuff.trace_id, bm25_insuff_diags.diagnostics_by_trace)
@@ -636,7 +638,7 @@ class OrchestratorProfilesAndMultiturnTest(unittest.TestCase):
                     turn_history=[],
                     turn_diagnostics={"corrupt-trace": {"profile": "invalid_profile"}},
                 )
-                recovered_diags = orch2.get_thread_diagnostics("thread-bm25-insuff")
+                recovered_diags = thread_svc2.get_thread_diagnostics("thread-bm25-insuff")
                 self.assertIsNotNone(recovered_diags)
                 assert recovered_diags is not None
                 self.assertIn(done_bm25_insuff.trace_id, recovered_diags.diagnostics_by_trace)
@@ -924,7 +926,9 @@ class LiveMockOpenAICompatServerTest(unittest.TestCase):
                 self.assertNotIn("<think>", normal_done.answer)
 
                 # 일반 모드 응답에는 비노출이지만 SQLite에는 전체 진단과 <think> 원문이 저장되어야 한다.
-                persisted = orch.get_thread_diagnostics("thr-normal-persist")
+                persisted = ThreadService(orch.storage.threads).get_thread_diagnostics(
+                    "thr-normal-persist"
+                )
                 self.assertIsNotNone(persisted)
                 assert persisted is not None
                 self.assertIn(normal_done.trace_id, persisted.diagnostics_by_trace)
@@ -1056,7 +1060,9 @@ class LiveMockOpenAICompatServerTest(unittest.TestCase):
                 self.assertEqual(resp.sources[0].document_id, "doc_hmm_1")
 
                 # 일반 모드 오류 턴도 응답에는 diagnostics가 없지만 SQLite에는 저장되어야 한다.
-                err_persisted = orch.get_thread_diagnostics("thr-normal-error-persist")
+                err_persisted = ThreadService(orch.storage.threads).get_thread_diagnostics(
+                    "thr-normal-error-persist"
+                )
                 self.assertIsNotNone(err_persisted)
                 assert err_persisted is not None
                 self.assertIn(resp.trace_id, err_persisted.diagnostics_by_trace)
@@ -1153,8 +1159,8 @@ class OrchestratorContextBudgetAndTelemetryTest(unittest.TestCase):
             InMemorySpanExporter,
         )
 
-        from src.service.llm_client import LLMStreamChunk
-        from src.service.tracing import ServiceTracer
+        from src.service.infra.llm import LLMStreamChunk
+        from src.service.infra.tracing import ServiceTracer
 
         recorded_calls: list[dict[str, Any]] = []
 
@@ -1366,7 +1372,7 @@ class NonContiguousExcerptSplittingTest(unittest.TestCase):
         class _CapturingLLM(DeterministicMockTutorLLM):
             async def stream_chat(self, messages: list[dict[str, str]], **kwargs: Any):
                 captured_messages.append(messages)
-                from src.service.llm_client import LLMStreamChunk
+                from src.service.infra.llm import LLMStreamChunk
 
                 # 3개 발췌(HMM 상단 표, HMM 하단 각주, SK텔레콤 영업수익)를 모두 근거로 인용하는 다중 문서 응답
                 yield LLMStreamChunk(
@@ -1458,8 +1464,8 @@ class NonContiguousExcerptSplittingTest(unittest.TestCase):
 
     def test_owner_isolation_retry_turn_feedback_sync_and_orphan_reconcile(self) -> None:
         """오케스트레이터의 owner_token_hash 격리, retry_turn_id 제자리 갱신, 피드백 동기화, 고아 running 턴 정리를 검증한다."""
-        from src.service.schemas import FeedbackRequest
-        from src.service.storage import hash_session_token
+        from src.service.feedback.schemas import FeedbackRequest
+        from src.service.threads.repository import hash_session_token
 
         owner_a = hash_session_token("orch-session-a")
         owner_b = hash_session_token("orch-session-b")
@@ -1494,20 +1500,25 @@ class NonContiguousExcerptSplittingTest(unittest.TestCase):
                 )
                 self.assertEqual(resp1.status, "sufficient")
 
+                thread_svc = ThreadService(orch.storage.threads)
+                feedback_svc = FeedbackService(
+                    orch.storage.feedback, orch.storage.threads, orch.tracer
+                )
+
                 # 세션별 목록·단건 조회 격리
-                list_a = orch.list_threads(owner_a)
-                list_b = orch.list_threads(owner_b)
+                list_a = thread_svc.list_threads(owner_a)
+                list_b = thread_svc.list_threads(owner_b)
                 self.assertEqual(len(list_a.threads), 1)
                 self.assertEqual(list_a.threads[0].thread_id, "thr-orch-1")
                 self.assertEqual(list_b.threads, [])
-                self.assertIsNone(orch.get_thread("thr-orch-1", owner_token_hash=owner_b))
+                self.assertIsNone(thread_svc.get_thread("thr-orch-1", owner_token_hash=owner_b))
                 self.assertIsNone(
-                    orch.get_thread_diagnostics("thr-orch-1", owner_token_hash=owner_b)
+                    thread_svc.get_thread_diagnostics("thr-orch-1", owner_token_hash=owner_b)
                 )
-                self.assertFalse(orch.delete_thread("thr-orch-1", owner_token_hash=owner_b))
+                self.assertFalse(thread_svc.delete_thread("thr-orch-1", owner_token_hash=owner_b))
 
                 # 피드백 동기화 및 타 세션 보호
-                orch.record_feedback(
+                feedback_svc.record_feedback(
                     FeedbackRequest(
                         trace_id=resp1.trace_id,
                         thread_id="thr-orch-1",
@@ -1515,7 +1526,7 @@ class NonContiguousExcerptSplittingTest(unittest.TestCase):
                     ),
                     owner_token_hash=owner_a,
                 )
-                orch.record_feedback(
+                feedback_svc.record_feedback(
                     FeedbackRequest(
                         trace_id=resp1.trace_id,
                         thread_id="thr-orch-1",
@@ -1523,7 +1534,7 @@ class NonContiguousExcerptSplittingTest(unittest.TestCase):
                     ),
                     owner_token_hash=owner_b,
                 )
-                thread_a = orch.get_thread("thr-orch-1", owner_token_hash=owner_a)
+                thread_a = thread_svc.get_thread("thr-orch-1", owner_token_hash=owner_a)
                 assert thread_a is not None
                 self.assertEqual(len(thread_a.turns), 1)
                 first_turn_id = thread_a.turns[0].turn_id
@@ -1545,7 +1556,7 @@ class NonContiguousExcerptSplittingTest(unittest.TestCase):
                     )
                 )
                 self.assertEqual(resp_retry.status, "sufficient")
-                thread_retried = orch.get_thread("thr-orch-1", owner_token_hash=owner_a)
+                thread_retried = thread_svc.get_thread("thr-orch-1", owner_token_hash=owner_a)
                 assert thread_retried is not None
                 self.assertEqual(len(thread_retried.turns), 1)
                 self.assertEqual(thread_retried.turns[0].turn_id, first_turn_id)
@@ -1561,7 +1572,7 @@ class NonContiguousExcerptSplittingTest(unittest.TestCase):
                     is_running=True,
                 )
                 self.assertIsNone(
-                    orch.get_thread(
+                    thread_svc.get_thread(
                         "thr-orch-1",
                         owner_token_hash=owner_b,
                         active_run_ids=set(),
@@ -1575,7 +1586,7 @@ class NonContiguousExcerptSplittingTest(unittest.TestCase):
                 )
                 self.assertTrue(orphan_raw["running"])
 
-                reconciled = orch.get_thread(
+                reconciled = thread_svc.get_thread(
                     "thr-orch-1",
                     owner_token_hash=owner_a,
                     active_run_ids=set(),
@@ -1603,7 +1614,7 @@ class _StaticAnswerMockLLM:
         self.call_count = 0
 
     async def stream_chat(self, messages: list[dict[str, str]], **kwargs: Any):
-        from src.service.llm_client import LLMStreamChunk
+        from src.service.infra.llm import LLMStreamChunk
 
         _ = (messages, kwargs)
         self.call_count += 1
@@ -1746,7 +1757,7 @@ class OrchestratorGeneralAndAttributionTest(unittest.TestCase):
                 self.assertTrue(all(not c.selected for c in done.diagnostics.candidates))
 
                 # SQLite 영속 턴도 보정된 status와 빈 sources로 저장되어야 한다.
-                stored_thread = orch.get_thread("thr-noev")
+                stored_thread = ThreadService(orch.storage.threads).get_thread("thr-noev")
                 assert stored_thread is not None
                 self.assertEqual(stored_thread.turns[-1].status, "evidence_insufficient")
                 self.assertEqual(stored_thread.turns[-1].sources, [])
@@ -1926,7 +1937,9 @@ class OrchestratorGeneralAndAttributionTest(unittest.TestCase):
                     115,
                     116,
                 ]
-                built = orch._build_sources_from_contexts(
+                # 1) build_sources_from_contexts에서 1~2줄 단독 헤더·단위·기준줄 조각이 독립 카드로 분리되지 않아야 한다.
+                assert orch.catalog is not None
+                built = build_sources_from_contexts(
                     [
                         {
                             "document_id": "doc_hmm_struct",
@@ -1935,13 +1948,14 @@ class OrchestratorGeneralAndAttributionTest(unittest.TestCase):
                         }
                     ],
                     {"doc_hmm_struct": 0.9},
+                    orch.catalog,
                 )
                 # 헤더·단위·기준줄(1~2, 10, 21)은 독립 카드로 분리되지 않고 실제 본문 2구간만 생성되어야 한다.
                 self.assertEqual(len(built), 2)
                 self.assertEqual(built[0].line_span, [45, 49])
                 self.assertEqual(built[1].line_span, [110, 116])
                 # 전체가 구조 줄뿐인 극단 문서는 원본 폴백을 유지해야 한다.
-                all_structural_built = orch._build_sources_from_contexts(
+                all_structural_built = build_sources_from_contexts(
                     [
                         {
                             "document_id": "doc_hmm_struct",
@@ -1950,6 +1964,7 @@ class OrchestratorGeneralAndAttributionTest(unittest.TestCase):
                         }
                     ],
                     {"doc_hmm_struct": 0.5},
+                    orch.catalog,
                 )
                 self.assertEqual(len(all_structural_built), 2)
                 # 배치 평가용 full_source_lines 리스트는 원형 보존
@@ -2028,9 +2043,8 @@ class OrchestratorGeneralAndAttributionTest(unittest.TestCase):
                 self.assertTrue(all(not c.selected for c in resp.diagnostics.candidates))
 
                 # contexts는 있으나 messages가 비어 있는 비정상 조립 폴백 시에도 sources=[]를 보장해야 한다.
-                with patch.object(
-                    orch,
-                    "_run_hybrid_no_luna_internal",
+                with patch(
+                    "src.service.chat.retrieval.run_hybrid_no_luna",
                     return_value={
                         "question": "HMM 매출",
                         "status": "ok",

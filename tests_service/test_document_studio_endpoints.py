@@ -13,9 +13,9 @@ from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from src.service.app import create_app
+from src.service.chat.orchestrator import FinDartChatOrchestrator
 from src.service.config import DocumentsFileConfig, ServiceSettings
-from src.service.llm_client import DeterministicMockTutorLLM
-from src.service.orchestrator import FinDartChatOrchestrator
+from src.service.infra.llm import DeterministicMockTutorLLM
 
 
 def _sample_docs() -> list[dict[str, Any]]:

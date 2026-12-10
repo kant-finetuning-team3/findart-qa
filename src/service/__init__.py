@@ -2,100 +2,209 @@
 
 from __future__ import annotations
 
+import importlib
 from typing import TYPE_CHECKING, Any
 
-from src.service.app import create_app
-from src.service.config import (
-    ConfigValidationError,
-    EnvNameLiteral,
-    H5EffortLiteral,
-    LLMFileConfig,
-    ObservabilityFileConfig,
-    PathsFileConfig,
-    RAGFileConfig,
-    SecurityFileConfig,
-    SecuritySectionConfig,
-    ServiceFileConfig,
-    ServiceMetaConfig,
-    ServiceSecrets,
-    ServiceSectionConfig,
-    ServiceSettings,
-    ThinkingModeLiteral,
-    validate_runtime_contract,
-)
-from src.service.llm_client import (
-    ContextOverflowInfo,
-    DeterministicMockTutorLLM,
-    LLMStreamChunk,
-    ModelCallError,
-    ModelDiscoveryResult,
-    OpenAICompatTutorLLM,
-    SplitDelta,
-    ThinkStreamSplitter,
-    TutorLLMClient,
-    build_tutor_llm,
-    parse_vllm_context_overflow,
-)
-from src.service.masking import contains_pii, mask_pii, mask_pii_payload
-from src.service.orchestrator import (
-    AVAILABLE_PROFILES,
-    FinDartChatOrchestrator,
-    SSEEvent,
-    SSEEventName,
-)
-from src.service.run_manager import (
-    ChatRunManager,
-    RunCapacityError,
-    RunEvent,
-    RunForbiddenError,
-    RunNotFoundError,
-    RunTerminalInfo,
-)
-from src.service.schemas import (
-    CandidateTelemetry,
-    ChatDiagnostics,
-    ChatRequest,
-    ChatResponse,
-    ChatRunCancelResponse,
-    ChatRunCreateResponse,
-    ChatStatus,
-    CompaniesResponse,
-    CompanySummary,
-    DebugPinVerifyRequest,
-    DebugPinVerifyResponse,
-    DocumentOutlineItem,
-    DocumentResponse,
-    FeedbackRating,
-    FeedbackRequest,
-    FeedbackResponse,
-    HealthReadyResponse,
-    HealthResponse,
-    LatencyBreakdown,
-    RagProfile,
-    RunStatus,
-    SourceCitation,
-    ThinkingMode,
-    ThreadDeleteResponse,
-    ThreadDiagnosticsResponse,
-    ThreadListResponse,
-    ThreadResponse,
-    ThreadSummaryRecord,
-    ThreadTurnRecord,
-)
-from src.service.storage import (
-    BudgetDecision,
-    RateLimitDecision,
-    ServiceStorage,
-    extract_client_ip,
-    hash_session_token,
-)
-from src.service.tracing import (
-    STAGE_OBSERVATION_TYPES,
-    ServiceTracer,
-    SpanHandle,
-    TurnTraceHandle,
-    deterministic_trace_id,
-)
+if TYPE_CHECKING:
+    from src.service.app import app, create_app
+    from src.service.chat import (
+        AVAILABLE_PROFILES,
+        CandidateTelemetry,
+        ChatDiagnostics,
+        ChatRequest,
+        ChatResponse,
+        ChatRunCancelResponse,
+        ChatRunCreateResponse,
+        ChatRunManager,
+        ChatStatus,
+        FinDartChatOrchestrator,
+        LatencyBreakdown,
+        RagProfile,
+        RunCapacityError,
+        RunEvent,
+        RunForbiddenError,
+        RunNotFoundError,
+        RunStatus,
+        RunTerminalInfo,
+        SourceCitation,
+        SSEEvent,
+        SSEEventName,
+        ThinkingMode,
+    )
+    from src.service.config import (
+        ConfigValidationError,
+        EnvNameLiteral,
+        H5EffortLiteral,
+        LLMFileConfig,
+        ObservabilityFileConfig,
+        PathsFileConfig,
+        RAGFileConfig,
+        SecurityFileConfig,
+        SecuritySectionConfig,
+        ServiceFileConfig,
+        ServiceMetaConfig,
+        ServiceSecrets,
+        ServiceSectionConfig,
+        ServiceSettings,
+        ThinkingModeLiteral,
+        validate_runtime_contract,
+    )
+    from src.service.container import ServiceContainer
+    from src.service.documents import (
+        CompaniesResponse,
+        CompanySummary,
+        DocumentOutlineItem,
+        DocumentOverlayError,
+        DocumentResponse,
+        DocumentService,
+    )
+    from src.service.feedback import (
+        FeedbackRating,
+        FeedbackRequest,
+        FeedbackResponse,
+        FeedbackService,
+    )
+    from src.service.infra.llm import (
+        ContextOverflowInfo,
+        DeterministicMockTutorLLM,
+        LLMStreamChunk,
+        ModelCallError,
+        ModelDiscoveryResult,
+        OpenAICompatTutorLLM,
+        SplitDelta,
+        ThinkStreamSplitter,
+        TutorLLMClient,
+        build_tutor_llm,
+        normalize_openai_error,
+        parse_vllm_context_overflow,
+        trim_last_user_message,
+    )
+    from src.service.infra.masking import contains_pii, mask_pii, mask_pii_payload
+    from src.service.infra.rate_limit import (
+        BudgetDecision,
+        RateLimitDecision,
+        extract_client_ip,
+    )
+    from src.service.infra.storage import ServiceStorage
+    from src.service.infra.tracing import (
+        STAGE_OBSERVATION_TYPES,
+        ServiceTracer,
+        SpanHandle,
+        TurnTraceHandle,
+        deterministic_trace_id,
+    )
+    from src.service.system import (
+        DebugPinVerifyRequest,
+        DebugPinVerifyResponse,
+        HealthReadyResponse,
+        HealthResponse,
+    )
+    from src.service.threads import (
+        ThreadDeleteResponse,
+        ThreadDiagnosticsResponse,
+        ThreadListResponse,
+        ThreadResponse,
+        ThreadService,
+        ThreadSummaryRecord,
+        ThreadTurnRecord,
+        hash_session_token,
+    )
+
+# 리프 서브모듈(config, chat/events 등) 독립 import 시 상위 app·container·orchestrator가
+# 선행 로드되지 않도록 패키지 공개 심볼을 __getattr__로 지연 재노출한다.
+_LAZY_EXPORTS: dict[str, tuple[str, str]] = {
+    "AVAILABLE_PROFILES": ("src.service.chat.orchestrator", "AVAILABLE_PROFILES"),
+    "STAGE_OBSERVATION_TYPES": ("src.service.infra.tracing", "STAGE_OBSERVATION_TYPES"),
+    "BudgetDecision": ("src.service.infra.rate_limit", "BudgetDecision"),
+    "CandidateTelemetry": ("src.service.chat.schemas", "CandidateTelemetry"),
+    "ChatDiagnostics": ("src.service.chat.schemas", "ChatDiagnostics"),
+    "ChatRequest": ("src.service.chat.schemas", "ChatRequest"),
+    "ChatResponse": ("src.service.chat.schemas", "ChatResponse"),
+    "ChatRunCancelResponse": ("src.service.chat.schemas", "ChatRunCancelResponse"),
+    "ChatRunCreateResponse": ("src.service.chat.schemas", "ChatRunCreateResponse"),
+    "ChatRunManager": ("src.service.chat.run_manager", "ChatRunManager"),
+    "ChatStatus": ("src.service.chat.schemas", "ChatStatus"),
+    "CompaniesResponse": ("src.service.documents.schemas", "CompaniesResponse"),
+    "CompanySummary": ("src.service.documents.schemas", "CompanySummary"),
+    "ConfigValidationError": ("src.service.config", "ConfigValidationError"),
+    "ContextOverflowInfo": ("src.service.infra.llm.stream_parser", "ContextOverflowInfo"),
+    "DebugPinVerifyRequest": ("src.service.system.schemas", "DebugPinVerifyRequest"),
+    "DebugPinVerifyResponse": ("src.service.system.schemas", "DebugPinVerifyResponse"),
+    "DeterministicMockTutorLLM": ("src.service.infra.llm.mock", "DeterministicMockTutorLLM"),
+    "DocumentOutlineItem": ("src.service.documents.schemas", "DocumentOutlineItem"),
+    "DocumentOverlayError": ("src.service.documents.exceptions", "DocumentOverlayError"),
+    "DocumentResponse": ("src.service.documents.schemas", "DocumentResponse"),
+    "DocumentService": ("src.service.documents.service", "DocumentService"),
+    "EnvNameLiteral": ("src.service.config", "EnvNameLiteral"),
+    "FeedbackRating": ("src.service.feedback.schemas", "FeedbackRating"),
+    "FeedbackRequest": ("src.service.feedback.schemas", "FeedbackRequest"),
+    "FeedbackResponse": ("src.service.feedback.schemas", "FeedbackResponse"),
+    "FeedbackService": ("src.service.feedback.service", "FeedbackService"),
+    "FinDartChatOrchestrator": ("src.service.chat.orchestrator", "FinDartChatOrchestrator"),
+    "H5EffortLiteral": ("src.service.config", "H5EffortLiteral"),
+    "HealthReadyResponse": ("src.service.system.schemas", "HealthReadyResponse"),
+    "HealthResponse": ("src.service.system.schemas", "HealthResponse"),
+    "LLMFileConfig": ("src.service.config", "LLMFileConfig"),
+    "LLMStreamChunk": ("src.service.infra.llm.protocol", "LLMStreamChunk"),
+    "LatencyBreakdown": ("src.service.chat.schemas", "LatencyBreakdown"),
+    "ModelCallError": ("src.service.infra.llm.protocol", "ModelCallError"),
+    "ModelDiscoveryResult": ("src.service.infra.llm.protocol", "ModelDiscoveryResult"),
+    "ObservabilityFileConfig": ("src.service.config", "ObservabilityFileConfig"),
+    "OpenAICompatTutorLLM": ("src.service.infra.llm.openai_compat", "OpenAICompatTutorLLM"),
+    "PathsFileConfig": ("src.service.config", "PathsFileConfig"),
+    "RAGFileConfig": ("src.service.config", "RAGFileConfig"),
+    "RagProfile": ("src.service.chat.schemas", "RagProfile"),
+    "RateLimitDecision": ("src.service.infra.rate_limit", "RateLimitDecision"),
+    "RunCapacityError": ("src.service.chat.run_manager", "RunCapacityError"),
+    "RunEvent": ("src.service.chat.events", "RunEvent"),
+    "RunForbiddenError": ("src.service.chat.run_manager", "RunForbiddenError"),
+    "RunNotFoundError": ("src.service.chat.run_manager", "RunNotFoundError"),
+    "RunStatus": ("src.service.chat.schemas", "RunStatus"),
+    "RunTerminalInfo": ("src.service.chat.events", "RunTerminalInfo"),
+    "SSEEvent": ("src.service.chat.events", "SSEEvent"),
+    "SSEEventName": ("src.service.chat.events", "SSEEventName"),
+    "SecurityFileConfig": ("src.service.config", "SecurityFileConfig"),
+    "SecuritySectionConfig": ("src.service.config", "SecuritySectionConfig"),
+    "ServiceContainer": ("src.service.container", "ServiceContainer"),
+    "ServiceFileConfig": ("src.service.config", "ServiceFileConfig"),
+    "ServiceMetaConfig": ("src.service.config", "ServiceMetaConfig"),
+    "ServiceSecrets": ("src.service.config", "ServiceSecrets"),
+    "ServiceSectionConfig": ("src.service.config", "ServiceSectionConfig"),
+    "ServiceSettings": ("src.service.config", "ServiceSettings"),
+    "ServiceStorage": ("src.service.infra.storage", "ServiceStorage"),
+    "ServiceTracer": ("src.service.infra.tracing", "ServiceTracer"),
+    "SourceCitation": ("src.service.chat.schemas", "SourceCitation"),
+    "SpanHandle": ("src.service.infra.tracing", "SpanHandle"),
+    "SplitDelta": ("src.service.infra.llm.stream_parser", "SplitDelta"),
+    "ThinkStreamSplitter": ("src.service.infra.llm.stream_parser", "ThinkStreamSplitter"),
+    "ThinkingMode": ("src.service.chat.schemas", "ThinkingMode"),
+    "ThinkingModeLiteral": ("src.service.config", "ThinkingModeLiteral"),
+    "ThreadDeleteResponse": ("src.service.threads.schemas", "ThreadDeleteResponse"),
+    "ThreadDiagnosticsResponse": ("src.service.threads.schemas", "ThreadDiagnosticsResponse"),
+    "ThreadListResponse": ("src.service.threads.schemas", "ThreadListResponse"),
+    "ThreadResponse": ("src.service.threads.schemas", "ThreadResponse"),
+    "ThreadService": ("src.service.threads.service", "ThreadService"),
+    "ThreadSummaryRecord": ("src.service.threads.schemas", "ThreadSummaryRecord"),
+    "ThreadTurnRecord": ("src.service.threads.schemas", "ThreadTurnRecord"),
+    "TurnTraceHandle": ("src.service.infra.tracing", "TurnTraceHandle"),
+    "TutorLLMClient": ("src.service.infra.llm.protocol", "TutorLLMClient"),
+    "app": ("src.service.app", "app"),
+    "build_tutor_llm": ("src.service.infra.llm.mock", "build_tutor_llm"),
+    "contains_pii": ("src.service.infra.masking", "contains_pii"),
+    "create_app": ("src.service.app", "create_app"),
+    "deterministic_trace_id": ("src.service.infra.tracing", "deterministic_trace_id"),
+    "extract_client_ip": ("src.service.infra.rate_limit", "extract_client_ip"),
+    "hash_session_token": ("src.service.threads.repository", "hash_session_token"),
+    "mask_pii": ("src.service.infra.masking", "mask_pii"),
+    "mask_pii_payload": ("src.service.infra.masking", "mask_pii_payload"),
+    "normalize_openai_error": ("src.service.infra.llm.stream_parser", "normalize_openai_error"),
+    "parse_vllm_context_overflow": (
+        "src.service.infra.llm.stream_parser",
+        "parse_vllm_context_overflow",
+    ),
+    "trim_last_user_message": ("src.service.infra.llm.stream_parser", "trim_last_user_message"),
+    "validate_runtime_contract": ("src.service.config", "validate_runtime_contract"),
+}
 
 __all__ = [
     "AVAILABLE_PROFILES",
@@ -117,11 +226,14 @@ __all__ = [
     "DebugPinVerifyResponse",
     "DeterministicMockTutorLLM",
     "DocumentOutlineItem",
+    "DocumentOverlayError",
     "DocumentResponse",
+    "DocumentService",
     "EnvNameLiteral",
     "FeedbackRating",
     "FeedbackRequest",
     "FeedbackResponse",
+    "FeedbackService",
     "FinDartChatOrchestrator",
     "H5EffortLiteral",
     "HealthReadyResponse",
@@ -147,6 +259,7 @@ __all__ = [
     "SSEEventName",
     "SecurityFileConfig",
     "SecuritySectionConfig",
+    "ServiceContainer",
     "ServiceFileConfig",
     "ServiceMetaConfig",
     "ServiceSecrets",
@@ -164,6 +277,7 @@ __all__ = [
     "ThreadDiagnosticsResponse",
     "ThreadListResponse",
     "ThreadResponse",
+    "ThreadService",
     "ThreadSummaryRecord",
     "ThreadTurnRecord",
     "TurnTraceHandle",
@@ -177,18 +291,17 @@ __all__ = [
     "hash_session_token",
     "mask_pii",
     "mask_pii_payload",
+    "normalize_openai_error",
     "parse_vllm_context_overflow",
+    "trim_last_user_message",
     "validate_runtime_contract",
 ]
 
-if TYPE_CHECKING:
-    from src.service.app import app
-
 
 def __getattr__(name: str) -> Any:
-    """패키지 수준 `app` 접근 시 `src.service.app.app`으로 지연 위임한다."""
-    if name == "app":
-        from src.service import app as app_module
-
-        return app_module.app
+    """패키지 공개 심볼을 필요 시점에 지연 임포트해 하위 리프 모듈 독립성을 보존한다."""
+    target = _LAZY_EXPORTS.get(name)
+    if target is not None:
+        module_name, attr_name = target
+        return getattr(importlib.import_module(module_name), attr_name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -15,23 +15,23 @@ import httpx
 from pydantic import ValidationError
 
 from src.service.app import create_app
+from src.service.chat.orchestrator import FinDartChatOrchestrator
+from src.service.chat.run_manager import ChatRunManager
+from src.service.chat.schemas import (
+    ChatRunCancelResponse,
+    ChatRunCreateResponse,
+    RunStatus,
+)
 from src.service.config import (
     ServiceFileConfig,
     ServiceMetaConfig,
     ServiceSectionConfig,
     ServiceSettings,
 )
-from src.service.llm_client import (
+from src.service.infra.llm import (
     DeterministicMockTutorLLM,
     LLMStreamChunk,
     OpenAICompatTutorLLM,
-)
-from src.service.orchestrator import FinDartChatOrchestrator
-from src.service.run_manager import ChatRunManager
-from src.service.schemas import (
-    ChatRunCancelResponse,
-    ChatRunCreateResponse,
-    RunStatus,
 )
 
 
@@ -730,7 +730,7 @@ class ResumableRunsIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 langfuse_secret_key="sk-test",
             )
             fake_lf = _FakeLangfuseClient()
-            from src.service.tracing import ServiceTracer
+            from src.service.infra.tracing import ServiceTracer
 
             tracer = ServiceTracer(settings, client=fake_lf)
             orch = FinDartChatOrchestrator(
@@ -880,7 +880,7 @@ class ResumableRunsIntegrationTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.01)
 
         # 최대 2건 보관 정책에 따라 가장 오래된 r1은 제거되고 r2·r3는 유지된다.
-        from src.service.run_manager import RunNotFoundError
+        from src.service.chat.run_manager import RunNotFoundError
 
         with self.assertRaises(RunNotFoundError):
             manager.subscribe(r1.run_id, run_token=r1.run_token)
@@ -1038,7 +1038,7 @@ class ResumableRunsIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     # 4) 서버 재기동 고아 running 턴 시뮬레이션용 스레드 생성
                     saved_cookies = dict(client_a.cookies)
                     owner_cookie = saved_cookies[settings.session_cookie_name]
-                    from src.service.storage import hash_session_token
+                    from src.service.threads.repository import hash_session_token
 
                     orphan_started = orch.storage.start_turn(
                         "thr-restart-orphan",

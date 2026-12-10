@@ -22,8 +22,8 @@ import uvicorn
 from fastapi.testclient import TestClient
 
 from src.service.app import create_app
+from src.service.chat.orchestrator import FinDartChatOrchestrator
 from src.service.config import ServiceSettings
-from src.service.orchestrator import FinDartChatOrchestrator
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WEB_DIST_DIR = REPO_ROOT / "web" / "dist"

@@ -26,6 +26,11 @@ from src.rag.crag.precision_graph import (
     PrecisionState,
     PrecisionToolClient,
 )
+from src.rag.crag.query_gatekeeper import (
+    GatekeeperDecision,
+    QueryGatekeeperClient,
+    enforce_gatekeeper_guardrails,
+)
 from src.rag.crag.routing_v2 import classify_general_utterance, route_query
 from src.rag.crag.semantic_indexer import (
     DocumentSemanticTag,
@@ -61,6 +66,7 @@ __all__ = [
     "DocCandidate",
     "DocumentSemanticTag",
     "FilingStructure",
+    "GatekeeperDecision",
     "HybridContextualRetriever",
     "KureEncoder",
     "LunaClient",
@@ -69,6 +75,7 @@ __all__ = [
     "PrecisionState",
     "PrecisionToolClient",
     "PrecisionToolExecutor",
+    "QueryGatekeeperClient",
     "SemanticStructureDB",
     "SemanticTagger",
     "StructureCatalog",
@@ -84,6 +91,7 @@ __all__ = [
     "build_precision_tool_schemas",
     "classify_general_utterance",
     "deterministic_fallback_tag",
+    "enforce_gatekeeper_guardrails",
     "expand_document_context",
     "format_focused_numbered_preview",
     "format_numbered_lines",

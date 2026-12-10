@@ -205,6 +205,8 @@ class RAGFileConfig(BaseModel):
     dense_model: str = "nlpai-lab/KURE-v3"
     dense_dtype: DenseDtypeLiteral = "auto"
     h5_effort: H5EffortLiteral = "low"
+    gatekeeper_enabled: bool = True
+    gatekeeper_effort: H5EffortLiteral = "none"
 
 
 class ObservabilityFileConfig(BaseModel):
@@ -535,6 +537,8 @@ class ServiceSettings(BaseModel):
     dense_dtype: DenseDtypeLiteral = "auto"
     dense_cache_dir: Path | None = None
     rag_h5_effort: H5EffortLiteral = "low"
+    rag_gatekeeper_enabled: bool = True
+    rag_gatekeeper_effort: H5EffortLiteral = "none"
     semantic_db_path: Path = Field(default_factory=lambda: Path("runtime/catalog_v2.sqlite3"))
 
     # Langfuse 관측성 설정 (런타임 네트워크 장애 시 fail-open 유지)
@@ -749,6 +753,8 @@ class ServiceSettings(BaseModel):
             dense_dtype=file_cfg.rag.dense_dtype,
             dense_cache_dir=file_cfg.paths.dense_cache_dir,
             rag_h5_effort=file_cfg.rag.h5_effort,
+            rag_gatekeeper_enabled=file_cfg.rag.gatekeeper_enabled,
+            rag_gatekeeper_effort=file_cfg.rag.gatekeeper_effort,
             semantic_db_path=file_cfg.paths.semantic_db_path,
             langfuse_enabled=file_cfg.observability.langfuse_enabled,
             langfuse_host=file_cfg.observability.langfuse_host,

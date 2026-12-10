@@ -22,25 +22,90 @@ _REDISPLAY_RE = re.compile(
     r"^(?:방금|이전|직전|그|같은|답변?|내용|결과|을|를|만|다시|표로|목록으로|요약해서|정리해|보여|줘|주세요|해줘|[\s.!?])+$"
 )
 _CONFIRM_TAIL_RE = re.compile(
-    r"^(?:응|네|그래|맞아|맞아요|맞습니다|그\s*회사|말한\s*게|을|를|이|가|야|예요|이에요|[, .!?])*$"
+    r"^(?:응|네|그래|맞아|맞아요|맞습니다|그\s*회사|말한\s*게|을|를|이|가|야|요|예요|이에요|로|으로|[, .!?])*$"
 )
 _PURE_CONFIRM_RE = re.compile(r"^(?:응|네|그래|맞아|맞아요|맞습니다|[, .!])+$")
 _STRICT_SCOPE_RE = re.compile(r"(?:에서만|공시만|정확히|한정)")
 _RESET_SCOPE_RE = re.compile(r"(?:전체\s*공시|모든\s*공시|전체에서|전체\s*문서)")
 _CORRECTION_PREFIX_RE = re.compile(r"^(?:아니|아냐|그게\s*아니라)[, ]*")
+_COMPANY_PART_RE = re.compile(r"[A-Za-z0-9]+|[^\sA-Za-z0-9]")
+
+
+def _find_company_match(question: str, company: str) -> re.Match[str] | None:
+    """공백·ASCII 대소문자 변형을 포함해 질문 문자열 내 정식 발행사명 매치를 찾는다."""
+    comp = company.strip()
+    if not comp or not question:
+        return None
+
+    # 1단계: 원문 정식명 일치(ASCII 대소문자 무시 및 영숫자 경계 보호)
+    prefix = r"(?<![A-Za-z0-9])" if comp[0].isascii() and comp[0].isalnum() else ""
+    suffix = r"(?![A-Za-z0-9])" if comp[-1].isascii() and comp[-1].isalnum() else ""
+    direct = re.search(prefix + re.escape(comp) + suffix, question, re.IGNORECASE)
+    if direct is not None:
+        return direct
+
+    # 2단계: 공백 변형 일치(예: "SK 하이닉스" -> "SK하이닉스", "삼성 전자" -> "삼성전자")
+    # 순수 ASCII 무공백 약어("HMM")나 2글자 순수 한글("기아")은 오매칭 방지를 위해 공백 분할을 허용하지 않는다.
+    compact = re.sub(r"\s+", "", comp)
+    has_original_space = any(ch.isspace() for ch in comp)
+    if not has_original_space and (compact.isascii() or len(compact) <= 2):
+        return None
+
+    parts = _COMPANY_PART_RE.findall(comp)
+    if len(parts) < 2:
+        return None
+
+    flex_prefix = (
+        r"(?<![A-Za-z0-9])"
+        if parts[0][0].isascii() and parts[0][0].isalnum()
+        else r"(?<![A-Za-z0-9가-힣])"
+    )
+    flex_suffix = r"(?![A-Za-z0-9])" if parts[-1][-1].isascii() and parts[-1][-1].isalnum() else ""
+    body = r"\s*".join(re.escape(part) for part in parts)
+    return re.search(flex_prefix + body + flex_suffix, question, re.IGNORECASE)
 
 
 def _named_in_query(question: str, company: str) -> bool:
-    """질문 문자열에 발행사명이 영문·숫자 경계를 지켜 등장하는지 판별한다."""
-    if company.isascii():
-        return bool(
-            re.search(
-                r"(?<![A-Za-z0-9])" + re.escape(company) + r"(?![A-Za-z0-9])",
-                question,
-                re.IGNORECASE,
-            )
-        )
-    return company in question
+    """질문 문자열에 발행사명이 공백·대소문자 변형을 포함해 경계를 지켜 등장하는지 판별한다."""
+    return _find_company_match(question, company) is not None
+
+
+def _find_exact_company_matches(
+    question: str,
+    companies: list[str] | tuple[str, ...],
+) -> list[tuple[str, str, tuple[int, int]]]:
+    """긴 발행사명 우선으로 겹치지 않는 정식 회사명 매치 목록을 반환한다."""
+    ordered = sorted(
+        {c.strip() for c in companies if isinstance(c, str) and c.strip()},
+        key=lambda name: (-len(name), name),
+    )
+    occupied: list[tuple[int, int]] = []
+    matched: list[tuple[str, str, tuple[int, int]]] = []
+    for comp in ordered:
+        m = _find_company_match(question, comp)
+        if m is None:
+            continue
+        start, end = m.span()
+        if any(start < prev_end and prev_start < end for prev_start, prev_end in occupied):
+            continue
+        occupied.append((start, end))
+        matched.append((comp, m.group(0), (start, end)))
+    return matched
+
+
+def _replace_span(text: str, span: tuple[int, int], replacement: str) -> str:
+    """문자열의 지정 스팬만 정식 발행사명으로 최소 치환한다."""
+    return text[: span[0]] + replacement + text[span[1] :]
+
+
+def _combine_company_and_pending_question(company: str, pending_question: str) -> str:
+    """확정된 발행사명과 보류된 질문을 최소 결합한다."""
+    pq = pending_question.strip()
+    if not pq:
+        return company
+    if _named_in_query(pq, company):
+        return pq
+    return f"{company} {pq}"
 
 
 _KNOWN_DOC_TYPE_PATTERNS = (
@@ -242,6 +307,7 @@ def route_query(
     cfg: dict[str, Any],
     *,
     mode: str = "batch_eval",
+    defer_unresolved: bool = False,
 ) -> dict[str, Any]:
     """질문과 스레드 상태를 바탕으로 검색 범위, 오타 추정, 재표시, 이력 확장, 되묻기를 결정한다."""
     q = (question or "").strip()
@@ -254,26 +320,60 @@ def route_query(
     active_company = prev_plan.get("company")
     prev_doc_type = prev_plan.get("doc_type")
     pending = state.get("pending_confirmation")
+    pending_question = (state.get("pending_question") or "").strip() or None
     needs_history_check = bool(_HISTORY_REF_RE.search(q))
 
-    # 1. 직전 추정 회사 확인("응, HMM 맞아" / "SK텔레콤이야") 처리
-    exact_matches = [c for c in catalog.companies if _named_in_query(q, c)]
+    # 1. 직전 추정 회사 확인("응, HMM 맞아" / "SK텔레콤이야") 및 pending_question 기반 확인 재개 처리
+    exact_match_infos = _find_exact_company_matches(q, catalog.companies)
+    exact_matches = [item[0] for item in exact_match_infos]
     if pending and _PURE_CONFIRM_RE.fullmatch(q) and q.strip(" ,.!"):
+        if pending_question:
+            combined = _combine_company_and_pending_question(pending, pending_question)
+            return _make_plan(
+                "search",
+                company=pending,
+                raw=q,
+                origin="confirmed",
+                doc_type=_detect_explicit_doc_type(combined, catalog, None),
+                normalized_query=combined,
+                resumed_from_pending=True,
+                pending_question=pending_question,
+                needs_history_check=needs_history_check,
+                reason=f"보류된 질문에 '{pending}'를 적용해 조회합니다.",
+            )
         return _make_plan("confirm", company=pending, raw=pending, origin="confirmed")
-    if len(exact_matches) == 1 and _CONFIRM_TAIL_RE.fullmatch(q.replace(exact_matches[0], "")):
-        return _make_plan(
-            "confirm",
-            company=exact_matches[0],
-            raw=exact_matches[0],
-            origin="confirmed",
-        )
+    if len(exact_match_infos) == 1:
+        comp, matched_text, span = exact_match_infos[0]
+        remainder = (q[: span[0]] + q[span[1] :]).strip()
+        if _CONFIRM_TAIL_RE.fullmatch(remainder):
+            if pending_question:
+                combined = _combine_company_and_pending_question(comp, pending_question)
+                return _make_plan(
+                    "search",
+                    company=comp,
+                    raw=matched_text,
+                    origin="confirmed",
+                    doc_type=_detect_explicit_doc_type(combined, catalog, None),
+                    normalized_query=combined,
+                    resumed_from_pending=True,
+                    pending_question=pending_question,
+                    needs_history_check=needs_history_check,
+                    reason=f"보류된 질문에 '{comp}'를 적용해 조회합니다.",
+                )
+            if pending or remainder:
+                return _make_plan(
+                    "confirm",
+                    company=comp,
+                    raw=matched_text,
+                    origin="confirmed",
+                )
 
     # 1-b. 서비스 모드 전용 순수 일상 발화(인사·감사·작별·도움말) 1차 단락
     if mode == "service":
         general = classify_general_utterance(
             q,
             catalog,
-            has_pending_confirmation=bool(pending),
+            has_pending_confirmation=bool(pending or pending_question),
         )
         if general is not None:
             general_intent, reply_message = general
@@ -320,10 +420,11 @@ def route_query(
             reason="복수 발행사가 언급되어 단일 회사 필터를 해제합니다.",
         )
 
-    # 5. 단일 정식 회사명 일치 (거래상대방·공장명 예외 적용)
-    if len(exact_matches) == 1:
-        comp = exact_matches[0]
-        filtered = detect_filter_company(q, [comp])
+    # 5. 단일 정식 회사명 일치 (공백·대소문자 정규화 및 거래상대방·공장명 예외 적용)
+    if len(exact_match_infos) == 1:
+        comp, matched_text, span = exact_match_infos[0]
+        canonical_q = _replace_span(q, span, comp) if matched_text != comp else q
+        filtered = detect_filter_company(canonical_q, [comp])
         is_correction = bool(_CORRECTION_PREFIX_RE.match(q))
         doc_type = _detect_explicit_doc_type(
             q, catalog, None if (is_correction or comp != active_company) else prev_doc_type
@@ -343,29 +444,48 @@ def route_query(
                 doc_type=doc_type,
                 reason=f"현재 색인에 {comp} {doc_type} 문서는 0건입니다.",
             )
-        # 회사명 단독 입력 검사("HMM")
-        if q == comp:
+        # 처음부터 회사명 단독 입력 검사("HMM", "삼성전자", "SK 하이닉스")
+        if canonical_q.strip() == comp:
             return _make_plan(
                 "clarify_metric",
                 company=comp,
-                raw=comp,
+                raw=matched_text,
                 origin="explicit",
                 reason="조회할 지표나 기간을 알려주세요.",
             )
+        extra_fields: dict[str, Any] = {}
+        if canonical_q != q:
+            extra_fields["normalized_query"] = canonical_q
         return _make_plan(
             "search",
             company=comp,
-            raw=comp,
+            raw=matched_text,
             origin="explicit",
             doc_type=doc_type,
             switched_company=(active_company is not None and active_company != comp),
             needs_history_check=needs_history_check,
+            **extra_fields,
         )
 
     # 6. 등록 종목코드 단일 일치
     if len(known_from_codes) == 1:
         comp = next(iter(known_from_codes))
         matched_code = next(c for c in codes if c in catalog.codes)
+        remainder = q.replace(matched_code, "", 1).strip()
+        if pending_question and _CONFIRM_TAIL_RE.fullmatch(remainder):
+            combined = _combine_company_and_pending_question(comp, pending_question)
+            return _make_plan(
+                "search",
+                company=comp,
+                raw=matched_code,
+                origin="confirmed",
+                doc_type=_detect_explicit_doc_type(combined, catalog, None),
+                normalized_query=combined,
+                resumed_from_pending=True,
+                pending_question=pending_question,
+                needs_history_check=needs_history_check,
+                reason=f"보류된 질문에 '{comp}'를 적용해 조회합니다.",
+            )
         doc_type = _detect_explicit_doc_type(
             q, catalog, None if comp != active_company else prev_doc_type
         )
@@ -381,6 +501,21 @@ def route_query(
     # 7. 검증된 한국어 약칭("한전" -> "한국전력") 확인
     for alias, mapped in VERIFIED_ALIASES.items():
         if alias in q and mapped in catalog.companies:
+            remainder = q.replace(alias, "", 1).strip()
+            if pending_question and _CONFIRM_TAIL_RE.fullmatch(remainder):
+                combined = _combine_company_and_pending_question(mapped, pending_question)
+                return _make_plan(
+                    "search",
+                    company=mapped,
+                    raw=alias,
+                    origin="confirmed",
+                    doc_type=_detect_explicit_doc_type(combined, catalog, None),
+                    normalized_query=combined,
+                    resumed_from_pending=True,
+                    pending_question=pending_question,
+                    needs_history_check=needs_history_check,
+                    reason=f"보류된 질문에 '{mapped}'를 적용해 조회합니다.",
+                )
             doc_type = _detect_explicit_doc_type(
                 q, catalog, None if mapped != active_company else prev_doc_type
             )
@@ -393,6 +528,17 @@ def route_query(
                 needs_history_check=needs_history_check,
                 reason=f"검증된 약칭 '{alias}'를 '{mapped}'로 연결했습니다.",
             )
+
+    # Layer 2 위임 모드(service + adaptive_crag): 8~9번 규칙 조기 차단을 건너뛰고 전단 Gatekeeper로 위임한다.
+    if defer_unresolved and mode == "service":
+        return _make_plan(
+            "needs_gatekeeper",
+            doc_type=_detect_explicit_doc_type(
+                q, catalog, prev_doc_type if active_company else None
+            ),
+            needs_history_check=needs_history_check,
+            reason="Layer 1 Fast-Path에서 발행사가 확정되지 않아 전단 Gatekeeper로 위임합니다.",
+        )
 
     # 8. 접두어 경합 약칭("SK") 및 본문 약어("HMMA", "HMGMA") 판별
     acronyms = ACRONYM_RE.findall(q)

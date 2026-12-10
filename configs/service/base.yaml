@@ -62,6 +62,10 @@ rag:
   dense_dtype: "auto"
   # H5 Precision-Span 도구 호출 reasoning effort 정책: none | low | medium | high | tiered
   h5_effort: "low"
+  # 서비스 모드(adaptive_crag) 전단 Luna 질의 가드레일(Query Gatekeeper) 활성화 여부
+  gatekeeper_enabled: true
+  # 전단 Query Gatekeeper reasoning effort 정책: none | low | medium | high | tiered
+  gatekeeper_effort: "none"
 
 observability:
   # Langfuse 트레이싱 활성화 여부 (true일 때 LANGFUSE_PUBLIC_KEY/SECRET_KEY 필수)

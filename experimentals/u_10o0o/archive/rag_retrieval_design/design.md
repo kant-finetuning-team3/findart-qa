@@ -11,7 +11,7 @@
 5. **토큰 예산을 적용한 발췌본 자체**에서 필수 근거가 충족되는지 확인한다. 부족한 이유가 확인되면 같은 표의 행 보강 또는 추정 단서 완화를 한 번 허용한다. 보강 뒤 동일한 판정으로 돌아간다.
 6. 충분한 근거, 또는 독립적으로 답할 수 있는 부분이 있으면 최종 Qwen이 그 범위의 답을 쓴다. 인용과 계산을 확인한 결과만 반환하고 확정된 값·조건·출처를 상태에 반영한다.
 
-PR #8의 실험 구현에서는 OpenAI Luna가 검색·재조회를 계획하고 배치 실행기가 횟수와 상태를 관리한다. 로컬 Qwen3-14B는 답변까지 생성하는 선택 경로에서 사용한다. FastAPI·LangGraph 통합은 팀 서비스 설계에 해당한다. [실행 보고서](../company_resolution/report.md) · [LangGraph 워크플로](https://docs.langchain.com/oss/python/langgraph/workflows-agents)
+PR #8의 실험 구현에서는 OpenAI Luna가 검색·재조회를 계획하고 배치 실행기가 횟수와 상태를 관리한다. 로컬 Qwen3-14B는 답변까지 생성하는 선택 경로에서 사용한다. FastAPI·LangGraph 통합은 팀 서비스 설계에 해당한다. [실행 보고서](../rag_company_resolution/report.md) · [LangGraph 워크플로](https://docs.langchain.com/oss/python/langgraph/workflows-agents)
 
 ## 검색 제한과 답변 조건
 
@@ -41,7 +41,7 @@ PR #8의 실험 구현에서는 OpenAI Luna가 검색·재조회를 계획하고
 
 ## 도구 계약
 
-아래 표는 당초 제안한 책임을 나타낸다. 현재 실험에서 카탈로그는 서버가 먼저 조회하고, Luna는 `search_evidence`, `read_evidence`, `finish_retrieval`을 실제로 호출한다. 첫 도구는 회사·유형 범위에서 BM25·KURE RRF 후보와 절·표 위치를 보여준다. 두 번째 도구는 같은 턴에 관찰한 출처 ID와 부족한 항목, 선택적 원문 시작 행을 받아 같은 부모의 근거를 다시 조립한다. 종료 시 입증하지 못한 조건을 별도로 기록한다. [실제 도구 계약](../company_resolution/luna_tools.py) · [문서 구조와 원문 행 연결](../company_resolution/structure.py)
+아래 표는 당초 제안한 책임을 나타낸다. 현재 실험에서 카탈로그는 서버가 먼저 조회하고, Luna는 `search_evidence`, `read_evidence`, `finish_retrieval`을 실제로 호출한다. 첫 도구는 회사·유형 범위에서 BM25·KURE RRF 후보와 절·표 위치를 보여준다. 두 번째 도구는 같은 턴에 관찰한 출처 ID와 부족한 항목, 선택적 원문 시작 행을 받아 같은 부모의 근거를 다시 조립한다. 종료 시 입증하지 못한 조건을 별도로 기록한다. [실제 도구 계약](../rag_company_resolution/luna_tools.py) · [문서 구조와 원문 행 연결](../rag_company_resolution/structure.py)
 
 | 도구 | 입력 | 반환값과 호출 조건 |
 |---|---|---|
@@ -81,7 +81,7 @@ PR #8의 실험 구현에서는 OpenAI Luna가 검색·재조회를 계획하고
 
 ### 회사명이 오타로 보이는 후속 질문
 
-첫 질문을 포함한 실행 구현은 [회사명 보정 실험](../company_resolution/report.md)에 있다. 검색 앞단은 `gpt-6-luna`의 `medium` 추론, 최종 생성은 로컬 `qwen3:14b`다.
+첫 질문을 포함한 실행 구현은 [회사명 보정 실험](../rag_company_resolution/report.md)에 있다. 검색 앞단은 `gpt-6-luna`의 `medium` 추론, 최종 생성은 로컬 `qwen3:14b`다.
 
 첫 턴에서 HMM의 연결 기준 기타 부문 당기 매출 비중을 확인했다. 이어 “그럼 HNN의 전기 비중은?”이라고 물으면, 새로 쓴 회사명과 생략한 지표를 다음 순서로 해석한다.
 

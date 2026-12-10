@@ -6,6 +6,8 @@
 
 ## 사용할 파일
 
+> 아래 링크의 `data/experiments/sft_original_v2/` 및 `data/experiments/sft_data_v1/`은 `(이관 전 구 경로)`다.
+
 - [기본 Train 50개](../../../../data/experiments/sft_original_v2/train.jsonl)와 [선정 사유·정답·공시 근거](../../../../data/experiments/sft_original_v2/train_provenance.jsonl). 각 행의 prompt에는 시스템 지시와 공시·질문이, completion에는 지도학습 정답이 있다.
 - [고정 Dev 원문 44개](../../../../data/experiments/sft_original_v2/dev_by_type.jsonl)와 [추가 조문 검증 3개](../../../../data/experiments/sft_original_v2/citation_holdout_assessments.jsonl). 응답을 생성할 때는 질문과 해당 공시 본문만 사용한다. 필수 사실·판정 열은 평가할 때 사용한다.
 - [Train 내부 4-fold ID 및 유형별 분포](../../../../data/experiments/sft_original_v2/folds.json). 각 fold의 train_ids로 학습하고 validation_ids로 검증한다. 기본 Train 50개 전체로 학습한 모델은 별도로 고정한 Dev에서 비교한다.
@@ -94,4 +96,4 @@
 
 ## 런타임 종료
 
-WSL에서 136개 파일의 원격 해시와 바이트를 검증한 뒤 이번 실험의 A100 런타임을 삭제했다. Colab에 등록된 표시 이름은 ‘Colab GPU L4’였고, 네 추론 기록에서 확인한 실제 장치는 NVIDIA A100-SXM4-40GB였다. 제거 후 Colab이 활성 세션 0개와 시간당 사용량 0.00을 표시했다. [종료 확인 기록](../../../../data/experiments/sft_original_v2/runtime_closed.json)
+WSL에서 136개 파일의 원격 해시와 바이트를 검증한 뒤 이번 실험의 A100 런타임을 삭제했다. Colab에 등록된 표시 이름은 ‘Colab GPU L4’였고, 네 추론 기록에서 확인한 실제 장치는 NVIDIA A100-SXM4-40GB였다. 제거 후 Colab이 활성 세션 0개와 시간당 사용량 0.00을 표시했다. [종료 확인 기록](../../../../data/experiments/sft_original_v2/runtime_closed.json)(이관 전 구 경로)

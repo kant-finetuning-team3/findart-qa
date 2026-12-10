@@ -1,7 +1,7 @@
 # FinDart RAG 실험 리포트 (`H0 → H5 v6` Precision-Span Tool-RAG + 배포 SFT 종단간 검증)
 
 - **실행 ID / 날짜**: `adaptive-crag-v1` + `precision-span-v6` + `sft-e2e-v14` · `2026-12-09`
-- **비교 기준선**: [`src/rag/`](../../../../src/rag/) (`BM25RetrieverAssembler`: `top1_p0` / `top3_multidoc`) 및 [`company_resolution/report.md`](../company_resolution/report.md) (`issuer-rag-structure-v5`)
+- **비교 기준선**: [`src/rag/`](../../../../src/rag/) (`BM25RetrieverAssembler`: `top1_p0` / `top3_multidoc`) 및 [`company_resolution/report.md`](../../archive/rag_company_resolution/report.md) (`issuer-rag-structure-v5`)
 - **설정 · 코드 커밋**: [`experiments.json`](configs/experiments.json) · [`dev_v2_120_ids.json`](configs/dev_v2_120_ids.json) · [`dialogues_v2.json`](configs/dialogues_v2.json) · 기준 커밋 `ffa1925` (이후 공용 모듈 통합·메타 정합화 반영)
   - 배포 SFT 모델 (고정): [`aicampusLLM/team03`](https://huggingface.co/aicampusLLM/team03) (`v14_a1_postthink_dual`, Base `qwen3-14b-base`, vLLM 0.11.0 `--max-model-len 8192`)
   - 공용 재사용 모듈: [`src/rag/crag/chunking.py`](../../../../src/rag/crag/chunking.py) · [`src/rag/crag/luna_client.py`](../../../../src/rag/crag/luna_client.py) · [`src/evaluation/io.py`](../../../../src/evaluation/io.py) (`build_run_metadata`, `is_loopback_url`)
@@ -90,7 +90,7 @@ Dev 120에서 동결한 상위 후보 3종과 팀 기준선(`H0_top3`)을 공식
 | **`H5_Balanced_low`** | 110 | 94 (**99**) | **89 (74.2%)** | **94 (+5alt, 78.3%)** | **0.7869** | **2,335.4** | **42.8%** | **18.0% (3.8×)** | **60.8%** | **75.8%** | **1.72s** / 4.29s |
 | `H5_Precision_low` (`ultra_tight`) | 110 | 92 (96) | 79 (65.8%) | 83 (+4alt, 69.2%) | 0.7534 | **1,102.0** | **30.2%** | **37.8% (8.0×)** | **89.2%** | **75.8%** | **1.72s** / 4.29s |
 
-### 2.2 과거 비교 기록 — 레거시 Dev 100 ([`rag-dev-ids.json`](../company_resolution/fixtures/rag-dev-ids.json), `N=100`, 누수 세트) & Axis C 멀티턴
+### 2.2 과거 비교 기록 — 레거시 Dev 100 ([`rag-dev-ids.json`](../../archive/rag_company_resolution/fixtures/rag-dev-ids.json), `N=100`, 누수 세트) & Axis C 멀티턴
 
 > **참고**: `rag-dev-ids.json`은 과거 `structure-v5` 기준선과 동일 문항 대조를 위해 기록한 레거시 세트(SFT 학습 풀과 일부 문항 중복 가능)로, 현재 `configs/experiments.json` 및 모든 스윕 CLI에서 참조를 제거했다. 신규 평가·비교는 무누수 [`dev_v2_120_ids.json`](configs/dev_v2_120_ids.json)만 사용한다.
 

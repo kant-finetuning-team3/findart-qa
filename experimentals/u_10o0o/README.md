@@ -7,11 +7,10 @@
 | 경로 | 상태 | 내용 |
 | --- | --- | --- |
 | [`sft/pipeline/`](sft/pipeline/report.md) | **활성 SFT 파이프라인** | `src.corpus`·`src.baseline` 기반 대량(600~800건) 데이터 조립 · `cosine` 학습 단일 진입점 |
-| [`judge_calibration/`](judge_calibration/report.md) | **공용 승격 완료 (`src/evaluation/`)** | Calibration 30문항 순수 LLM Judge(`pure_llm`) 검증 완료 · [`pure_judge.md`](../../configs/evaluation/v1/pure_judge.md) · [`calibration.py`](../../src/evaluation/calibration.py) 승격 |
+| [`rag/adaptive_crag/`](rag/adaptive_crag/report.md) | **활성 RAG 트랙** | Adaptive CRAG 하이브리드 검색·구조 색인·정밀 발췌(`H5_Balanced_v6`)·SFT 엔드포인트 평가 |
 | [`sft_test_selection/`](sft_test_selection/report.md) | **확정 완료** | SFT 공통 Test 200 선정 및 P0 검증 ([`sft-test-200.json`](../../configs/evaluation/v1/sets/sft-test-200.json)) |
-| [`rag/`](rag/) | **활성 RAG 트랙** | [`company_resolution/`](rag/company_resolution/report.md) · [`retrieval_design/`](rag/retrieval_design/report.md) |
 | [`notes/`](notes/) | **설계 · 데이터 메모** | [`langfuse-experiments.md`](notes/langfuse-experiments.md) · [`sft_data/`](notes/sft_data/report.md) |
-| [`archive/`](archive/) | **완료 아카이브** | [`sft_v2`](archive/sft_v2/report.md) · [`sft_v3`](archive/sft_v3/report.md) · `sft_v1` · `base_sft_cycle` · `dev_tuning` · `dev_decoding` · `baseline_inference` · `base_model_call` |
+| [`archive/`](archive/) | **완료·이관 아카이브** | [`judge_calibration`](archive/judge_calibration/report.md)(`src/evaluation/` 승격) · [`rag_company_resolution`](archive/rag_company_resolution/report.md) · [`rag_retrieval_design`](archive/rag_retrieval_design/report.md) · [`sft_v2`](archive/sft_v2/report.md) · [`sft_v3`](archive/sft_v3/report.md) · `sft_v1` · `base_sft_cycle` · `dev_tuning` · `dev_decoding` · `baseline_inference` · `base_model_call` |
 
 ## 공용 모듈 (`src/`)
 

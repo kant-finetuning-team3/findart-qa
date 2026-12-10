@@ -1,5 +1,10 @@
 # SFT 공통 Test 200 선정 실험
 
+- **실행 ID / 날짜**: `eval-sft-test-200-p0-v1` · `2026-12-03`
+- **비교 기준선**: [`configs/sft-baseline/v1.json`](../../../configs/sft-baseline/v1.json) (`P0 + greedy`, Oracle)
+- **설정 · 코드 커밋**: [`sampling-pool.json`](sampling-pool.json) · [`select_test.py`](select_test.py) (`random.Random(42)`)
+- **실행 산출물**: [`configs/evaluation/v1/sets/sft-test-200.json`](../../../configs/evaluation/v1/sets/sft-test-200.json) · [Release `eval-sft-test-200-p0-v1`](https://github.com/kant-finetuning-team3/findart-qa/releases/tag/eval-sft-test-200-p0-v1)
+
 팀이 개인 Dev에서 확정한 SFT 후보를 동일한 질문·공시 지문에서 비교하기 위한 표본이다. 수업 Test 후보 안에서 P0의 오류 교정과 정상 답변 유지를 함께 측정한다. [최종 ID](../../../configs/evaluation/v1/sets/sft-test-200.json) · [팀 평가 가이드](../../../docs/sft-experiment-guide.md)
 
 ## 선정 기록

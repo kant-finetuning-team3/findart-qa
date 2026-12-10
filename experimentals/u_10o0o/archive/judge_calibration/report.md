@@ -1,10 +1,10 @@
 # Calibration 기반 순수 LLM Judge 검증 실험
 
 - **실행 ID / 날짜**: `judge_calibration_v1` · `2026-12-04`
-- **상태**: **공용 계층 승격 완료** ([`configs/evaluation/v1/pure_judge.md`](../../../configs/evaluation/v1/pure_judge.md), [`src/evaluation/calibration.py`](../../../src/evaluation/calibration.py), [`scripts/evaluate.py`](../../../scripts/evaluate.py))
+- **상태**: **공용 계층 승격 완료** ([`configs/evaluation/v1/pure_judge.md`](../../../../configs/evaluation/v1/pure_judge.md), [`src/evaluation/calibration.py`](../../../../src/evaluation/calibration.py), [`scripts/evaluate.py`](../../../../scripts/evaluate.py))
 - **비교 기준선**: 팀 공식 `hybrid` 채점기 (`configs/evaluation/v1/judge.md` + `src/evaluation/numeric.py`)
-- **설정 · 코드 커밋**: [`configs/calibration_v1.json`](configs/calibration_v1.json) · 공용 승격 반영 ([`calibration-policy.json`](../../../configs/evaluation/v1/calibration-policy.json))
-- **실행 산출물**: `data/experiments/u_10o0o/judge_calibration_v1/` (승격 6-앵커는 [`calibration-anchors.json`](../../../configs/evaluation/v1/calibration-anchors.json)에 고정)
+- **설정 · 코드 커밋**: [`configs/calibration_v1.json`](configs/calibration_v1.json) · 공용 승격 반영 ([`calibration-policy.json`](../../../../configs/evaluation/v1/calibration-policy.json))
+- **실행 산출물**: `data/experiments/u_10o0o/judge_calibration_v1/` (승격 6-앵커는 [`calibration-anchors.json`](../../../../configs/evaluation/v1/calibration-anchors.json)에 고정)
 
 ## 1. 핵심 결과 요약
 

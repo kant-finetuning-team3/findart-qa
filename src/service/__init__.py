@@ -27,6 +27,10 @@ from src.service.chat import (
     SSEEventName,
     ThinkingMode,
 )
+from src.service.chat.orchestrator import (
+    AVAILABLE_PROFILES,
+    FinDartChatOrchestrator,
+)
 from src.service.config import (
     ConfigValidationError,
     EnvNameLiteral,
@@ -87,10 +91,6 @@ from src.service.infra.tracing import (
     SpanHandle,
     TurnTraceHandle,
     deterministic_trace_id,
-)
-from src.service.orchestrator import (
-    AVAILABLE_PROFILES,
-    FinDartChatOrchestrator,
 )
 from src.service.system import (
     DebugPinVerifyRequest,

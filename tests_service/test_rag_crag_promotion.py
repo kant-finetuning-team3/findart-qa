@@ -29,8 +29,8 @@ from src.rag.crag import (
     build_dense_encoder,
     route_query,
 )
+from src.service.chat.orchestrator import FinDartChatOrchestrator
 from src.service.config import ServiceSettings
-from src.service.orchestrator import FinDartChatOrchestrator
 
 
 def _sample_docs() -> list[dict]:

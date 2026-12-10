@@ -17,6 +17,7 @@ from fastapi import FastAPI, Header, HTTPException, Query, Request, Response, st
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.datastructures import UploadFile
 
+from src.service.chat.orchestrator import AVAILABLE_PROFILES, FinDartChatOrchestrator
 from src.service.chat.run_manager import (
     ChatRunManager,
     RunCapacityError,
@@ -38,12 +39,12 @@ from src.service.documents import (
     DocumentOverlayError,
     DocumentParseResponse,
     DocumentResponse,
+    DocumentService,
     DocumentStatusRequest,
     DocumentUpdateRequest,
 )
-from src.service.feedback import FeedbackRequest, FeedbackResponse
+from src.service.feedback import FeedbackRequest, FeedbackResponse, FeedbackService
 from src.service.infra.rate_limit import extract_client_ip
-from src.service.orchestrator import AVAILABLE_PROFILES, FinDartChatOrchestrator
 from src.service.system import (
     DebugPinVerifyRequest,
     DebugPinVerifyResponse,
@@ -54,6 +55,7 @@ from src.service.threads import (
     ThreadDiagnosticsResponse,
     ThreadListResponse,
     ThreadResponse,
+    ThreadService,
     hash_session_token,
 )
 
@@ -241,6 +243,23 @@ def create_app(
             )
         return orch
 
+    def _get_document_service(orch: FinDartChatOrchestrator) -> DocumentService:
+        """오케스트레이터의 Overlay 엔진·카탈로그 뷰와 연동된 DocumentService를 반환한다."""
+        return DocumentService(
+            resolved_settings,
+            engine_provider=lambda: orch.overlay_engine,
+            catalog_provider=lambda: orch.catalog,
+            on_snapshot_updated=orch.sync_snapshot_views,
+        )
+
+    def _get_thread_service(orch: FinDartChatOrchestrator) -> ThreadService:
+        """오케스트레이터의 스레드 리포지토리와 연동된 ThreadService를 반환한다."""
+        return ThreadService(orch.storage.threads)
+
+    def _get_feedback_service(orch: FinDartChatOrchestrator) -> FeedbackService:
+        """오케스트레이터의 피드백·스레드 리포지토리 및 트레이서와 연동된 FeedbackService를 반환한다."""
+        return FeedbackService(orch.storage.feedback, orch.storage.threads, orch.tracer)
+
     def _enforce_debug_pin_guard(
         request: Request,
         orch: FinDartChatOrchestrator,
@@ -333,15 +352,13 @@ def create_app(
         owner_hash: str | None,
     ) -> None:
         """기존 thread_id 이어쓰기 시 소유권을 선검증해 타 세션·무쿠키 접근을 404로 차단한다."""
-        if not thread_id:
-            return
-        if not orch.storage.thread_exists(thread_id):
-            return
-        if owner_hash is None or not orch.storage.is_thread_owned_by(thread_id, owner_hash):
+        try:
+            _get_thread_service(orch).assert_write_access(thread_id, owner_hash)
+        except PermissionError as exc:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="대화 스레드를 찾을 수 없습니다.",
-            )
+            ) from exc
 
     def _enforce_chat_guards(
         request: Request,
@@ -643,7 +660,7 @@ def create_app(
     ) -> DocumentCatalogResponse:
         """공개 공시 문서 목록을 발행사·공시유형·키워드·상태 필터와 페이지네이션으로 조회한다."""
         orch = _get_ready_orchestrator()
-        return orch.list_documents(
+        return _get_document_service(orch).list_documents(
             company=company,
             doc_type=doc_type,
             q=q,
@@ -665,7 +682,7 @@ def create_app(
         orch = _get_ready_orchestrator()
         _enforce_document_write_guard(request, orch)
         try:
-            return await orch.create_document(payload)
+            return await _get_document_service(orch).create_document(payload)
         except DocumentOverlayError as exc:
             _raise_document_http_error(exc)
 
@@ -737,7 +754,7 @@ def create_app(
             await form.close()
 
         try:
-            return await orch.parse_uploaded_document(filename, raw_bytes)
+            return await _get_document_service(orch).parse_uploaded_document(filename, raw_bytes)
         except DocumentOverlayError as exc:
             _raise_document_http_error(exc)
 
@@ -749,7 +766,7 @@ def create_app(
         orch = _get_ready_orchestrator()
         _enforce_document_write_guard(request, orch)
         try:
-            return await orch.reset_documents()
+            return await _get_document_service(orch).reset_documents()
         except DocumentOverlayError as exc:
             _raise_document_http_error(exc)
 
@@ -757,7 +774,7 @@ def create_app(
     async def get_document(document_id: str) -> DocumentResponse:
         """온디맨드 공시 원문 마크다운·메타데이터·섹션 목차를 조회한다."""
         orch = _get_ready_orchestrator()
-        doc = orch.get_document(document_id)
+        doc = _get_document_service(orch).get_document(document_id)
         if doc is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -775,7 +792,7 @@ def create_app(
         orch = _get_ready_orchestrator()
         _enforce_document_write_guard(request, orch)
         try:
-            return await orch.update_document(document_id, payload)
+            return await _get_document_service(orch).update_document(document_id, payload)
         except DocumentOverlayError as exc:
             _raise_document_http_error(exc)
 
@@ -792,7 +809,9 @@ def create_app(
         orch = _get_ready_orchestrator()
         _enforce_document_write_guard(request, orch)
         try:
-            return await orch.set_document_status(document_id, payload.status)
+            return await _get_document_service(orch).set_document_status(
+                document_id, payload.status
+            )
         except DocumentOverlayError as exc:
             _raise_document_http_error(exc)
 
@@ -805,7 +824,7 @@ def create_app(
         orch = _get_ready_orchestrator()
         _enforce_document_write_guard(request, orch)
         try:
-            return await orch.delete_or_restore_document(document_id)
+            return await _get_document_service(orch).delete_or_restore_document(document_id)
         except DocumentOverlayError as exc:
             _raise_document_http_error(exc)
 
@@ -813,7 +832,7 @@ def create_app(
     async def list_companies() -> CompaniesResponse:
         """색인된 발행사 목록과 공시 유형별 건수를 반환한다."""
         orch = _get_ready_orchestrator()
-        return orch.list_companies()
+        return _get_document_service(orch).list_companies()
 
     @application.post("/api/v1/feedback", response_model=FeedbackResponse)
     async def submit_feedback(
@@ -831,7 +850,7 @@ def create_app(
                 detail="피드백 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
                 headers={"Retry-After": str(rl_decision.retry_after_seconds)},
             )
-        return orch.record_feedback(
+        return _get_feedback_service(orch).record_feedback(
             payload,
             owner_token_hash=_extract_owner_hash(request),
         )
@@ -847,7 +866,7 @@ def create_app(
         if raw_token is None:
             return ThreadListResponse(threads=[])
         owner_hash = hash_session_token(raw_token)
-        result = orch.list_threads(owner_hash)
+        result = _get_thread_service(orch).list_threads(owner_hash)
         _attach_session_cookie(response, raw_token)
         return result
 
@@ -867,7 +886,7 @@ def create_app(
             )
         owner_hash = hash_session_token(raw_token)
         active_run_ids = resolved_run_manager.active_run_ids_for_thread(thread_id)
-        thread = orch.get_thread(
+        thread = _get_thread_service(orch).get_thread(
             thread_id,
             owner_token_hash=owner_hash,
             active_run_ids=active_run_ids,
@@ -897,7 +916,10 @@ def create_app(
                 detail="대화 스레드를 찾을 수 없습니다.",
             )
         _enforce_debug_pin_guard(request, orch)
-        diagnostics = orch.get_thread_diagnostics(thread_id, owner_token_hash=owner_hash)
+        diagnostics = _get_thread_service(orch).get_thread_diagnostics(
+            thread_id,
+            owner_token_hash=owner_hash,
+        )
         if diagnostics is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -929,7 +951,7 @@ def create_app(
             thread_id,
             owner_token_hash=owner_hash,
         )
-        deleted = orch.delete_thread(thread_id, owner_token_hash=owner_hash)
+        deleted = _get_thread_service(orch).delete_thread(thread_id, owner_token_hash=owner_hash)
         if not deleted:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,

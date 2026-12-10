@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from src.rag.parsing import strip_particle
-from src.service.chat.schemas import SourceCitation
+from src.service.chat.schemas import ChatStatus, SourceCitation
 
 # 짧은 근거 부재 단답에 덧붙이는 구체화 안내 문구
 _NO_EVIDENCE_GUIDANCE = (
@@ -704,3 +704,21 @@ def attribute_sources_to_answer(
                 kept_features.append(feat)
 
     return _reindex_sources([f.source for f in kept_features])
+
+
+def finalize_answer_attribution(
+    question: str,
+    answer: str,
+    sources: Sequence[SourceCitation],
+    *,
+    thinking: str | None = None,
+) -> tuple[ChatStatus, str, list[SourceCitation]]:
+    """답변 완료 후 근거 부재 사후 보정 또는 결정론적 사후 근거 귀속 결과를 반환한다."""
+    if is_no_evidence_answer(answer):
+        enriched = enrich_short_no_evidence_answer(answer)
+        suffix = ""
+        if enriched != answer:
+            suffix = enriched[len(answer) :] if enriched.startswith(answer) else f"\n\n{enriched}"
+        return "evidence_insufficient", suffix, []
+    attributed = attribute_sources_to_answer(question, answer, sources, thinking=thinking)
+    return "sufficient", "", attributed

@@ -15,6 +15,7 @@ import httpx
 from pydantic import ValidationError
 
 from src.service.app import create_app
+from src.service.chat.orchestrator import FinDartChatOrchestrator
 from src.service.chat.run_manager import ChatRunManager
 from src.service.chat.schemas import (
     ChatRunCancelResponse,
@@ -32,7 +33,6 @@ from src.service.infra.llm import (
     LLMStreamChunk,
     OpenAICompatTutorLLM,
 )
-from src.service.orchestrator import FinDartChatOrchestrator
 
 
 def _sample_docs() -> list[dict[str, Any]]:

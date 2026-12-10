@@ -3,6 +3,7 @@
 > 팀 합의 전 제안입니다. 실험 공유용이고, 공통 코드·기준선은 바꾸지 않습니다.
 > - **최종 기준선 제안서**: [`baseline-proposal.md`](baseline-proposal.md) (`Qwen3-14B` 단독, 120문항 성적표 · `SFT` 4대 타깃)
 > - **공통 채점기(`PR #6`) 호환 실행**: [`run_fw_eval.py`](run_fw_eval.py) · [`requirements.txt`](requirements.txt) (`PR #9` 공통 200문항은 `--ids configs/evaluation/v1/sets/test-200.json` 사용)
+> - **SFT 선호쌍 (발제 필수 5쌍, `SFT Train` 전용)**: [`sft-exp1/preference_pairs.md`](sft-exp1/preference_pairs.md) · [`sft-exp1/preference_pairs.jsonl`](sft-exp1/preference_pairs.jsonl) (Test·Dev 겹침 `0`건)
 
 | 폴더 | 알고 싶었던 것 | 결과 |
 | --- | --- | --- |

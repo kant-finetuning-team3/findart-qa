@@ -772,3 +772,75 @@ export function writePortalViewToUrl(
     // ignore history security errors
   }
 }
+
+export type StudioViewState =
+  | { kind: "list" }
+  | { kind: "feedback" }
+  | { kind: "read"; docId: string }
+  | { kind: "edit"; docId: string }
+  | { kind: "create" };
+
+export interface FormatDocumentCountLabelInput {
+  visibleTotal: number;
+  publishedDocs: number;
+  publishedSections?: number;
+  isFiltered: boolean;
+}
+
+/** 외부 initialDocId 동기화 시 동일 문서의 편집 상태를 보존하고, 다른 문서일 때만 열람 화면으로 전환한다. */
+export function resolveStudioViewForInitialDocId(
+  currentView: StudioViewState,
+  initialDocId: string | null | undefined,
+): StudioViewState {
+  const trimmed = initialDocId?.trim();
+  if (!trimmed) return currentView;
+  if (
+    (currentView.kind === "read" || currentView.kind === "edit") &&
+    currentView.docId === trimmed
+  ) {
+    return currentView;
+  }
+  return { kind: "read", docId: trimmed };
+}
+
+/** 문서 목록 요약에서 원시 마크다운 기호와 HTML 태그를 제거해 단일 행 미리보기 텍스트로 정제한다. */
+export function formatDocumentSummaryPreview(
+  rawSummary: string | null | undefined,
+  maxLength?: number,
+): string {
+  if (!rawSummary) return "";
+  const cleaned = rawSummary
+    .replace(/<br\s*\/?>/gi, " ")
+    .replace(/<\/?[a-zA-Z][^>]*>/g, " ")
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/(?:^|\n)\s{0,3}#{1,6}\s+/g, " ")
+    .replace(/(?:^|\n)\s*>\s?/g, " ")
+    .replace(/\*\*|__|~~|`/g, "")
+    .replace(/(^|\s)\*(\S)/g, "$1$2")
+    .replace(/(\S)\*(\s|$)/g, "$1$2")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (typeof maxLength === "number" && maxLength > 0 && cleaned.length > maxLength) {
+    return cleaned.slice(0, maxLength).trimEnd();
+  }
+  return cleaned;
+}
+
+/** 필터 활성 여부에 따라 문서 목록 상단의 건수 요약 라벨을 생성한다. */
+export function formatDocumentCountLabel({
+  visibleTotal,
+  publishedDocs,
+  publishedSections,
+  isFiltered,
+}: FormatDocumentCountLabelInput): string {
+  const totalLabel = visibleTotal.toLocaleString("ko-KR");
+  const publishedLabel = publishedDocs.toLocaleString("ko-KR");
+  if (isFiltered) {
+    return `검색 결과 ${totalLabel}건 / 전체 게시 ${publishedLabel}건`;
+  }
+  if (typeof publishedSections === "number" && publishedSections > 0) {
+    return `게시 중 ${publishedLabel}건 · 검색 구간 ${publishedSections.toLocaleString("ko-KR")}개`;
+  }
+  return `게시 중 ${publishedLabel}건`;
+}

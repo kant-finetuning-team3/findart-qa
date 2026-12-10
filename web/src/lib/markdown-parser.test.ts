@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   DEFAULT_SOURCE_PANEL_WIDTH,
   MAX_SOURCE_PANEL_WIDTH,
@@ -335,4 +337,28 @@ test("dedupeCitationMeta suppresses redundant heading, line span, and docTitle-c
       metaBadge: null,
     },
   );
+});
+
+test("web/src/components/rag/*.tsx에서 Tailwind v4 line-clamp-*와 block 클래스를 같은 className에 동시 사용하지 않는다", () => {
+  const ragDir = join(process.cwd(), "src", "components", "rag");
+  const tsxFiles = readdirSync(ragDir).filter((name) => name.endsWith(".tsx"));
+  assert.ok(tsxFiles.includes("RagDocumentStudio.tsx"));
+
+  const violations: string[] = [];
+  const classAttrRegex = /className=(?:"([^"]*)"|\{`([^`]*)`\})/g;
+
+  for (const file of tsxFiles) {
+    const content = readFileSync(join(ragDir, file), "utf8");
+    for (const match of content.matchAll(classAttrRegex)) {
+      const rawClass = match[1] ?? match[2] ?? "";
+      const tokens = rawClass.split(/\s+/).filter(Boolean);
+      const hasLineClamp = tokens.some((t) => /(?:^|:)line-clamp-\d+$/.test(t));
+      const hasBlock = tokens.some((t) => /(?:^|:)block$/.test(t));
+      if (hasLineClamp && hasBlock) {
+        violations.push(`${file}: ${rawClass}`);
+      }
+    }
+  }
+
+  assert.deepEqual(violations, []);
 });

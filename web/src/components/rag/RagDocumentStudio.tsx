@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -22,6 +22,12 @@ import {
   Trash2,
 } from "lucide-react";
 import { RagMarkdown } from "./RagMarkdown";
+import {
+  formatDocumentCountLabel,
+  formatDocumentSummaryPreview,
+  resolveStudioViewForInitialDocId,
+  type StudioViewState,
+} from "./docClient";
 import type {
   RagDocMetadataField,
   RagDocSavePayload,
@@ -53,6 +59,7 @@ export interface RagDocumentStudioProps {
   initialDocId?: string | null;
   copy?: RagDocumentStudioCopy;
   metadataFields?: RagDocMetadataField[];
+  extraToolbarFilters?: ReactNode;
   defaultDraft?: {
     title?: string;
     category?: string;
@@ -68,7 +75,6 @@ export interface RagDocumentStudioProps {
   loadingList?: boolean;
   loadingDetail?: boolean;
   canResetDocs?: boolean;
-  extraToolbarFilters?: ReactNode;
   onQueryChange?: (query: RagDocumentQueryState) => void;
   onFetchDocDetail?: (docId: string) => Promise<RagPortalDoc | null>;
   onSelectDocId?: (docId: string | null) => void;
@@ -85,13 +91,6 @@ export interface RagDocumentStudioProps {
   onParseUploadedFile?: (file: File) => Promise<{ title?: string; markdown: string }>;
   onBackToChat: (suggestedQuestion?: string) => void;
 }
-
-type StudioView =
-  | { kind: "list" }
-  | { kind: "feedback" }
-  | { kind: "read"; docId: string }
-  | { kind: "edit"; docId: string }
-  | { kind: "create" };
 
 const DEFAULT_COPY: Required<RagDocumentStudioCopy> = {
   eyebrow: "문서 라이브러리",
@@ -178,6 +177,7 @@ export function RagDocumentStudio({
   initialDocId = null,
   copy: copyOverrides,
   metadataFields = [],
+  extraToolbarFilters,
   defaultDraft,
   enableFeedbackQueue = false,
   feedbackItems = [],
@@ -188,7 +188,6 @@ export function RagDocumentStudio({
   loadingList = false,
   loadingDetail = false,
   canResetDocs,
-  extraToolbarFilters,
   onQueryChange,
   onFetchDocDetail,
   onSelectDocId,
@@ -208,7 +207,7 @@ export function RagDocumentStudio({
   const canManage = mode === "manage" && Boolean(onSaveAction);
   const isServerPaged = Boolean(onQueryChange);
 
-  const [view, setView] = useState<StudioView>(
+  const [view, setView] = useState<StudioViewState>(
     initialDocId ? { kind: "read", docId: initialDocId } : { kind: "list" },
   );
   const [searchText, setSearchText] = useState("");
@@ -220,12 +219,15 @@ export function RagDocumentStudio({
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [targetDocByFeedback, setTargetDocByFeedback] = useState<Record<string, string>>({});
   const [detailCache, setDetailCache] = useState<Record<string, RagPortalDoc>>({});
-  const [fetchingDocId, setFetchingDocId] = useState<string | null>(null);
+  const [detailLoadState, setDetailLoadState] = useState<{
+    docId: string;
+    status: "loading" | "error" | "not_found";
+  } | null>(null);
   const [confirmingAction, setConfirmingAction] = useState<
     null | { kind: "delete"; doc: RagPortalDoc } | { kind: "reset" }
   >(null);
 
-  // Editor form fields
+  // 편집기 폼 상태
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState(categories[0] ?? "일반");
   const [metadataValues, setMetadataValues] = useState<Record<string, string>>({});
@@ -270,30 +272,38 @@ export function RagDocumentStudio({
     () => metadataFields.filter((f) => f.showInDetail !== false),
     [metadataFields],
   );
+  const requiredMetadataFields = useMemo(
+    () => metadataFields.filter((f) => f.required),
+    [metadataFields],
+  );
+  const optionalMetadataFields = useMemo(
+    () => metadataFields.filter((f) => !f.required),
+    [metadataFields],
+  );
 
-  // Sync external initialDocId changes
+  // 외부 initialDocId 동기화 (동일 문서 edit 상태 보존)
   useEffect(() => {
-    if (initialDocId) {
-      setView({ kind: "read", docId: initialDocId });
-    }
+    if (!initialDocId) return;
+    setView((prev) => resolveStudioViewForInitialDocId(prev, initialDocId));
   }, [initialDocId]);
 
-  // If mode drops back to readonly while editing/creating, leave editor cleanly
+  // 편집 권한이 해제되면 편집·신규 화면에서 안전하게 이탈
   useEffect(() => {
     if (!canManage && (view.kind === "edit" || view.kind === "create")) {
-      setView(view.kind === "edit" ? { kind: "read", docId: view.docId } : { kind: "list" });
+      setErrorMsg(null);
       setConfirmingAction(null);
+      setView(view.kind === "edit" ? { kind: "read", docId: view.docId } : { kind: "list" });
     }
   }, [canManage, view]);
 
-  // Notify parent when active docId changes for URL persistence (?view=docs&doc=<id>)
+  // 활성 문서 ID를 부모에 알려 URL(?view=docs&doc=<id>) 동기화
   useEffect(() => {
     const nextDocId =
       view.kind === "read" || view.kind === "edit" ? view.docId : null;
     onSelectDocIdRef.current?.(nextDocId);
   }, [view]);
 
-  // Server query debounce on search/filter change
+  // 검색·필터 변경 시 서버 조회 디바운스
   useEffect(() => {
     if (!onQueryChangeRef.current) return;
     if (!didInitQueryRef.current) {
@@ -312,7 +322,7 @@ export function RagDocumentStudio({
     return () => clearTimeout(timer);
   }, [searchText, categoryFilter, statusFilter, pageLimit]);
 
-  // Load detail on demand when opening a doc that isn't cached or doesn't have markdown
+  // 캐시에 없거나 본문이 비어 있는 문서 열람 시 온디맨드 상세 조회
   const activeDocId =
     view.kind === "read" || view.kind === "edit" ? view.docId : null;
 
@@ -328,6 +338,13 @@ export function RagDocumentStudio({
     ? detailCache[activeDocId] ?? docsById.get(activeDocId) ?? null
     : null;
 
+  const needsDetailFetch = Boolean(
+    activeDocId &&
+      onFetchDocDetail &&
+      !detailCache[activeDocId] &&
+      !(docsById.get(activeDocId)?.markdown.trim().length && !isServerPaged),
+  );
+
   useEffect(() => {
     if (!activeDocId || !onFetchDocDetailRef.current) return;
     if (detailCache[activeDocId]) return;
@@ -335,7 +352,7 @@ export function RagDocumentStudio({
     if (existing && existing.markdown.trim().length > 0 && !isServerPaged) return;
 
     let cancelled = false;
-    setFetchingDocId(activeDocId);
+    setDetailLoadState({ docId: activeDocId, status: "loading" });
     setErrorMsg(null);
     void onFetchDocDetailRef
       .current(activeDocId)
@@ -343,18 +360,16 @@ export function RagDocumentStudio({
         if (cancelled) return;
         if (detail) {
           setDetailCache((prev) => ({ ...prev, [detail.id]: detail }));
+          setDetailLoadState((prev) => (prev?.docId === activeDocId ? null : prev));
         } else {
+          setDetailLoadState({ docId: activeDocId, status: "not_found" });
           setErrorMsg("요청한 문서를 찾을 수 없습니다.");
         }
       })
       .catch((err: unknown) => {
         if (cancelled) return;
+        setDetailLoadState({ docId: activeDocId, status: "error" });
         setErrorMsg(err instanceof Error ? err.message : "문서 원문을 불러오지 못했습니다.");
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setFetchingDocId((prev) => (prev === activeDocId ? null : prev));
-        }
       });
 
     return () => {
@@ -468,7 +483,6 @@ export function RagDocumentStudio({
     }
     for (const field of metadataFields) {
       if (field.required && !(metadataValues[field.key] ?? "").trim()) {
-        setDetailsOpen(true);
         setErrorMsg(`${field.label} 항목을 입력해 주세요.`);
         studioTopRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
         return false;
@@ -491,18 +505,19 @@ export function RagDocumentStudio({
 
     let target: RagPortalDoc | null = detailCache[docId] ?? docsById.get(docId) ?? null;
     if ((!target || !target.markdown.trim()) && onFetchDocDetail) {
-      setFetchingDocId(docId);
+      setDetailLoadState({ docId, status: "loading" });
       try {
         target = await onFetchDocDetail(docId);
         if (target) {
           setDetailCache((prev) => ({ ...prev, [target!.id]: target! }));
+          setDetailLoadState((prev) => (prev?.docId === docId ? null : prev));
+        } else {
+          setDetailLoadState({ docId, status: "not_found" });
         }
       } catch (err) {
+        setDetailLoadState({ docId, status: "error" });
         setErrorMsg(err instanceof Error ? err.message : "문서 원문을 불러오지 못했습니다.");
-        setFetchingDocId(null);
         return;
-      } finally {
-        setFetchingDocId(null);
       }
     }
 
@@ -519,7 +534,7 @@ export function RagDocumentStudio({
     setErrorMsg(null);
     setNotice(null);
     setConfirmingAction(null);
-    setDetailsOpen(metadataFields.some((f) => f.required));
+    setDetailsOpen(false);
     setTitle(doc.title);
     setCategory(doc.category || normalizedCategories[0] || "일반");
     setMetadataValues(buildInitialMetadata(doc));
@@ -541,7 +556,7 @@ export function RagDocumentStudio({
     setErrorMsg(null);
     setNotice(null);
     setConfirmingAction(null);
-    setDetailsOpen(metadataFields.some((f) => f.required));
+    setDetailsOpen(false);
     if (fromFeedback) {
       const compactTitle = fromFeedback.question.replace(/[?？!]+$/, "").slice(0, 26);
       setTitle(`${compactTitle} 안내`);
@@ -554,7 +569,11 @@ export function RagDocumentStudio({
       setMarkdown(defaultDraft?.markdown ?? DEFAULT_MARKDOWN_TEMPLATE);
       setPendingFeedbackId(undefined);
     }
-    setCategory(defaultDraft?.category ?? normalizedCategories[0] ?? "일반");
+    const defaultCategory =
+      defaultDraft?.category && normalizedCategories.includes(defaultDraft.category)
+        ? defaultDraft.category
+        : (normalizedCategories[0] ?? "일반");
+    setCategory(defaultCategory);
     setMetadataValues(buildInitialMetadata());
     setMobileEditorTab("edit");
     setView({ kind: "create" });
@@ -779,8 +798,19 @@ export function RagDocumentStudio({
   }
 
   const isWide = view.kind === "edit" || view.kind === "create";
+  const isListFiltered =
+    searchText.trim().length > 0 ||
+    categoryFilter !== "전체" ||
+    statusFilter !== "all" ||
+    (Boolean(extraToolbarFilters) && isServerPaged && effectiveTotal !== indexMeta.docCount);
+  const activeLoadStatus =
+    activeDocId && detailLoadState?.docId === activeDocId
+      ? detailLoadState.status
+      : "idle";
   const isDetailLoading =
-    Boolean(loadingDetail) || (Boolean(activeDocId) && fetchingDocId === activeDocId);
+    Boolean(loadingDetail) ||
+    activeLoadStatus === "loading" ||
+    (needsDetailFetch && activeLoadStatus === "idle");
 
   return (
     <div ref={studioTopRef} className="flex-1 overflow-y-auto" style={{ backgroundColor: theme.canvasBg }}>
@@ -789,23 +819,27 @@ export function RagDocumentStudio({
           isWide ? "max-w-[1400px]" : "max-w-[1080px]"
         }`}
       >
-        {/* Top contextual breadcrumb */}
+        {/* 상단 문맥 헤더 */}
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-          <div className="grid gap-1">
+          <div className="grid min-w-0 gap-1">
             <p className="text-xs font-bold tracking-wide" style={{ color: theme.accent }}>
               {copy.eyebrow}
             </p>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-950">
-              {view.kind === "list"
-                ? copy.listTitle
-                : view.kind === "feedback"
-                  ? copy.feedbackTitle
-                  : view.kind === "create"
-                    ? copy.createTitle
-                    : view.kind === "edit"
-                      ? copy.editTitle
-                      : activeDoc?.title ?? copy.detailFallbackTitle}
-            </h1>
+            {view.kind === "read" ? (
+              <p className="text-sm font-semibold text-slate-700">
+                {copy.detailFallbackTitle}
+              </p>
+            ) : (
+              <h1 className="text-2xl font-bold tracking-tight text-slate-950">
+                {view.kind === "list"
+                  ? copy.listTitle
+                  : view.kind === "feedback"
+                    ? copy.feedbackTitle
+                    : view.kind === "create"
+                      ? copy.createTitle
+                      : copy.editTitle}
+              </h1>
+            )}
             {view.kind === "list" || view.kind === "feedback" ? (
               <p className="text-sm text-slate-600">{copy.listDescription}</p>
             ) : null}
@@ -886,7 +920,7 @@ export function RagDocumentStudio({
           </div>
         </div>
 
-        {/* Inline confirmation guard for destructive actions */}
+        {/* 삭제·복원 인라인 확인 배너 */}
         {confirmingAction ? (
           <div
             role="alertdialog"
@@ -930,7 +964,7 @@ export function RagDocumentStudio({
           </div>
         ) : null}
 
-        {/* Optional Section switcher between Docs & Feedback Queue */}
+        {/* 문서 목록 / 보완 요청 탭 전환 */}
         {enableFeedbackQueue && (view.kind === "list" || view.kind === "feedback") ? (
           <div className="mb-5 flex flex-wrap gap-2" role="tablist" aria-label="문서 보기 전환">
             <button
@@ -939,6 +973,7 @@ export function RagDocumentStudio({
               aria-selected={view.kind === "list"}
               onClick={() => {
                 setErrorMsg(null);
+                setConfirmingAction(null);
                 setView({ kind: "list" });
               }}
               style={
@@ -956,7 +991,7 @@ export function RagDocumentStudio({
                   : "border-slate-200 bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-50"
               }`}
             >
-              <span>등록 문서 ({effectiveTotal})</span>
+              <span className="tabular-nums">등록 문서 ({effectiveTotal})</span>
             </button>
             <button
               type="button"
@@ -964,6 +999,7 @@ export function RagDocumentStudio({
               aria-selected={view.kind === "feedback"}
               onClick={() => {
                 setErrorMsg(null);
+                setConfirmingAction(null);
                 setView({ kind: "feedback" });
               }}
               style={
@@ -984,7 +1020,7 @@ export function RagDocumentStudio({
               <MessageSquareWarning className="size-3.5" aria-hidden="true" />
               <span>{copy.feedbackTitle}</span>
               {openFeedbacks.length > 0 ? (
-                <span className="rounded-full bg-amber-600 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
+                <span className="rounded-full bg-amber-600 px-1.5 py-0.5 text-[10px] font-bold leading-none tabular-nums text-white">
                   {openFeedbacks.length}
                 </span>
               ) : null}
@@ -992,7 +1028,7 @@ export function RagDocumentStudio({
           </div>
         ) : null}
 
-        {/* Post-save notice banner */}
+        {/* 저장 완료 알림 배너 */}
         {notice ? (
           <div
             role="status"
@@ -1023,12 +1059,12 @@ export function RagDocumentStudio({
           </div>
         ) : null}
 
-        {/* VIEW 1: Clean List Table */}
+        {/* VIEW 1: 문서 목록 (데스크톱 테이블 + 모바일 카드 리스트) */}
         {view.kind === "list" ? (
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:p-7">
-            <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-              <div className="flex flex-1 flex-wrap items-center gap-2.5">
-                <div className="relative min-w-[220px] max-w-md flex-1">
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
+                <div className="relative w-full min-w-[200px] sm:max-w-md sm:flex-1">
                   <Search
                     className="pointer-events-none absolute left-3 top-3 size-4 text-slate-400"
                     aria-hidden="true"
@@ -1045,7 +1081,6 @@ export function RagDocumentStudio({
                     className="min-h-10 w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
                   />
                 </div>
-                {extraToolbarFilters}
                 {normalizedCategories.length > 1 ? (
                   <select
                     aria-label={copy.categoryFilterLabel}
@@ -1054,7 +1089,7 @@ export function RagDocumentStudio({
                       setCategoryFilter(e.target.value);
                       if (!isServerPaged) setClientPageOffset(0);
                     }}
-                    className="min-h-10 cursor-pointer rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-800 hover:border-slate-400 hover:bg-slate-50"
+                    className="h-10 w-full max-w-full cursor-pointer truncate rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-800 hover:border-slate-400 hover:bg-slate-50 sm:w-auto sm:max-w-[220px]"
                   >
                     <option value="전체">{copy.categoryAllLabel}</option>
                     {normalizedCategories.map((cat) => (
@@ -1071,44 +1106,48 @@ export function RagDocumentStudio({
                     setStatusFilter(e.target.value as RagDocStatus | "all");
                     if (!isServerPaged) setClientPageOffset(0);
                   }}
-                  className="min-h-10 cursor-pointer rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-800 hover:border-slate-400 hover:bg-slate-50"
+                  className="h-10 w-full max-w-full cursor-pointer truncate rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-800 hover:border-slate-400 hover:bg-slate-50 sm:w-auto sm:max-w-[220px]"
                 >
                   <option value="all">{copy.statusAllLabel}</option>
                   <option value="published">{copy.publishedLabel}</option>
                   <option value="withdrawn">{copy.withdrawnLabel}</option>
                 </select>
+                {extraToolbarFilters}
               </div>
-              <p className="text-xs tabular-nums text-slate-500">
-                게시 중 {indexMeta.publishedDocs.toLocaleString("ko-KR")}건
-                {indexMeta.publishedSections > 0
-                  ? ` · 검색 구간 ${indexMeta.publishedSections.toLocaleString("ko-KR")}개`
-                  : ""}
+              <p className="shrink-0 text-xs tabular-nums text-slate-500">
+                {formatDocumentCountLabel({
+                  visibleTotal: effectiveTotal,
+                  publishedDocs: indexMeta.publishedDocs,
+                  publishedSections: indexMeta.publishedSections,
+                  isFiltered: isListFiltered,
+                })}
               </p>
             </div>
 
-            <div className="overflow-x-auto">
+            {/* 데스크톱 테이블 뷰 */}
+            <div className="hidden overflow-x-auto md:block">
               <table className="w-full border-collapse text-left text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-500">
-                    <th scope="col" className="px-3.5 py-3">
+                    <th scope="col" className="whitespace-nowrap px-3.5 py-3">
                       {copy.titleFieldLabel}
                     </th>
-                    <th scope="col" className="px-3.5 py-3">
+                    <th scope="col" className="whitespace-nowrap px-3.5 py-3">
                       {copy.categoryFieldLabel}
                     </th>
                     {listMetadataFields.map((field) => (
-                      <th key={field.key} scope="col" className="px-3.5 py-3">
+                      <th key={field.key} scope="col" className="whitespace-nowrap px-3.5 py-3">
                         {field.label}
                       </th>
                     ))}
-                    <th scope="col" className="px-3.5 py-3">
+                    <th scope="col" className="whitespace-nowrap px-3.5 py-3">
                       답변 사용
                     </th>
-                    <th scope="col" className="px-3.5 py-3">
+                    <th scope="col" className="whitespace-nowrap px-3.5 py-3">
                       최근 갱신
                     </th>
                     {canManage ? (
-                      <th scope="col" className="px-3.5 py-3 text-right">
+                      <th scope="col" className="whitespace-nowrap px-3.5 py-3 text-right">
                         관리
                       </th>
                     ) : null}
@@ -1134,12 +1173,105 @@ export function RagDocumentStudio({
                       </td>
                     </tr>
                   ) : (
-                    visibleItems.map((item) => (
-                      <tr
+                    visibleItems.map((item) => {
+                      const previewSummary = formatDocumentSummaryPreview(item.summary);
+                      return (
+                        <tr
+                          key={item.id}
+                          className="border-b border-slate-100 transition-colors hover:bg-slate-50/80"
+                        >
+                          <th scope="row" className="min-w-[220px] px-3.5 py-4 font-semibold text-slate-900">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setErrorMsg(null);
+                                setConfirmingAction(null);
+                                setView({ kind: "read", docId: item.id });
+                              }}
+                              style={{ color: theme.accent }}
+                              className="cursor-pointer rounded text-left font-semibold underline decoration-transparent underline-offset-4 transition-colors hover:bg-slate-100 hover:decoration-current"
+                            >
+                              {item.title}
+                            </button>
+                            <p className="mt-1 line-clamp-1 text-xs font-normal text-slate-500">
+                              {item.version}
+                              {typeof item.sectionCount === "number" && item.sectionCount > 0
+                                ? ` · ${item.sectionCount}개 항목`
+                                : ""}
+                              {previewSummary ? ` · ${previewSummary}` : ""}
+                            </p>
+                          </th>
+                          <td
+                            className="max-w-[200px] truncate px-3.5 py-4 text-xs text-slate-700"
+                            title={item.category}
+                          >
+                            {item.category}
+                          </td>
+                          {listMetadataFields.map((field) => (
+                            <td
+                              key={field.key}
+                              className="whitespace-nowrap px-3.5 py-4 text-xs text-slate-700"
+                            >
+                              {readMetadataValue(item, field.key) || "-"}
+                            </td>
+                          ))}
+                          <td className="whitespace-nowrap px-3.5 py-4">
+                            <span
+                              className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${
+                                item.status === "published"
+                                  ? "bg-emerald-50 text-emerald-800"
+                                  : "bg-amber-50 text-amber-800"
+                              }`}
+                            >
+                              {item.status === "published"
+                                ? copy.publishedLabel
+                                : copy.withdrawnLabel}
+                            </span>
+                          </td>
+                          <td className="whitespace-nowrap px-3.5 py-4 text-xs tabular-nums text-slate-500">
+                            {item.updated || "-"}
+                          </td>
+                          {canManage ? (
+                            <td className="whitespace-nowrap px-3.5 py-4 text-right">
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void openEditById(item.id)}
+                                className="inline-flex min-h-8 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-400 hover:bg-slate-100 disabled:opacity-50"
+                              >
+                                <FilePenLine className="size-3.5" aria-hidden="true" />
+                                <span>{copy.editButtonLabel}</span>
+                              </button>
+                            </td>
+                          ) : null}
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* 모바일 카드 리스트 뷰 */}
+            <div className="md:hidden">
+              {loadingList ? (
+                <div className="rounded-xl border border-slate-200 px-4 py-10 text-center text-sm text-slate-500">
+                  문서 목록을 불러오고 있습니다…
+                </div>
+              ) : visibleItems.length === 0 ? (
+                <div className="rounded-xl border border-slate-200 px-4 py-10 text-center text-sm text-slate-500">
+                  {copy.emptyListMessage}
+                </div>
+              ) : (
+                <ul className="grid gap-3" aria-label={copy.listTitle}>
+                  {visibleItems.map((item) => {
+                    const previewSummary = formatDocumentSummaryPreview(item.summary);
+                    return (
+                      <li
                         key={item.id}
-                        className="border-b border-slate-100 transition-colors hover:bg-slate-50/80"
+                        className="min-w-0 rounded-xl border border-slate-200 bg-white p-4"
                       >
-                        <th scope="row" className="px-3.5 py-4 font-semibold text-slate-900">
+                        <div className="flex min-w-0 items-start justify-between gap-2">
                           <button
                             type="button"
                             onClick={() => {
@@ -1148,27 +1280,12 @@ export function RagDocumentStudio({
                               setView({ kind: "read", docId: item.id });
                             }}
                             style={{ color: theme.accent }}
-                            className="cursor-pointer rounded text-left font-semibold underline decoration-transparent underline-offset-4 transition-colors hover:bg-slate-100 hover:decoration-current"
+                            className="min-w-0 flex-1 cursor-pointer rounded text-left text-sm font-semibold underline decoration-transparent underline-offset-4 transition-colors hover:bg-slate-100 hover:decoration-current"
                           >
                             {item.title}
                           </button>
-                          <p className="mt-1 text-xs font-normal text-slate-500">
-                            {item.version}
-                            {typeof item.sectionCount === "number" && item.sectionCount > 0
-                              ? ` · ${item.sectionCount}개 항목`
-                              : ""}
-                            {item.summary ? ` · ${item.summary.slice(0, 64)}` : ""}
-                          </p>
-                        </th>
-                        <td className="px-3.5 py-4 text-xs text-slate-700">{item.category}</td>
-                        {listMetadataFields.map((field) => (
-                          <td key={field.key} className="px-3.5 py-4 text-xs text-slate-700">
-                            {readMetadataValue(item, field.key) || "-"}
-                          </td>
-                        ))}
-                        <td className="px-3.5 py-4">
                           <span
-                            className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ${
+                            className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                               item.status === "published"
                                 ? "bg-emerald-50 text-emerald-800"
                                 : "bg-amber-50 text-amber-800"
@@ -1178,34 +1295,60 @@ export function RagDocumentStudio({
                               ? copy.publishedLabel
                               : copy.withdrawnLabel}
                           </span>
-                        </td>
-                        <td className="whitespace-nowrap px-3.5 py-4 text-xs text-slate-500">
-                          {item.updated || "-"}
-                        </td>
+                        </div>
+                        <p className="mt-1.5 line-clamp-1 text-xs text-slate-500">
+                          {item.version}
+                          {typeof item.sectionCount === "number" && item.sectionCount > 0
+                            ? ` · ${item.sectionCount}개 항목`
+                            : ""}
+                          {previewSummary ? ` · ${previewSummary}` : ""}
+                        </p>
+                        <div className="mt-2.5 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600">
+                          <span
+                            className="max-w-full truncate rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700"
+                            title={item.category}
+                          >
+                            {item.category}
+                          </span>
+                          {listMetadataFields.map((field) => {
+                            const val = readMetadataValue(item, field.key);
+                            if (!val) return null;
+                            return (
+                              <span key={field.key} className="max-w-full truncate text-[11px] text-slate-600">
+                                {field.label}: {val}
+                              </span>
+                            );
+                          })}
+                          {item.updated ? (
+                            <span className="whitespace-nowrap text-[11px] tabular-nums text-slate-500">
+                              {item.updated}
+                            </span>
+                          ) : null}
+                        </div>
                         {canManage ? (
-                          <td className="px-3.5 py-4 text-right">
+                          <div className="mt-3 flex justify-end border-t border-slate-100 pt-2.5">
                             <button
                               type="button"
                               disabled={busy}
                               onClick={() => void openEditById(item.id)}
-                              className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-400 hover:bg-slate-100 disabled:opacity-50"
+                              className="inline-flex min-h-8 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-400 hover:bg-slate-100 disabled:opacity-50"
                             >
                               <FilePenLine className="size-3.5" aria-hidden="true" />
                               <span>{copy.editButtonLabel}</span>
                             </button>
-                          </td>
+                          </div>
                         ) : null}
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </div>
 
-            {/* Pagination bar */}
+            {/* 페이지네이션 */}
             {effectiveTotal > pageLimit ? (
               <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 text-xs text-slate-600">
-                <span>
+                <span className="tabular-nums">
                   전체 {effectiveTotal.toLocaleString("ko-KR")}건 중{" "}
                   {(effectiveOffset + 1).toLocaleString("ko-KR")}-
                   {Math.min(effectiveOffset + pageLimit, effectiveTotal).toLocaleString("ko-KR")}
@@ -1235,12 +1378,12 @@ export function RagDocumentStudio({
           </div>
         ) : null}
 
-        {/* VIEW 1.5: Optional Feedback Gap Queue */}
+        {/* VIEW 1.5: 보완 필요 질문 큐 */}
         {enableFeedbackQueue && view.kind === "feedback" ? (
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:p-7">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
               <h2 className="text-base font-bold text-slate-900">미응답 · 보완 요청 내역</h2>
-              <span className="text-xs text-slate-500">
+              <span className="text-xs tabular-nums text-slate-500">
                 미해결 {openFeedbacks.length}건 / 전체 {feedbackItems.length}건
               </span>
             </div>
@@ -1283,7 +1426,7 @@ export function RagDocumentStudio({
                                 ? "근거 부족 미응답"
                                 : "사용자 보완 요청"}
                           </span>
-                          <span className="text-xs text-slate-500">
+                          <span className="text-xs tabular-nums text-slate-500">
                             {item.createdAt.slice(0, 10)}
                           </span>
                         </div>
@@ -1318,7 +1461,7 @@ export function RagDocumentStudio({
                                     [item.id]: e.target.value,
                                   }))
                                 }
-                                className="min-h-8 max-w-[175px] cursor-pointer truncate rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-700 hover:border-slate-400 hover:bg-slate-50"
+                                className="h-8 max-w-[175px] cursor-pointer truncate rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-700 hover:border-slate-400 hover:bg-slate-50"
                               >
                                 {allListItems.map((doc) => (
                                   <option key={doc.id} value={doc.id}>
@@ -1360,7 +1503,7 @@ export function RagDocumentStudio({
           </div>
         ) : null}
 
-        {/* VIEW 2: Document Reader */}
+        {/* VIEW 2: 문서 상세 열람 */}
         {view.kind === "read" ? (
           isDetailLoading && !activeDoc ? (
             <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500 shadow-2xs">
@@ -1369,10 +1512,10 @@ export function RagDocumentStudio({
           ) : activeDoc ? (
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:p-7">
               <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-5">
-                <div>
+                <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span
-                      className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                      className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                         activeDoc.status === "published"
                           ? "bg-emerald-50 text-emerald-800"
                           : "bg-amber-50 text-amber-800"
@@ -1382,12 +1525,14 @@ export function RagDocumentStudio({
                         ? copy.publishedLabel
                         : copy.withdrawnLabel}
                     </span>
-                    <span className="text-xs font-medium text-slate-500">
+                    <span className="text-xs font-medium tabular-nums text-slate-500">
                       {activeDoc.version}
                       {activeDoc.updated ? ` · 갱신 ${activeDoc.updated}` : ""}
                     </span>
                   </div>
-                  <h2 className="mt-2 text-xl font-bold text-slate-950">{activeDoc.title}</h2>
+                  <h1 className="mt-2 text-xl font-bold tracking-tight text-slate-950 sm:text-2xl">
+                    {activeDoc.title}
+                  </h1>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -1465,7 +1610,7 @@ export function RagDocumentStudio({
                   />
                 </article>
 
-                <aside className="self-start rounded-2xl border border-slate-200/80 bg-slate-50/80 p-4 text-xs">
+                <aside className="self-start rounded-2xl border border-slate-200/80 bg-slate-50/80 p-4 text-xs lg:sticky lg:top-6">
                   <h3 className="text-sm font-bold text-slate-900">문서 정보</h3>
                   <dl className="mt-3 grid gap-2.5">
                     <div>
@@ -1474,7 +1619,7 @@ export function RagDocumentStudio({
                     </div>
                     <div>
                       <dt className="text-slate-500">버전</dt>
-                      <dd className="mt-0.5 font-semibold text-slate-900">
+                      <dd className="mt-0.5 font-semibold tabular-nums text-slate-900">
                         {activeDoc.version}
                         {activeDoc.updated ? ` (${activeDoc.updated})` : ""}
                       </dd>
@@ -1516,17 +1661,18 @@ export function RagDocumentStudio({
           )
         ) : null}
 
-        {/* VIEW 3: Split Markdown Editor + Formatting Toolbar + File Upload */}
+        {/* VIEW 3: 분할 마크다운 편집기 + 서식 툴바 + 파일 업로드 */}
         {canManage && (view.kind === "edit" || view.kind === "create") ? (
           <form
             noValidate
             onSubmit={view.kind === "edit" ? handleSubmitEdit : handleSubmitCreate}
-            className="grid gap-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:p-6"
+            className="grid min-w-0 gap-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:p-6"
           >
             <div className="grid gap-4 sm:grid-cols-3">
               <label className="grid gap-1.5 text-xs font-semibold text-slate-700 sm:col-span-2">
-                <span>{copy.titleFieldLabel}</span>
+                <span>{copy.titleFieldLabel} *</span>
                 <input
+                  required
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder={copy.titlePlaceholder}
@@ -1539,7 +1685,7 @@ export function RagDocumentStudio({
                 <select
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
-                  className="min-h-10 cursor-pointer rounded-xl border border-slate-300 bg-white px-3 text-sm font-normal text-slate-900 hover:border-slate-400 hover:bg-slate-50"
+                  className="h-10 cursor-pointer rounded-xl border border-slate-300 bg-white px-3 text-sm font-normal text-slate-900 hover:border-slate-400 hover:bg-slate-50"
                 >
                   {normalizedCategories.map((cat) => (
                     <option key={cat} value={cat}>
@@ -1550,7 +1696,37 @@ export function RagDocumentStudio({
               </label>
             </div>
 
-            {metadataFields.length > 0 ? (
+            {requiredMetadataFields.length > 0 ? (
+              <div
+                className={`grid gap-4 ${
+                  requiredMetadataFields.length === 1
+                    ? "grid-cols-1"
+                    : requiredMetadataFields.length === 2
+                      ? "sm:grid-cols-2"
+                      : "sm:grid-cols-3"
+                }`}
+              >
+                {requiredMetadataFields.map((field) => (
+                  <label key={field.key} className="grid gap-1.5 text-xs font-semibold text-slate-700">
+                    <span>{field.label} *</span>
+                    <input
+                      required
+                      value={metadataValues[field.key] ?? ""}
+                      onChange={(e) =>
+                        setMetadataValues((prev) => ({
+                          ...prev,
+                          [field.key]: e.target.value,
+                        }))
+                      }
+                      placeholder={field.placeholder}
+                      className="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm font-normal text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+                    />
+                  </label>
+                ))}
+              </div>
+            ) : null}
+
+            {optionalMetadataFields.length > 0 ? (
               <details
                 open={detailsOpen}
                 onToggle={(e) => setDetailsOpen(e.currentTarget.open)}
@@ -1559,13 +1735,18 @@ export function RagDocumentStudio({
                 <summary className="cursor-pointer text-xs font-semibold text-slate-700">
                   {copy.metadataSummaryLabel}
                 </summary>
-                <div className="mt-3 grid gap-3 pb-1 sm:grid-cols-3">
-                  {metadataFields.map((field) => (
+                <div
+                  className={`mt-3 grid gap-3 pb-1 ${
+                    optionalMetadataFields.length === 1
+                      ? "grid-cols-1"
+                      : optionalMetadataFields.length === 2
+                        ? "md:grid-cols-2"
+                        : "sm:grid-cols-3"
+                  }`}
+                >
+                  {optionalMetadataFields.map((field) => (
                     <label key={field.key} className="grid gap-1 text-xs font-medium text-slate-600">
-                      <span>
-                        {field.label}
-                        {field.required ? " *" : ""}
-                      </span>
+                      <span>{field.label}</span>
                       <input
                         value={metadataValues[field.key] ?? ""}
                         onChange={(e) =>
@@ -1583,7 +1764,7 @@ export function RagDocumentStudio({
               </details>
             ) : null}
 
-            {/* Mobile editor/preview switcher */}
+            {/* 모바일 원문 편집 / 미리보기 탭 전환 */}
             <div className="flex gap-2 lg:hidden" role="tablist" aria-label="편집 화면 전환">
               <button
                 type="button"
@@ -1615,16 +1796,16 @@ export function RagDocumentStudio({
               </button>
             </div>
 
-            {/* Split Editor + Preview */}
-            <div className="grid gap-4 lg:grid-cols-2">
+            {/* 좌우 분할 편집기 + 미리보기 */}
+            <div className="grid min-w-0 gap-4 lg:grid-cols-2">
               <div
-                className={`grid content-start gap-2 ${
-                  mobileEditorTab === "preview" ? "hidden lg:grid" : "grid"
+                className={`min-w-0 flex-col gap-2 lg:h-[min(64vh,640px)] ${
+                  mobileEditorTab === "preview" ? "hidden lg:flex" : "flex"
                 }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
                   <label htmlFor="rag-md-editor" className="font-semibold text-slate-800">
-                    {copy.bodyFieldLabel}
+                    {copy.bodyFieldLabel} *
                   </label>
                   <div className="flex items-center gap-2">
                     <input
@@ -1643,13 +1824,13 @@ export function RagDocumentStudio({
                       <FileUp className="size-3.5" aria-hidden="true" />
                       <span>{uploadingFile ? "불러오는 중…" : copy.uploadButtonLabel}</span>
                     </button>
-                    <span>{markdown.length.toLocaleString("ko-KR")}자</span>
+                    <span className="tabular-nums">{markdown.length.toLocaleString("ko-KR")}자</span>
                   </div>
                 </div>
 
-                {/* Mini Formatting Toolbar */}
+                {/* 서식 도구 모음 */}
                 <div
-                  className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-200 bg-slate-50/90 px-2 py-1.5"
+                  className="flex flex-wrap items-center gap-0.5 rounded-xl border border-slate-200 bg-slate-50/90 px-1.5 py-1.5 sm:gap-1 sm:px-2"
                   role="toolbar"
                   aria-label="문서 서식 도구"
                 >
@@ -1658,25 +1839,25 @@ export function RagDocumentStudio({
                     onClick={() =>
                       insertSnippet("\n\n## 새 항목 제목\n핵심 기준과 적용 조건을 적어 주세요.")
                     }
-                    className="inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-medium text-slate-700 transition-colors hover:bg-white hover:text-slate-950"
+                    className="inline-flex min-h-7 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md px-1.5 text-[11px] font-medium text-slate-700 transition-colors hover:bg-white hover:text-slate-950 sm:px-2 sm:text-xs"
                   >
-                    <Heading2 className="size-3.5" aria-hidden="true" />
+                    <Heading2 className="size-3.5 shrink-0" aria-hidden="true" />
                     <span>항목 추가</span>
                   </button>
                   <button
                     type="button"
                     onClick={wrapBoldSelection}
-                    className="inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-medium text-slate-700 transition-colors hover:bg-white hover:text-slate-950"
+                    className="inline-flex min-h-7 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md px-1.5 text-[11px] font-medium text-slate-700 transition-colors hover:bg-white hover:text-slate-950 sm:px-2 sm:text-xs"
                   >
-                    <Bold className="size-3.5" aria-hidden="true" />
+                    <Bold className="size-3.5 shrink-0" aria-hidden="true" />
                     <span>굵게</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => insertSnippet("\n- 핵심 기준:\n- 참고 사항:")}
-                    className="inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-medium text-slate-700 transition-colors hover:bg-white hover:text-slate-950"
+                    className="inline-flex min-h-7 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md px-1.5 text-[11px] font-medium text-slate-700 transition-colors hover:bg-white hover:text-slate-950 sm:px-2 sm:text-xs"
                   >
-                    <List className="size-3.5" aria-hidden="true" />
+                    <List className="size-3.5 shrink-0" aria-hidden="true" />
                     <span>항목 목록</span>
                   </button>
                   <button
@@ -1686,9 +1867,9 @@ export function RagDocumentStudio({
                         "\n\n| 구분 | 기준 | 비고 |\n| --- | --- | --- |\n| 일반 항목 | 내용 입력 | 참고 |\n",
                       )
                     }
-                    className="inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-medium text-slate-700 transition-colors hover:bg-white hover:text-slate-950"
+                    className="inline-flex min-h-7 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md px-1.5 text-[11px] font-medium text-slate-700 transition-colors hover:bg-white hover:text-slate-950 sm:px-2 sm:text-xs"
                   >
-                    <Table2 className="size-3.5" aria-hidden="true" />
+                    <Table2 className="size-3.5 shrink-0" aria-hidden="true" />
                     <span>표 넣기</span>
                   </button>
                 </div>
@@ -1699,18 +1880,18 @@ export function RagDocumentStudio({
                   rows={16}
                   value={markdown}
                   onChange={(e) => setMarkdown(e.target.value)}
-                  className="min-h-[380px] w-full resize-y rounded-xl border border-slate-300 bg-white p-4 font-mono text-[13.5px] leading-relaxed text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+                  className="min-h-[340px] w-full flex-1 resize-y rounded-xl border border-slate-300 bg-white p-4 font-mono text-[13.5px] leading-relaxed text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 lg:min-h-0 lg:resize-none"
                 />
                 <p className="text-xs text-slate-500">{copy.bodyHelperText}</p>
               </div>
 
               <div
-                className={`flex flex-col gap-2 ${
+                className={`min-w-0 flex-col gap-2 lg:h-[min(64vh,640px)] ${
                   mobileEditorTab === "edit" ? "hidden lg:flex" : "flex"
                 }`}
               >
                 <span className="text-xs font-semibold text-slate-500">미리보기</span>
-                <div className="min-h-[430px] flex-1 overflow-y-auto rounded-xl border border-slate-200 bg-[#f8fafb] p-5">
+                <div className="min-h-[340px] min-w-0 flex-1 overflow-y-auto rounded-xl border border-slate-200 bg-[#f8fafb] p-5 lg:min-h-0">
                   <h2 className="mb-4 text-lg font-bold text-slate-950">
                     {title || "문서 제목 미리보기"}
                   </h2>
@@ -1727,13 +1908,15 @@ export function RagDocumentStudio({
             <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 pt-4">
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  setErrorMsg(null);
+                  setConfirmingAction(null);
                   setView(
                     view.kind === "edit" && activeDoc
                       ? { kind: "read", docId: activeDoc.id }
                       : { kind: "list" },
-                  )
-                }
+                  );
+                }}
                 className="inline-flex min-h-10 cursor-pointer items-center rounded-xl border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
               >
                 취소

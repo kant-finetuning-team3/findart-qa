@@ -592,12 +592,12 @@ export function RagMarkdown({
       : null;
 
     return (
-      <div className="grid gap-3 break-words [overflow-wrap:anywhere]">
+      <div className="grid grid-cols-1 min-w-0 gap-3 break-words [overflow-wrap:anywhere]">
         {sections.map((sec, idx) => {
           const secBlocks = parseMarkdownBlocks(sec.bodyLines.join("\n"), 1);
           if (!sec.heading) {
             return (
-              <div key={idx} className="space-y-2.5">
+              <div key={idx} className="min-w-0 space-y-2.5">
                 {secBlocks.map((block, bIdx) =>
                   renderMarkdownBlock(
                     block,
@@ -635,8 +635,8 @@ export function RagMarkdown({
               }
               className={
                 isHighlighted
-                  ? "scroll-mt-6 rounded-xl border p-4 transition-colors"
-                  : "rounded-xl border border-slate-200/80 bg-white p-4"
+                  ? "min-w-0 scroll-mt-6 rounded-xl border p-4 transition-colors"
+                  : "min-w-0 rounded-xl border border-slate-200/80 bg-white p-4"
               }
             >
               <h3
@@ -645,7 +645,7 @@ export function RagMarkdown({
               >
                 {renderInline(sec.heading, ctx, `sec-${idx}-h`)}
               </h3>
-              <div className="mt-2.5 space-y-2.5 text-slate-700">
+              <div className="mt-2.5 min-w-0 space-y-2.5 text-slate-700">
                 {secBlocks.map((block, bIdx) =>
                   renderMarkdownBlock(
                     block,

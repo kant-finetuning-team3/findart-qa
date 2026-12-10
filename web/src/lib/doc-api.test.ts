@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   RagDocClientError,
+  formatDocumentCountLabel,
+  formatDocumentSummaryPreview,
   readPortalViewFromUrl,
   readThreadIdFromUrl,
+  resolveStudioViewForInitialDocId,
   writePortalViewToUrl,
   writeThreadIdToUrl,
 } from "../components/rag/index.ts";
@@ -318,5 +321,61 @@ describe("Findart 공시 문서 API 클라이언트", () => {
       view: "chat",
       docId: null,
     });
+  });
+
+  it("resolveStudioViewForInitialDocId는 동일 문서 edit 상태를 보존하고 외부 문서 변경 시 read로 전환한다", () => {
+    const editing = { kind: "edit" as const, docId: "doc-1" };
+    assert.deepEqual(resolveStudioViewForInitialDocId(editing, "doc-1"), editing);
+    assert.deepEqual(resolveStudioViewForInitialDocId(editing, "  doc-1  "), editing);
+    assert.deepEqual(resolveStudioViewForInitialDocId(editing, null), editing);
+    assert.deepEqual(resolveStudioViewForInitialDocId(editing, ""), editing);
+
+    assert.deepEqual(resolveStudioViewForInitialDocId(editing, "doc-2"), {
+      kind: "read",
+      docId: "doc-2",
+    });
+    assert.deepEqual(resolveStudioViewForInitialDocId({ kind: "list" }, "doc-1"), {
+      kind: "read",
+      docId: "doc-1",
+    });
+  });
+
+  it("formatDocumentSummaryPreview는 마크다운 원시 기호와 HTML br 태그를 정제한다", () => {
+    assert.equal(
+      formatDocumentSummaryPreview("**종속회사명**: S<br/>\n## 요약\n> [상세](https://example.com) `코드`"),
+      "종속회사명: S 요약 상세 코드",
+    );
+    assert.equal(formatDocumentSummaryPreview("**굵게** *기울임* ~~취소선~~"), "굵게 기울임 취소선");
+    assert.equal(formatDocumentSummaryPreview(null), "");
+    assert.equal(formatDocumentSummaryPreview("가나다라마바사", 4), "가나다라");
+  });
+
+  it("formatDocumentCountLabel은 필터 활성·비활성 상태에 따라 문서 건수 라벨을 포맷한다", () => {
+    assert.equal(
+      formatDocumentCountLabel({
+        visibleTotal: 12,
+        publishedDocs: 905,
+        isFiltered: true,
+      }),
+      "검색 결과 12건 / 전체 게시 905건",
+    );
+    assert.equal(
+      formatDocumentCountLabel({
+        visibleTotal: 905,
+        publishedDocs: 905,
+        publishedSections: 0,
+        isFiltered: false,
+      }),
+      "게시 중 905건",
+    );
+    assert.equal(
+      formatDocumentCountLabel({
+        visibleTotal: 905,
+        publishedDocs: 905,
+        publishedSections: 1200,
+        isFiltered: false,
+      }),
+      "게시 중 905건 · 검색 구간 1,200개",
+    );
   });
 });

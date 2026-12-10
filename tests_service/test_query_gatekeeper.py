@@ -662,17 +662,18 @@ class GatekeeperConfigContractTest(unittest.TestCase):
             self.assertFalse(settings.rag_gatekeeper_enabled)
             self.assertEqual(settings.rag_gatekeeper_effort, "low")
 
-            (cfg_dir / "test.yaml").write_text(
-                "llm:\n  provider: mock\n  model: mock-grounded-v1\n"
-                "rag:\n  default_profile: bm25_top3\n  dense_backend: none\n"
-                "  gatekeeper_effort: invalid_level\n"
-                "observability:\n  langfuse_enabled: false\n"
-                "security:\n  require_debug_pin: false\n",
-                encoding="utf-8",
-            )
-            with self.assertRaises(ConfigValidationError) as ctx:
-                ServiceSettings.load("test", config_dir=cfg_dir, env={})
-            self.assertIn("gatekeeper_effort", str(ctx.exception))
+            for invalid_effort in ("invalid_level", "tiered"):
+                (cfg_dir / "test.yaml").write_text(
+                    "llm:\n  provider: mock\n  model: mock-grounded-v1\n"
+                    "rag:\n  default_profile: bm25_top3\n  dense_backend: none\n"
+                    f"  gatekeeper_effort: {invalid_effort}\n"
+                    "observability:\n  langfuse_enabled: false\n"
+                    "security:\n  require_debug_pin: false\n",
+                    encoding="utf-8",
+                )
+                with self.assertRaises(ConfigValidationError) as ctx:
+                    ServiceSettings.load("test", config_dir=cfg_dir, env={})
+                self.assertIn("gatekeeper_effort", str(ctx.exception))
 
 
 if __name__ == "__main__":

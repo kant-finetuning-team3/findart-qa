@@ -25,6 +25,7 @@ TutorProviderLiteral = Literal["openai_compat", "mock"]
 DenseBackendLiteral = Literal["kure", "openai", "none"]
 DenseDtypeLiteral = Literal["auto", "float32", "bfloat16"]
 H5EffortLiteral = Literal["none", "low", "medium", "high", "tiered"]
+GatekeeperEffortLiteral = Literal["none", "low", "medium", "high"]
 ThinkingModeLiteral = Literal[
     "postthink_b512g",
     "adaptive_postthink",
@@ -206,7 +207,7 @@ class RAGFileConfig(BaseModel):
     dense_dtype: DenseDtypeLiteral = "auto"
     h5_effort: H5EffortLiteral = "low"
     gatekeeper_enabled: bool = True
-    gatekeeper_effort: H5EffortLiteral = "none"
+    gatekeeper_effort: GatekeeperEffortLiteral = "none"
 
 
 class ObservabilityFileConfig(BaseModel):
@@ -538,7 +539,7 @@ class ServiceSettings(BaseModel):
     dense_cache_dir: Path | None = None
     rag_h5_effort: H5EffortLiteral = "low"
     rag_gatekeeper_enabled: bool = True
-    rag_gatekeeper_effort: H5EffortLiteral = "none"
+    rag_gatekeeper_effort: GatekeeperEffortLiteral = "none"
     semantic_db_path: Path = Field(default_factory=lambda: Path("runtime/catalog_v2.sqlite3"))
 
     # Langfuse 관측성 설정 (런타임 네트워크 장애 시 fail-open 유지)

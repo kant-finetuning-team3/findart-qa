@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import threading
@@ -29,6 +30,7 @@ GatekeeperDecisionType = Literal[
 GatekeeperConfidenceType = Literal["high", "medium", "low"]
 
 _VALID_RESPONSES_EFFORTS: frozenset[str] = frozenset({"none", "low", "medium", "high"})
+logger = logging.getLogger(__name__)
 _NUMBER_TOKEN_RE = re.compile(r"\d+(?:[.,]\d+)*")
 _POST_COMPANY_PARTICLES = (
     "에서는",
@@ -508,7 +510,13 @@ class QueryGatekeeperClient:
     @staticmethod
     def _normalize_effort(reasoning_effort: str) -> str:
         eff = (reasoning_effort or "none").strip().lower()
-        return eff if eff in _VALID_RESPONSES_EFFORTS else "none"
+        if eff in _VALID_RESPONSES_EFFORTS:
+            return eff
+        logger.warning(
+            "지원하지 않는 Query Gatekeeper reasoning_effort(%r)를 'none'으로 대체합니다.",
+            reasoning_effort,
+        )
+        return "none"
 
     def evaluate(
         self,

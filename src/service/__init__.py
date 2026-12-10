@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from src.service.config import (
         ConfigValidationError,
         EnvNameLiteral,
+        GatekeeperEffortLiteral,
         H5EffortLiteral,
         LLMFileConfig,
         ObservabilityFileConfig,
@@ -146,6 +147,7 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     "FeedbackResponse": ("src.service.feedback.schemas", "FeedbackResponse"),
     "FeedbackService": ("src.service.feedback.service", "FeedbackService"),
     "FinDartChatOrchestrator": ("src.service.chat.orchestrator", "FinDartChatOrchestrator"),
+    "GatekeeperEffortLiteral": ("src.service.config", "GatekeeperEffortLiteral"),
     "H5EffortLiteral": ("src.service.config", "H5EffortLiteral"),
     "HealthReadyResponse": ("src.service.system.schemas", "HealthReadyResponse"),
     "HealthResponse": ("src.service.system.schemas", "HealthResponse"),
@@ -244,6 +246,7 @@ __all__ = [
     "FeedbackResponse",
     "FeedbackService",
     "FinDartChatOrchestrator",
+    "GatekeeperEffortLiteral",
     "H5EffortLiteral",
     "HealthReadyResponse",
     "HealthResponse",

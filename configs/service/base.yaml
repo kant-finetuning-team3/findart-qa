@@ -64,7 +64,7 @@ rag:
   h5_effort: "low"
   # 서비스 모드(adaptive_crag) 전단 Luna 질의 가드레일(Query Gatekeeper) 활성화 여부
   gatekeeper_enabled: true
-  # 전단 Query Gatekeeper reasoning effort 정책: none | low | medium | high | tiered
+  # 전단 Query Gatekeeper reasoning effort 정책: none | low | medium | high
   gatekeeper_effort: "none"
 
 observability:

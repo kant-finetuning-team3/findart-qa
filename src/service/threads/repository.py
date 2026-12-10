@@ -21,6 +21,10 @@ _ORPHAN_INTERRUPTED_ERROR_CODE = "run_interrupted"
 _ORPHAN_INTERRUPTED_ERROR_MESSAGE = "응답 생성이 중단되었습니다. 다시 시도해 주세요."
 
 
+class ThreadAccessDeniedError(PermissionError):
+    """익명 세션 소유권 불일치 등 스레드·턴 접근이 거부되었을 때 발생하는 도메인 예외."""
+
+
 def hash_session_token(raw_token: str) -> str:
     """익명 세션 쿠키 원문 토큰을 SHA-256 16진수 해시 문자열로 변환한다."""
     return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
@@ -351,7 +355,7 @@ class ThreadRepository:
                     str(existing_thread["owner_token_hash"]),
                     owner_token_hash,
                 ):
-                    raise PermissionError("요청한 스레드에 대한 세션 소유권이 없습니다.")
+                    raise ThreadAccessDeniedError("요청한 스레드에 대한 세션 소유권이 없습니다.")
                 thread_created_at = float(existing_thread["created_at"])
                 resolved_title = str(existing_thread["title"] or "")
                 if not resolved_title:
@@ -402,7 +406,7 @@ class ThreadRepository:
 
             if existing_turn is not None:
                 if str(existing_turn["thread_id"]) != thread_id:
-                    raise PermissionError(
+                    raise ThreadAccessDeniedError(
                         "다른 스레드에 속한 턴은 재시도하거나 덮어쓸 수 없습니다."
                     )
                 turn_index = int(existing_turn["turn_index"])
@@ -755,7 +759,7 @@ class ThreadRepository:
                     resolved_owner,
                     owner_token_hash,
                 ):
-                    raise PermissionError("요청한 스레드에 대한 세션 소유권이 없습니다.")
+                    raise ThreadAccessDeniedError("요청한 스레드에 대한 세션 소유권이 없습니다.")
                 created_at = float(existing["created_at"])
                 resolved_title = str(existing["title"] or "")
                 summaries_val = (

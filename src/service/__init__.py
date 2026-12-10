@@ -100,6 +100,7 @@ if TYPE_CHECKING:
         HealthResponse,
     )
     from src.service.threads import (
+        ThreadAccessDeniedError,
         ThreadDeleteResponse,
         ThreadDiagnosticsResponse,
         ThreadListResponse,
@@ -179,6 +180,7 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     "ThinkStreamSplitter": ("src.service.infra.llm.stream_parser", "ThinkStreamSplitter"),
     "ThinkingMode": ("src.service.chat.schemas", "ThinkingMode"),
     "ThinkingModeLiteral": ("src.service.config", "ThinkingModeLiteral"),
+    "ThreadAccessDeniedError": ("src.service.threads.repository", "ThreadAccessDeniedError"),
     "ThreadDeleteResponse": ("src.service.threads.schemas", "ThreadDeleteResponse"),
     "ThreadDiagnosticsResponse": ("src.service.threads.schemas", "ThreadDiagnosticsResponse"),
     "ThreadListResponse": ("src.service.threads.schemas", "ThreadListResponse"),
@@ -273,6 +275,7 @@ __all__ = [
     "ThinkStreamSplitter",
     "ThinkingMode",
     "ThinkingModeLiteral",
+    "ThreadAccessDeniedError",
     "ThreadDeleteResponse",
     "ThreadDiagnosticsResponse",
     "ThreadListResponse",

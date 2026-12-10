@@ -24,6 +24,7 @@ from src.service.documents.router import router as documents_router
 from src.service.feedback.router import router as feedback_router
 from src.service.system.health_router import router as health_router
 from src.service.system.static_router import build_static_router
+from src.service.threads.repository import ThreadAccessDeniedError
 from src.service.threads.router import router as threads_router
 
 _DOMAIN_ROUTERS = (health_router, chat_router, documents_router, threads_router, feedback_router)
@@ -31,7 +32,7 @@ _ERROR_MAP: tuple[tuple[type[Exception], int, str | None], ...] = (
     (RunNotFoundError, status.HTTP_404_NOT_FOUND, None),
     (RunForbiddenError, status.HTTP_403_FORBIDDEN, None),
     (RunCapacityError, status.HTTP_429_TOO_MANY_REQUESTS, None),
-    (PermissionError, status.HTTP_404_NOT_FOUND, "대화 스레드를 찾을 수 없습니다."),
+    (ThreadAccessDeniedError, status.HTTP_404_NOT_FOUND, "대화 스레드를 찾을 수 없습니다."),
 )
 
 

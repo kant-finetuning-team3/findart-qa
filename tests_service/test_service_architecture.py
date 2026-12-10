@@ -28,6 +28,7 @@ from src.service.documents.exceptions import (
     UploadTooLargeError,
 )
 from src.service.infra.llm import DeterministicMockTutorLLM
+from src.service.threads.repository import ThreadAccessDeniedError
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SERVICE_ROOT = REPO_ROOT / "src" / "service"
@@ -142,7 +143,11 @@ class ServiceArchitectureInvariantTests(unittest.TestCase):
 
             @application.get("/_test/exc/thread-permission")
             def _raise_thread_permission() -> None:
-                raise PermissionError("내부 소유권 불일치 원문")
+                raise ThreadAccessDeniedError("내부 소유권 불일치 원문")
+
+            @application.get("/_test/exc/os-permission")
+            def _raise_os_permission() -> None:
+                raise PermissionError("OS 파일 권한 오류")
 
             cases = [
                 ("/_test/exc/doc-not-found", 404, "문서를 찾을 수 없습니다."),
@@ -153,7 +158,7 @@ class ServiceArchitectureInvariantTests(unittest.TestCase):
                 # RunForbiddenError는 PermissionError 하위 클래스이지만 403으로 분리 매핑되어야 한다.
                 ("/_test/exc/run-forbidden", 403, "실행 권한 없음"),
                 ("/_test/exc/run-capacity", 429, "동시 실행 상한 초과"),
-                # 일반 PermissionError는 스레드 존재 은폐를 위해 404와 고정 메시지로 변환되어야 한다.
+                # 스레드 전용 ThreadAccessDeniedError만 존재 은폐를 위해 404 고정 메시지로 변환되어야 한다.
                 ("/_test/exc/thread-permission", 404, "대화 스레드를 찾을 수 없습니다."),
             ]
 
@@ -163,20 +168,35 @@ class ServiceArchitectureInvariantTests(unittest.TestCase):
                         resp = client.get(route_path)
                         self.assertEqual(resp.status_code, expected_status)
                         self.assertEqual(resp.json(), {"detail": expected_detail})
+                # 스레드와 무관한 일반 내장 PermissionError는 404로 오매핑되지 않고 500으로 전파되어야 한다.
+                os_perm_resp = client.get("/_test/exc/os-permission")
+                self.assertEqual(os_perm_resp.status_code, 500)
 
     def test_all_service_submodules_import_independently_and_events_is_leaf(self) -> None:
         """src/service/ 전 서브모듈이 순환 참조 없이 독립 import되며 chat/events.py가 리프 모듈로 격리되어야 한다."""
         modules = _discover_service_modules()
         self.assertGreaterEqual(len(modules), 10)
 
-        # 1) 모든 src.service.* 서브모듈을 깨끗한 sys.modules(src.service* 초기화) 상태에서 순차 독립 import 검증
-        for mod_name in modules:
+        # 1) 모든 src.service.* 서브모듈을 깨끗한 sys.modules 상태에서 순차 독립 import 검증한 뒤 원복한다.
+        saved_modules = {
+            k: v
+            for k, v in sys.modules.items()
+            if k == "src.service" or k.startswith("src.service.")
+        }
+        try:
+            for mod_name in modules:
+                for loaded in [
+                    k for k in sys.modules if k == "src.service" or k.startswith("src.service.")
+                ]:
+                    sys.modules.pop(loaded, None)
+                imported = importlib.import_module(mod_name)
+                self.assertIsNotNone(imported, f"모듈 로드 실패: {mod_name}")
+        finally:
             for loaded in [
                 k for k in sys.modules if k == "src.service" or k.startswith("src.service.")
             ]:
                 sys.modules.pop(loaded, None)
-            imported = importlib.import_module(mod_name)
-            self.assertIsNotNone(imported, f"모듈 로드 실패: {mod_name}")
+            sys.modules.update(saved_modules)
 
         # 2) 깨끗한 인터프리터 프로세스에서 chat/events.py 단독 import 시 상위 오케스트레이터·앱이 로드되지 않아야 한다.
         probe_code = (

@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from src.service.chat.schemas import ChatDiagnostics
-from src.service.threads.repository import ThreadRepository
+from src.service.threads.repository import ThreadAccessDeniedError, ThreadRepository
 from src.service.threads.schemas import (
     ThreadDiagnosticsResponse,
     ThreadListResponse,
@@ -130,7 +130,7 @@ class ThreadService:
         thread_id: str | None,
         owner_token_hash: str | None,
     ) -> None:
-        """기존 thread_id 이어쓰기 시 소유권을 선검증해 타 세션·무쿠키 접근에 PermissionError를 발생시킨다."""
+        """기존 thread_id 이어쓰기 시 소유권을 선검증해 타 세션·무쿠키 접근에 ThreadAccessDeniedError를 발생시킨다."""
         if not thread_id:
             return
         if not self._thread_repo.thread_exists(thread_id):
@@ -139,7 +139,7 @@ class ThreadService:
             thread_id,
             owner_token_hash,
         ):
-            raise PermissionError("대화 스레드를 찾을 수 없습니다.")
+            raise ThreadAccessDeniedError("대화 스레드를 찾을 수 없습니다.")
 
 
 __all__ = ["ThreadService"]

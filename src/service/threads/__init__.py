@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from src.service.threads.repository import (
+    ThreadAccessDeniedError,
     ThreadRepository,
     hash_session_token,
     mask_diagnostics_payload,
@@ -18,6 +19,7 @@ from src.service.threads.schemas import (
 from src.service.threads.service import ThreadService
 
 __all__ = [
+    "ThreadAccessDeniedError",
     "ThreadDeleteResponse",
     "ThreadDiagnosticsResponse",
     "ThreadListResponse",

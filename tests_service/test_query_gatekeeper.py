@@ -178,43 +178,142 @@ class Layer1FastPathAndResumeTest(unittest.TestCase):
         self.assertTrue(resumed.get("resumed_from_pending"))
         self.assertEqual(resumed.get("normalized_query"), "삼성전자 2024년 매출 알려줘")
 
-        # 공백 변형 회사명 확인 재개
-        resumed_space = route_query(
+        # 공백 변형·대소문자·종목코드·약칭 단독 입력(remainder == "")은 0ms Fast-Path 재개
+        for solo_reply, expected_comp in (
+            ("SK 하이닉스", "SK하이닉스"),
+            ("lg전자", "LG전자"),
+            ("005930", "삼성전자"),
+            ("삼전", "삼성전자"),
+        ):
+            resumed_solo = route_query(
+                solo_reply,
+                {"pending_question": "영업이익 알려줘"},
+                self.catalog,
+                self.cfg,
+                mode="service",
+                defer_unresolved=True,
+            )
+            self.assertEqual(resumed_solo["action"], "search", solo_reply)
+            self.assertEqual(resumed_solo["company"], expected_comp, solo_reply)
+            self.assertTrue(resumed_solo.get("resumed_from_pending"), solo_reply)
+            self.assertEqual(
+                resumed_solo.get("normalized_query"),
+                f"{expected_comp} 영업이익 알려줘",
+                solo_reply,
+            )
+
+        # 3) defer_unresolved=True에서는 자연어 확인·어미 포함 응답을 Layer 1이 처리하지 않고 Gatekeeper로 위임
+        natural_confirm_cases = [
+            ("응", {"pending_confirmation": "삼성전자", "pending_question": "매출 알려줘"}),
+            ("네", {"pending_confirmation": "삼성전자", "pending_question": "매출 알려줘"}),
+            ("어 맞아", {"pending_confirmation": "삼성전자", "pending_question": "매출 알려줘"}),
+            ("맞아요", {"pending_confirmation": "삼성전자", "pending_question": "매출 알려줘"}),
+            ("삼성전자요", {"pending_question": "매출 알려줘"}),
+            ("SK 하이닉스요", {"pending_question": "영업이익 알려줘"}),
+            ("005930이요", {"pending_question": "매출 알려줘"}),
+            ("삼전이요", {"pending_question": "매출 알려줘"}),
+            ("첫 번째 걸로", {"pending_question": "매출 알려줘"}),
+            ("네", {"pending_confirmation": "HMM"}),
+            ("네", {"last_clarify_message": "삼성전자 공시를 말씀하신 건가요?"}),
+        ]
+        for utterance, pending_state in natural_confirm_cases:
+            delegated = route_query(
+                utterance,
+                pending_state,
+                self.catalog,
+                self.cfg,
+                mode="service",
+                defer_unresolved=True,
+            )
+            self.assertEqual(
+                delegated["action"],
+                "needs_gatekeeper",
+                f"자연어 응답 위임 실패: {utterance} ({pending_state}) -> {delegated}",
+            )
+
+        # 4) defer_unresolved=False(비-Luna/폴백)는 기존 규칙 확인 동작을 100% 보존한다.
+        legacy_space = route_query(
             "SK 하이닉스요",
             {"pending_question": "영업이익 알려줘"},
             self.catalog,
             self.cfg,
             mode="service",
-            defer_unresolved=True,
+            defer_unresolved=False,
         )
-        self.assertEqual(resumed_space["action"], "search")
-        self.assertEqual(resumed_space["company"], "SK하이닉스")
-        self.assertEqual(resumed_space.get("normalized_query"), "SK하이닉스 영업이익 알려줘")
+        self.assertEqual(legacy_space["action"], "search")
+        self.assertEqual(legacy_space["company"], "SK하이닉스")
+        self.assertTrue(legacy_space.get("resumed_from_pending"))
+        self.assertEqual(legacy_space.get("normalized_query"), "SK하이닉스 영업이익 알려줘")
 
-        # 단일 제안(pending_confirmation) + pending_question 상태에서 "응"/"맞아요" 확인 재개
-        resumed_yes = route_query(
+        legacy_yes = route_query(
             "맞아요",
             {"pending_confirmation": "삼성전자", "pending_question": "매출 알려줘"},
             self.catalog,
             self.cfg,
             mode="service",
-            defer_unresolved=True,
+            defer_unresolved=False,
         )
-        self.assertEqual(resumed_yes["action"], "search")
-        self.assertEqual(resumed_yes["company"], "삼성전자")
-        self.assertEqual(resumed_yes.get("normalized_query"), "삼성전자 매출 알려줘")
+        self.assertEqual(legacy_yes["action"], "search")
+        self.assertEqual(legacy_yes["company"], "삼성전자")
+        self.assertEqual(legacy_yes.get("normalized_query"), "삼성전자 매출 알려줘")
 
-        # 기존 호환: pending_confirmation만 있고 pending_question이 없으면 confirm 유지
         legacy_confirm = route_query(
             "네",
             {"pending_confirmation": "HMM"},
             self.catalog,
             self.cfg,
             mode="service",
-            defer_unresolved=True,
+            defer_unresolved=False,
         )
         self.assertEqual(legacy_confirm["action"], "confirm")
         self.assertEqual(legacy_confirm["company"], "HMM")
+
+    def test_pending_context_negation_correction_delegates_but_fresh_query_fast_paths(self) -> None:
+        """보류 문맥에서 부정·정정·제외 표현은 Gatekeeper로 위임하고, 부정 없는 새 질문은 0ms 통과한다."""
+        pending_states = [
+            {"pending_confirmation": "삼성전자", "pending_question": "매출 알려줘"},
+            {"pending_question": "매출 알려줘"},
+            {"last_clarify_message": "삼성전자 매출을 조회할까요?"},
+        ]
+        negation_queries = [
+            "아니 삼성전자 말고 하이닉스로",
+            "아니 삼성전자 말고 SK하이닉스로",
+            "삼성전자 아니야",
+            "아니 LG전자로",
+            "삼성전자 빼고 기아로",
+            "삼성전자 제외하고 알려줘",
+            "아니 다른 회사로",
+            "아니 005930 말고 000660으로",
+            "아니 삼전 말고 현대자동차로",
+        ]
+        for state in pending_states:
+            for q in negation_queries:
+                plan = route_query(
+                    q,
+                    state,
+                    self.catalog,
+                    self.cfg,
+                    mode="service",
+                    defer_unresolved=True,
+                )
+                self.assertEqual(
+                    plan["action"],
+                    "needs_gatekeeper",
+                    f"보류 문맥 부정·정정 오확정: {q} ({state}) -> {plan}",
+                )
+
+            # 부정·제외 표현 없는 새 완전한 질문은 보류 문맥이 있어도 0ms Fast-Path 통과
+            fresh = route_query(
+                "현대자동차 배당 알려줘",
+                state,
+                self.catalog,
+                self.cfg,
+                mode="service",
+                defer_unresolved=True,
+            )
+            self.assertEqual(fresh["action"], "search", state)
+            self.assertEqual(fresh["company"], "현대자동차", state)
+            self.assertTrue(fresh["user_confirmed"], state)
 
     def test_defer_unresolved_and_batch_eval_isolation(self) -> None:
         """defer_unresolved=True(service)는 미확정 질의를 Gatekeeper에 위임하고 batch_eval/기본값은 격리된다."""
@@ -611,6 +710,297 @@ class QueryGatekeeperClientTest(unittest.TestCase):
             )
             self.assertFalse(meta4["cache_hit"])
             self.assertEqual(calls["n"], 3)
+
+    def test_pending_context_payload_cache_invalidation_and_resume_pending(self) -> None:
+        """보류 문맥 4종 payload 전달, 캐시 무효화 및 7종 resume_pending 판정을 검증한다."""
+        captured_payloads: list[dict[str, Any]] = []
+
+        def _transport(
+            *,
+            model: str,
+            reasoning_effort: str,
+            instructions: str,
+            input_text: str,
+            schema_name: str,
+            schema: dict[str, Any],
+        ) -> tuple[str, dict[str, int]]:
+            payload = json.loads(input_text)
+            captured_payloads.append(payload)
+            comp = payload.get("pending_confirmation") or "삼성전자"
+            pq = payload.get("pending_question") or "2024년 3분기 매출 알려줘"
+            out = {
+                "decision": "resume_pending",
+                "confidence": "high",
+                "company": comp,
+                "candidates": [comp],
+                "matched_span": None,
+                "unsupported_company_name": None,
+                "normalized_query": f"{comp} {pq}",
+                "pending_question": pq,
+                "user_message": None,
+                "reason": "사용자 긍정 확인으로 보류 질문 재개",
+            }
+            return (
+                json.dumps(out, ensure_ascii=False),
+                {"input_tokens": 140, "output_tokens": 42, "reasoning_tokens": 0},
+            )
+
+        with TemporaryDirectory() as tmp:
+            client = QueryGatekeeperClient(cache_dir=Path(tmp), transport=_transport)
+            d1, meta1 = client.evaluate(
+                question="어 맞아",
+                available_companies=self.companies,
+                pending_confirmation="삼성전자",
+                pending_candidates=["삼성전자", "LG전자"],
+                pending_question="2024년 3분기 연결 매출액 알려줘",
+                last_clarify_message="'삼성전자' 공시를 말씀하신 건가요?",
+                corpus_rev=1,
+            )
+            self.assertEqual(d1.decision, "resume_pending")
+            self.assertEqual(d1.company, "삼성전자")
+            self.assertEqual(d1.normalized_query, "삼성전자 2024년 3분기 연결 매출액 알려줘")
+            self.assertFalse(meta1["cache_hit"])
+            self.assertEqual(len(captured_payloads), 1)
+            self.assertEqual(captured_payloads[0]["pending_confirmation"], "삼성전자")
+            self.assertEqual(captured_payloads[0]["pending_candidates"], ["삼성전자", "LG전자"])
+            self.assertEqual(
+                captured_payloads[0]["pending_question"], "2024년 3분기 연결 매출액 알려줘"
+            )
+            self.assertEqual(
+                captured_payloads[0]["last_clarify_message"],
+                "'삼성전자' 공시를 말씀하신 건가요?",
+            )
+
+            # 동일 보류 문맥 재호출 -> 캐시 히트
+            _, meta_hit = client.evaluate(
+                question="어 맞아",
+                available_companies=self.companies,
+                pending_confirmation="삼성전자",
+                pending_candidates=["삼성전자", "LG전자"],
+                pending_question="2024년 3분기 연결 매출액 알려줘",
+                last_clarify_message="'삼성전자' 공시를 말씀하신 건가요?",
+                corpus_rev=1,
+            )
+            self.assertTrue(meta_hit["cache_hit"])
+            self.assertEqual(len(captured_payloads), 1)
+
+            # 보류 문맥 4종 중 하나라도 바뀌면 캐시 무효화
+            _, meta_c1 = client.evaluate(
+                question="어 맞아",
+                available_companies=self.companies,
+                pending_confirmation="LG전자",
+                pending_candidates=["삼성전자", "LG전자"],
+                pending_question="2024년 3분기 연결 매출액 알려줘",
+                last_clarify_message="'삼성전자' 공시를 말씀하신 건가요?",
+                corpus_rev=1,
+            )
+            self.assertFalse(meta_c1["cache_hit"])
+            self.assertEqual(len(captured_payloads), 2)
+
+            _, meta_c2 = client.evaluate(
+                question="어 맞아",
+                available_companies=self.companies,
+                pending_confirmation="LG전자",
+                pending_candidates=["LG전자", "삼성전자"],
+                pending_question="2024년 3분기 연결 매출액 알려줘",
+                last_clarify_message="'삼성전자' 공시를 말씀하신 건가요?",
+                corpus_rev=1,
+            )
+            self.assertFalse(meta_c2["cache_hit"])
+            self.assertEqual(len(captured_payloads), 3)
+
+            _, meta_c3 = client.evaluate(
+                question="어 맞아",
+                available_companies=self.companies,
+                pending_confirmation="LG전자",
+                pending_candidates=["LG전자", "삼성전자"],
+                pending_question="2024년 영업이익 알려줘",
+                last_clarify_message="'삼성전자' 공시를 말씀하신 건가요?",
+                corpus_rev=1,
+            )
+            self.assertFalse(meta_c3["cache_hit"])
+            self.assertEqual(len(captured_payloads), 4)
+
+            _, meta_c4 = client.evaluate(
+                question="어 맞아",
+                available_companies=self.companies,
+                pending_confirmation="LG전자",
+                pending_candidates=["LG전자", "삼성전자"],
+                pending_question="2024년 영업이익 알려줘",
+                last_clarify_message="'LG전자' 영업이익을 조회할까요?",
+                corpus_rev=1,
+            )
+            self.assertFalse(meta_c4["cache_hit"])
+            self.assertEqual(len(captured_payloads), 5)
+
+    def test_resume_pending_guardrails_and_chained_clarify_preservation(self) -> None:
+        """resume_pending 안전장치(긴 숫자 보존·정정·화이트리스트·확신도·빈 질의 강등)와 연쇄 clarify 보존을 검증한다."""
+        long_pq = "제56기 2024년 3분기 연결 기준 반도체 부문 매출액과 영업이익률 상세 내역 알려줘"
+
+        # 1) 짧은 확인("어 맞아") + 긴 숫자 pending_question -> 오폴백 없이 원문 보존
+        raw_long = GatekeeperDecision(
+            decision="resume_pending",
+            confidence="high",
+            company="삼성전자",
+            normalized_query=f"삼성전자 {long_pq}",
+            reason="확인 재개",
+        )
+        guarded_long = enforce_gatekeeper_guardrails(
+            raw_long,
+            question="어 맞아",
+            available_companies=self.companies,
+            pending_question=long_pq,
+            pending_candidates=["삼성전자", "SK하이닉스"],
+        )
+        self.assertEqual(guarded_long.decision, "resume_pending")
+        self.assertEqual(guarded_long.company, "삼성전자")
+        self.assertEqual(guarded_long.normalized_query, f"삼성전자 {long_pq}")
+
+        # 2) LLM이 보류 질문의 숫자·기수를 누락한 경우 {company} {pending_question}으로 안전 폴백
+        raw_dropped_nums = GatekeeperDecision(
+            decision="resume_pending",
+            confidence="high",
+            company="삼성전자",
+            normalized_query="삼성전자 연결 기준 매출액 알려줘",
+            reason="확인 재개",
+        )
+        guarded_dropped = enforce_gatekeeper_guardrails(
+            raw_dropped_nums,
+            question="1번으로 해줘",
+            available_companies=self.companies,
+            pending_question=long_pq,
+            pending_candidates=["삼성전자", "SK하이닉스"],
+        )
+        self.assertEqual(guarded_dropped.decision, "resume_pending")
+        self.assertEqual(guarded_dropped.normalized_query, f"삼성전자 {long_pq}")
+
+        # 3) 순번 선택("1번으로 해줘")의 "1"을 기간 정정으로 오인하지 않고 보류 질문을 그대로 통과
+        guarded_ordinal = enforce_gatekeeper_guardrails(
+            raw_long,
+            question="1번으로 해줘",
+            available_companies=self.companies,
+            pending_question=long_pq,
+            pending_candidates=["삼성전자", "SK하이닉스"],
+        )
+        self.assertEqual(guarded_ordinal.decision, "resume_pending")
+        self.assertEqual(guarded_ordinal.normalized_query, f"삼성전자 {long_pq}")
+
+        # 4) 현재 턴에서 기간·수치를 명시 정정한 경우 현재 턴 숫자 토큰 우선 검증
+        raw_period_fix = GatekeeperDecision(
+            decision="resume_pending",
+            confidence="high",
+            company="삼성전자",
+            normalized_query="삼성전자 2023년 매출 알려줘",
+            reason="기간 정정 재개",
+        )
+        guarded_period = enforce_gatekeeper_guardrails(
+            raw_period_fix,
+            question="아니 2023년으로 바꿔줘",
+            available_companies=self.companies,
+            pending_question="2024년 3분기 매출 알려줘",
+            pending_candidates=["삼성전자"],
+        )
+        self.assertEqual(guarded_period.decision, "resume_pending")
+        self.assertEqual(guarded_period.normalized_query, "삼성전자 2023년 매출 알려줘")
+
+        # 5) 현재 턴에서 지표를 정정한 경우 보류 기간을 유지하며 정정된 지표 보존
+        raw_metric_fix = GatekeeperDecision(
+            decision="resume_pending",
+            confidence="high",
+            company="LG전자",
+            normalized_query="LG전자 2024년 영업이익 알려줘",
+            reason="회사 및 지표 정정 재개",
+        )
+        guarded_metric = enforce_gatekeeper_guardrails(
+            raw_metric_fix,
+            question="아니 LG전자 영업이익으로 알려줘",
+            available_companies=self.companies,
+            pending_question="2024년 매출 알려줘",
+            pending_candidates=["삼성전자", "LG전자"],
+        )
+        self.assertEqual(guarded_metric.decision, "resume_pending")
+        self.assertEqual(guarded_metric.company, "LG전자")
+        self.assertEqual(guarded_metric.normalized_query, "LG전자 2024년 영업이익 알려줘")
+
+        # 6) 화이트리스트 외 회사 -> clarify 강등 + 기존 pending_question·유효 후보 보존
+        raw_unlisted = GatekeeperDecision(
+            decision="resume_pending",
+            confidence="high",
+            company="네이버",
+            candidates=["네이버"],
+            normalized_query="네이버 2024년 매출 알려줘",
+            reason="잘못된 회사",
+        )
+        guarded_unlisted = enforce_gatekeeper_guardrails(
+            raw_unlisted,
+            question="어 맞아",
+            available_companies=self.companies,
+            pending_question="2024년 매출 알려줘",
+            pending_candidates=["삼성전자", "LG전자"],
+        )
+        self.assertEqual(guarded_unlisted.decision, "clarify")
+        self.assertIsNone(guarded_unlisted.company)
+        self.assertEqual(guarded_unlisted.pending_question, "2024년 매출 알려줘")
+        self.assertEqual(guarded_unlisted.candidates, ["삼성전자", "LG전자"])
+
+        # 7) confidence != high -> clarify 강등 + 기존 pending_question·후보 보존
+        raw_med = GatekeeperDecision(
+            decision="resume_pending",
+            confidence="medium",
+            company="삼성전자",
+            normalized_query="삼성전자 2024년 매출 알려줘",
+            reason="약한 확신",
+        )
+        guarded_med = enforce_gatekeeper_guardrails(
+            raw_med,
+            question="음 그런가",
+            available_companies=self.companies,
+            pending_question="2024년 매출 알려줘",
+            pending_candidates=["삼성전자", "SK하이닉스"],
+        )
+        self.assertEqual(guarded_med.decision, "clarify")
+        self.assertIsNone(guarded_med.company)
+        self.assertEqual(guarded_med.pending_question, "2024년 매출 알려줘")
+        self.assertEqual(guarded_med.candidates, ["삼성전자", "SK하이닉스"])
+
+        # 8) 보류 질문과 현재 턴 모두 구체 질의 내용이 없으면 clarify 강등
+        raw_empty_query = GatekeeperDecision(
+            decision="resume_pending",
+            confidence="high",
+            company="삼성전자",
+            normalized_query="삼성전자 어 맞아",
+            reason="보류 질문 부재",
+        )
+        guarded_empty = enforce_gatekeeper_guardrails(
+            raw_empty_query,
+            question="어 맞아",
+            available_companies=self.companies,
+            pending_question=None,
+            pending_candidates=["삼성전자"],
+        )
+        self.assertEqual(guarded_empty.decision, "clarify")
+        self.assertIsNone(guarded_empty.company)
+
+        # 9) 연쇄 clarify 시 LLM이 pending_question을 비워 반환해도 기존 pending_question 보존
+        raw_chain_clarify = GatekeeperDecision(
+            decision="clarify",
+            confidence="high",
+            company=None,
+            candidates=["SK하이닉스", "LG전자"],
+            pending_question=None,
+            user_message="어느 기업의 공시를 조회할까요?",
+            reason="부정 응답 재확인",
+        )
+        guarded_chain = enforce_gatekeeper_guardrails(
+            raw_chain_clarify,
+            question="삼성전자 아니야",
+            available_companies=self.companies,
+            pending_question="2024년 3분기 매출 알려줘",
+            pending_candidates=["삼성전자", "SK하이닉스", "LG전자"],
+        )
+        self.assertEqual(guarded_chain.decision, "clarify")
+        self.assertEqual(guarded_chain.pending_question, "2024년 3분기 매출 알려줘")
+        self.assertEqual(guarded_chain.candidates, ["SK하이닉스", "LG전자"])
 
     def test_loopback_base_url_uses_trust_env_false(self) -> None:
         """루프백 base_url 사용 시 httpx.Client(trust_env=False)가 적용되어야 한다."""

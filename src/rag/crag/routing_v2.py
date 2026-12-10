@@ -28,6 +28,20 @@ _PURE_CONFIRM_RE = re.compile(r"^(?:응|네|그래|맞아|맞아요|맞습니다
 _STRICT_SCOPE_RE = re.compile(r"(?:에서만|공시만|정확히|한정)")
 _RESET_SCOPE_RE = re.compile(r"(?:전체\s*공시|모든\s*공시|전체에서|전체\s*문서)")
 _CORRECTION_PREFIX_RE = re.compile(r"^(?:아니|아냐|그게\s*아니라)[, ]*")
+# 보류 문맥(pending_*) 중 부정·정정·제외 표현이 포함된 질의가 Layer 1에서 오확정되지 않도록 감지한다.
+_PENDING_CORRECTION_OR_NEGATION_RE = re.compile(
+    r"(?:^|[\s,!?.])(?:아니(?=$|[\s,!?.])|아니(?:야|요|에요|예요|라|고|면)|"
+    r"아닌(?:데|데요|가|가요)?|아냐|아뇨|말고|제외(?:하고|해)?|빼고|"
+    r"다른\s*(?:회사|기업|발행사|종목|곳|거|걸))"
+    r"|(?:말고|제외(?:하고)?|빼고|아니야|아니요|아니에요|아니예요|"
+    r"아닌데|아닌데요|아니라|아니고|아냐|아뇨)(?:[\s,!?.]|$)"
+)
+_PENDING_SELECTION_TAIL_RE = re.compile(
+    r"^(?:응|네|예|어|그래|맞아|맞아요|맞습니다|그\s*회사|말한\s*게|걸로|거로|것으로|"
+    r"해줘|해주세요|할게|할게요|알려줘|알려주세요|보여줘|보여주세요|조회해줘|조회해주세요|"
+    r"찾아줘|찾아주세요|부탁해|부탁해요|부탁합니다|"
+    r"을|를|이|가|야|요|예요|이에요|로|으로|[, .!?~])*$"
+)
 _COMPANY_PART_RE = re.compile(r"[A-Za-z0-9]+|[^\sA-Za-z0-9]")
 
 
@@ -316,64 +330,100 @@ def route_query(
     min_margin = float(res_cfg.get("min_margin", 0.15))
     adj_cost = float(res_cfg.get("adjacent_key_cost", 0.45))
 
+    is_gatekeeper_defer = bool(defer_unresolved and mode == "service")
     prev_plan = state.get("plan") or {}
     active_company = prev_plan.get("company")
     prev_doc_type = prev_plan.get("doc_type")
     pending = state.get("pending_confirmation")
     pending_question = (state.get("pending_question") or "").strip() or None
+    last_clarify_message = (state.get("last_clarify_message") or "").strip() or None
+    has_pending_context = bool(pending or pending_question or last_clarify_message)
     needs_history_check = bool(_HISTORY_REF_RE.search(q))
 
-    # 1. 직전 추정 회사 확인("응, HMM 맞아" / "SK텔레콤이야") 및 pending_question 기반 확인 재개 처리
+    # 1. 직전 추정 회사 확인 및 pending_question 기반 확인 재개 처리
+    #    - defer_unresolved=True(service): 정식 회사명 단독 입력(remainder=="", UI 칩 클릭 포함)만 0ms 재개하고
+    #      자연어 확인·어미 포함 응답은 전단 Gatekeeper로 위임한다.
+    #    - defer_unresolved=False(batch_eval·비-Luna·폴백): 기존 규칙 확인 경로를 100% 유지한다.
     exact_match_infos = _find_exact_company_matches(q, catalog.companies)
     exact_matches = [item[0] for item in exact_match_infos]
-    if pending and _PURE_CONFIRM_RE.fullmatch(q) and q.strip(" ,.!"):
-        if pending_question:
-            combined = _combine_company_and_pending_question(pending, pending_question)
-            return _make_plan(
-                "search",
-                company=pending,
-                raw=q,
-                origin="confirmed",
-                doc_type=_detect_explicit_doc_type(combined, catalog, None),
-                normalized_query=combined,
-                resumed_from_pending=True,
-                pending_question=pending_question,
-                needs_history_check=needs_history_check,
-                reason=f"보류된 질문에 '{pending}'를 적용해 조회합니다.",
-            )
-        return _make_plan("confirm", company=pending, raw=pending, origin="confirmed")
-    if len(exact_match_infos) == 1:
-        comp, matched_text, span = exact_match_infos[0]
-        remainder = (q[: span[0]] + q[span[1] :]).strip()
-        if _CONFIRM_TAIL_RE.fullmatch(remainder):
+    if not is_gatekeeper_defer:
+        if pending and _PURE_CONFIRM_RE.fullmatch(q) and q.strip(" ,.!"):
             if pending_question:
-                combined = _combine_company_and_pending_question(comp, pending_question)
+                combined = _combine_company_and_pending_question(pending, pending_question)
                 return _make_plan(
                     "search",
-                    company=comp,
-                    raw=matched_text,
+                    company=pending,
+                    raw=q,
                     origin="confirmed",
                     doc_type=_detect_explicit_doc_type(combined, catalog, None),
                     normalized_query=combined,
                     resumed_from_pending=True,
                     pending_question=pending_question,
                     needs_history_check=needs_history_check,
-                    reason=f"보류된 질문에 '{comp}'를 적용해 조회합니다.",
+                    reason=f"보류된 질문에 '{pending}'를 적용해 조회합니다.",
                 )
-            if pending or remainder:
-                return _make_plan(
-                    "confirm",
-                    company=comp,
-                    raw=matched_text,
-                    origin="confirmed",
-                )
+            return _make_plan("confirm", company=pending, raw=pending, origin="confirmed")
+        if len(exact_match_infos) == 1:
+            comp, matched_text, span = exact_match_infos[0]
+            remainder = (q[: span[0]] + q[span[1] :]).strip()
+            if _CONFIRM_TAIL_RE.fullmatch(remainder):
+                if pending_question:
+                    combined = _combine_company_and_pending_question(comp, pending_question)
+                    return _make_plan(
+                        "search",
+                        company=comp,
+                        raw=matched_text,
+                        origin="confirmed",
+                        doc_type=_detect_explicit_doc_type(combined, catalog, None),
+                        normalized_query=combined,
+                        resumed_from_pending=True,
+                        pending_question=pending_question,
+                        needs_history_check=needs_history_check,
+                        reason=f"보류된 질문에 '{comp}'를 적용해 조회합니다.",
+                    )
+                if pending or remainder:
+                    return _make_plan(
+                        "confirm",
+                        company=comp,
+                        raw=matched_text,
+                        origin="confirmed",
+                    )
+    elif len(exact_match_infos) == 1:
+        comp, matched_text, span = exact_match_infos[0]
+        remainder = (q[: span[0]] + q[span[1] :]).strip()
+        if pending_question and remainder == "":
+            combined = _combine_company_and_pending_question(comp, pending_question)
+            return _make_plan(
+                "search",
+                company=comp,
+                raw=matched_text,
+                origin="confirmed",
+                doc_type=_detect_explicit_doc_type(combined, catalog, None),
+                normalized_query=combined,
+                resumed_from_pending=True,
+                pending_question=pending_question,
+                needs_history_check=needs_history_check,
+                reason=f"보류된 질문에 '{comp}'를 적용해 조회합니다.",
+            )
+        if remainder and (
+            _CONFIRM_TAIL_RE.fullmatch(remainder)
+            or (has_pending_context and _PENDING_SELECTION_TAIL_RE.fullmatch(remainder))
+        ):
+            return _make_plan(
+                "needs_gatekeeper",
+                doc_type=_detect_explicit_doc_type(
+                    q, catalog, prev_doc_type if active_company else None
+                ),
+                needs_history_check=needs_history_check,
+                reason="자연어 확인·선택 응답을 전단 Gatekeeper로 위임합니다.",
+            )
 
     # 1-b. 서비스 모드 전용 순수 일상 발화(인사·감사·작별·도움말) 1차 단락
     if mode == "service":
         general = classify_general_utterance(
             q,
             catalog,
-            has_pending_confirmation=bool(pending or pending_question),
+            has_pending_confirmation=has_pending_context,
         )
         if general is not None:
             general_intent, reply_message = general
@@ -394,6 +444,18 @@ def route_query(
                 "needs_history_check": False,
             }
         return _make_plan("clarify", reason="이 대화에 재표시할 이전 공시 답변이 없습니다.")
+
+    # 2-b. 보류 문맥 중 부정·정정·제외 표현("아니 삼성전자 말고 하이닉스로", "삼성전자 아니야")은
+    #      Layer 1 단일/복수 회사 매칭에서 오확정하지 않고 전단 Gatekeeper로 위임한다.
+    if is_gatekeeper_defer and has_pending_context and _PENDING_CORRECTION_OR_NEGATION_RE.search(q):
+        return _make_plan(
+            "needs_gatekeeper",
+            doc_type=_detect_explicit_doc_type(
+                q, catalog, prev_doc_type if active_company else None
+            ),
+            needs_history_check=needs_history_check,
+            reason="보류 문맥에서 부정·정정·제외 표현이 감지되어 전단 Gatekeeper로 위임합니다.",
+        )
 
     # 3. 명시적 종목코드·회사명 충돌 검사
     codes = re.findall(r"(?<!\d)\d{6}(?!\d)", q)
@@ -472,7 +534,34 @@ def route_query(
         comp = next(iter(known_from_codes))
         matched_code = next(c for c in codes if c in catalog.codes)
         remainder = q.replace(matched_code, "", 1).strip()
-        if pending_question and _CONFIRM_TAIL_RE.fullmatch(remainder):
+        if is_gatekeeper_defer:
+            if pending_question and remainder == "":
+                combined = _combine_company_and_pending_question(comp, pending_question)
+                return _make_plan(
+                    "search",
+                    company=comp,
+                    raw=matched_code,
+                    origin="confirmed",
+                    doc_type=_detect_explicit_doc_type(combined, catalog, None),
+                    normalized_query=combined,
+                    resumed_from_pending=True,
+                    pending_question=pending_question,
+                    needs_history_check=needs_history_check,
+                    reason=f"보류된 질문에 '{comp}'를 적용해 조회합니다.",
+                )
+            if remainder and (
+                _CONFIRM_TAIL_RE.fullmatch(remainder)
+                or (has_pending_context and _PENDING_SELECTION_TAIL_RE.fullmatch(remainder))
+            ):
+                return _make_plan(
+                    "needs_gatekeeper",
+                    doc_type=_detect_explicit_doc_type(
+                        q, catalog, prev_doc_type if active_company else None
+                    ),
+                    needs_history_check=needs_history_check,
+                    reason="종목코드 기반 자연어 확인·선택 응답을 전단 Gatekeeper로 위임합니다.",
+                )
+        elif pending_question and _CONFIRM_TAIL_RE.fullmatch(remainder):
             combined = _combine_company_and_pending_question(comp, pending_question)
             return _make_plan(
                 "search",
@@ -502,7 +591,34 @@ def route_query(
     for alias, mapped in VERIFIED_ALIASES.items():
         if alias in q and mapped in catalog.companies:
             remainder = q.replace(alias, "", 1).strip()
-            if pending_question and _CONFIRM_TAIL_RE.fullmatch(remainder):
+            if is_gatekeeper_defer:
+                if pending_question and remainder == "":
+                    combined = _combine_company_and_pending_question(mapped, pending_question)
+                    return _make_plan(
+                        "search",
+                        company=mapped,
+                        raw=alias,
+                        origin="confirmed",
+                        doc_type=_detect_explicit_doc_type(combined, catalog, None),
+                        normalized_query=combined,
+                        resumed_from_pending=True,
+                        pending_question=pending_question,
+                        needs_history_check=needs_history_check,
+                        reason=f"보류된 질문에 '{mapped}'를 적용해 조회합니다.",
+                    )
+                if remainder and (
+                    _CONFIRM_TAIL_RE.fullmatch(remainder)
+                    or (has_pending_context and _PENDING_SELECTION_TAIL_RE.fullmatch(remainder))
+                ):
+                    return _make_plan(
+                        "needs_gatekeeper",
+                        doc_type=_detect_explicit_doc_type(
+                            q, catalog, prev_doc_type if active_company else None
+                        ),
+                        needs_history_check=needs_history_check,
+                        reason="약칭 기반 자연어 확인·선택 응답을 전단 Gatekeeper로 위임합니다.",
+                    )
+            elif pending_question and _CONFIRM_TAIL_RE.fullmatch(remainder):
                 combined = _combine_company_and_pending_question(mapped, pending_question)
                 return _make_plan(
                     "search",

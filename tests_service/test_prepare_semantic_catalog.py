@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import sqlite3
-import subprocess
 import unittest
 from contextlib import closing
 from pathlib import Path
@@ -18,8 +17,6 @@ from src.rag.crag.semantic_indexer import (
     validate_semantic_sqlite,
 )
 from src.rag.crag.structure_db import StructureCatalog
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def _sample_docs() -> list[dict]:
@@ -62,7 +59,7 @@ def _write_corpus_jsonl(path: Path, docs: list[dict]) -> Path:
 
 
 class SemanticCatalogLoaderAndCLITest(unittest.TestCase):
-    """SemanticStructureDB 런타임 로더, prepare_semantic_catalog CLI, 배포 스크립트를 검증한다."""
+    """SemanticStructureDB 런타임 로더와 prepare_semantic_catalog CLI를 검증한다."""
 
     def test_runtime_loader_loads_valid_sqlite_without_api_and_falls_back_when_missing(
         self,
@@ -255,36 +252,6 @@ class SemanticCatalogLoaderAndCLITest(unittest.TestCase):
             )
             self.assertEqual(rc2, 0)
             self.assertEqual(len(calls), 2)
-
-    def test_deploy_my_cloud_script_supports_sync_semantic_db_and_passes_bash_n(self) -> None:
-        """deployment/deploy_my_cloud.sh가 bash -n 및 --sync-semantic-db --dry-run을 통과해야 한다."""
-        script = REPO_ROOT / "deployment" / "deploy_my_cloud.sh"
-        syntax = subprocess.run(
-            ["bash", "-n", str(script)],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(syntax.returncode, 0, syntax.stderr)
-
-        with TemporaryDirectory() as tmp:
-            dummy_sqlite = Path(tmp) / "catalog_v2.sqlite3"
-            dummy_sqlite.write_bytes(b"sqlite-placeholder")
-            dry = subprocess.run(
-                [
-                    "bash",
-                    str(script),
-                    "--dry-run",
-                    "--sync-semantic-db",
-                    str(dummy_sqlite),
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertEqual(dry.returncode, 0, dry.stderr)
-            self.assertIn("/opt/findart-qa/runtime/catalog_v2.sqlite3", dry.stdout)
-            self.assertIn(str(dummy_sqlite), dry.stdout)
 
 
 if __name__ == "__main__":

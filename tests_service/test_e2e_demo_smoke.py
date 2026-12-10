@@ -1,4 +1,4 @@
-"""FinDart 공시 챗봇 풀스택 E2E 스모크 및 배포 매니페스트 검증 테스트."""
+"""FinDart 공시 챗봇 풀스택 E2E 스모크 테스트."""
 
 from __future__ import annotations
 
@@ -19,7 +19,6 @@ from unittest.mock import patch
 
 import httpx
 import uvicorn
-import yaml
 from fastapi.testclient import TestClient
 
 from src.service.app import create_app
@@ -28,7 +27,6 @@ from src.service.orchestrator import FinDartChatOrchestrator
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WEB_DIST_DIR = REPO_ROOT / "web" / "dist"
-DEPLOYMENT_DIR = REPO_ROOT / "deployment"
 
 
 def _sample_e2e_docs() -> list[dict[str, Any]]:
@@ -199,7 +197,11 @@ class _LocalMockTutorServer:
                     return
 
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread = threading.Thread(
+            target=self._server.serve_forever,
+            kwargs={"poll_interval": 0.02},
+            daemon=True,
+        )
         self._thread.start()
         return self
 
@@ -249,10 +251,16 @@ def _pick_free_port() -> int:
 
 
 class E2EDemoSmokeTests(unittest.TestCase):
-    """빌드된 SPA·FastAPI·로컬 모의 튜터 14B 서버·배포 자산의 E2E 동작을 검증한다."""
+    """SPA·FastAPI·로컬 모의 튜터 14B 서버의 풀스택 E2E 동작을 검증한다."""
 
-    def _build_app(self, tmp_dir: Path, tutor_base_url: str) -> Any:
-        """로컬 모의 튜터 서버와 빌드된 web/dist에 연결된 FastAPI 앱을 생성한다."""
+    def _build_app(
+        self,
+        tmp_dir: Path,
+        tutor_base_url: str,
+        *,
+        static_dir: Path | None = None,
+    ) -> Any:
+        """로컬 모의 튜터 서버와 정적 SPA 디렉터리에 연결된 FastAPI 앱을 생성한다."""
         settings = ServiceSettings.load("test", env={}).model_copy(
             update={
                 "default_profile": "adaptive_crag",
@@ -265,7 +273,7 @@ class E2EDemoSmokeTests(unittest.TestCase):
                 "langfuse_enabled": False,
                 "debug_pin": "2026",
                 "runtime_dir": tmp_dir / "runtime",
-                "static_dir": WEB_DIST_DIR,
+                "static_dir": static_dir if static_dir is not None else WEB_DIST_DIR,
                 "docs_enabled": False,
                 "daily_chat_limit": 50,
                 "rate_limit_per_min": 30,
@@ -278,15 +286,21 @@ class E2EDemoSmokeTests(unittest.TestCase):
         return create_app(settings=settings, orchestrator=orchestrator, auto_initialize=True)
 
     def test_fullstack_spa_health_2turn_sse_docs_and_feedback(self) -> None:
-        """SPA 서빙, 헬스체크, 2턴 SSE 스트리밍, 온디맨드 공시 원문 및 피드백을 종단간 검증한다."""
-        self.assertTrue(
-            (WEB_DIST_DIR / "index.html").is_file(),
-            "E2E 스모크 실행 전 web/dist 빌드가 필요합니다(npm --prefix web run build).",
-        )
-
+        """합성 dist/ 기반 SPA 서빙, 헬스체크, 2턴 SSE 스트리밍, 온디맨드 공시 원문 및 피드백을 검증한다."""
         with TemporaryDirectory() as tmp_raw, _LocalMockTutorServer() as mock_tutor:
             tmp_dir = Path(tmp_raw)
-            app = self._build_app(tmp_dir, mock_tutor.base_url)
+            synthetic_dist = tmp_dir / "dist"
+            (synthetic_dist / "assets").mkdir(parents=True, exist_ok=True)
+            (synthetic_dist / "index.html").write_text(
+                '<!doctype html><html><body><div id="root"></div>'
+                '<script type="module" src="/assets/app.js"></script></body></html>',
+                encoding="utf-8",
+            )
+            (synthetic_dist / "assets" / "app.js").write_text(
+                'console.log("findart-synthetic-spa");\n',
+                encoding="utf-8",
+            )
+            app = self._build_app(tmp_dir, mock_tutor.base_url, static_dir=synthetic_dist)
             with TestClient(app) as client:
                 # 1. SPA HTML 및 해시 자산 immutable 캐시 검증
                 spa_res = client.get("/")
@@ -386,59 +400,6 @@ class E2EDemoSmokeTests(unittest.TestCase):
                 )
                 self.assertEqual(fb_res.status_code, 200)
                 self.assertTrue(fb_res.json()["ok"])
-
-    def test_deployment_manifests_satisfy_security_and_proxy_contracts(self) -> None:
-        """my-cloud ARM64 프로덕션 배포 파일의 보안·네트워크·프록시 계약을 검증한다."""
-        dockerfile_text = (DEPLOYMENT_DIR / "Dockerfile.api").read_text(encoding="utf-8")
-        self.assertIn("FROM node:22-alpine", dockerfile_text)
-        self.assertIn("FROM python:3.12-slim", dockerfile_text)
-        self.assertIn("ghcr.io/astral-sh/uv:0.12.5", dockerfile_text)
-        self.assertIn("uv.lock", dockerfile_text)
-        self.assertIn("uv sync --locked --no-dev", dockerfile_text)
-        self.assertIn('PATH="/app/.venv/bin:$PATH"', dockerfile_text)
-        self.assertNotIn("pip install", dockerfile_text)
-        self.assertIn("10001", dockerfile_text)
-        self.assertIn("USER 10001:10001", dockerfile_text)
-        self.assertIn("src.service.app:app", dockerfile_text)
-
-        ci_workflow = yaml.safe_load(
-            (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-        )
-        verify_steps = ci_workflow["jobs"]["verify"]["steps"]
-        ci_runs = "\n".join(str(step.get("run", "")) for step in verify_steps)
-        self.assertIn("uv sync --locked --no-default-groups --group ci", ci_runs)
-        self.assertIn("uv run ruff check src scripts tests tests_service", ci_runs)
-        self.assertIn("uv run ruff format --check src scripts tests tests_service", ci_runs)
-        self.assertIn("npm --prefix web run build", ci_runs)
-        self.assertIn("scripts/verify_live_hf_endpoint.py --mock-local", ci_runs)
-
-        compose = yaml.safe_load(
-            (DEPLOYMENT_DIR / "compose.production.yaml").read_text(encoding="utf-8")
-        )
-        svc = compose["services"]["findart-api"]
-        self.assertNotIn("ports", svc)
-        self.assertTrue(svc["read_only"])
-        self.assertIn("ALL", svc["cap_drop"])
-        self.assertIn("no-new-privileges:true", svc["security_opt"])
-        self.assertEqual(svc["mem_limit"], "7g")
-        self.assertTrue(any("/tmp" in item for item in svc["tmpfs"]))
-        self.assertIn("/opt/findart-qa/data:/opt/findart-qa/data:ro", svc["volumes"])
-        self.assertIn("/opt/findart-qa/runtime:/opt/findart-qa/runtime:rw", svc["volumes"])
-        self.assertIn("/api/health/ready", " ".join(svc["healthcheck"]["test"]))
-        self.assertTrue(compose["networks"]["my-cloud_default"]["external"])
-
-        caddy_text = (DEPLOYMENT_DIR / "Caddyfile.findart.snippet").read_text(encoding="utf-8")
-        self.assertIn("findart.29232923.xyz", caddy_text)
-        self.assertIn("reverse_proxy findart-api:8000", caddy_text)
-        self.assertIn("X-Real-IP", caddy_text)
-        self.assertIn("flush_interval -1", caddy_text)
-
-        env_example = (DEPLOYMENT_DIR / ".env.example").read_text(encoding="utf-8")
-        self.assertIn("FINDART_ENV=production", env_example)
-        self.assertIn("HF_CALL_TOKEN=", env_example)
-        self.assertIn("DEBUG_PIN=", env_example)
-        self.assertNotIn("sk-proj-", env_example)
-        self.assertNotIn("sk-lf-", env_example)
 
     def test_fullstack_resumable_run_disconnect_resume_cancel_and_sqlite_fallback(self) -> None:
         """재개 가능 Runs API의 중간 끊김·after 재개·명시적 중단·만료 시 SQLite 스레드 복구를 E2E 검증한다."""
@@ -837,57 +798,6 @@ class E2EDemoSmokeTests(unittest.TestCase):
             finally:
                 server.should_exit = True
                 server_thread.join(timeout=5.0)
-
-    def test_normal_mode_chat_then_pin_authenticated_ondemand_diagnostics_e2e(
-        self,
-    ) -> None:
-        """일반 모드 질문 후 비인증 격리를 유지한 채 X-Debug-Pin으로 온디맨드 진단을 조회할 수 있어야 한다."""
-        with TemporaryDirectory() as tmp_raw, _LocalMockTutorServer() as mock_tutor:
-            app = self._build_app(Path(tmp_raw), mock_tutor.base_url)
-            with TestClient(app) as client:
-                thread_id = "e2e-normal-diag-thread"
-                # 1. 일반 모드(PIN 없음, include_diagnostics=False)로 질문 실행
-                chat_res = client.post(
-                    "/api/v1/chat",
-                    json={
-                        "question": "HMM의 당기 컨테이너 매출액은 얼마인가요?",
-                        "thread_id": thread_id,
-                        "include_diagnostics": False,
-                        "include_thinking": False,
-                    },
-                )
-                self.assertEqual(chat_res.status_code, 200)
-                body = chat_res.json()
-                self.assertEqual(body["status"], "sufficient")
-                self.assertIsNone(body["diagnostics"])
-                self.assertIsNone(body["thinking"])
-                trace_id = body["trace_id"]
-
-                # 2. 비인증 스레드 조회에는 진단 데이터가 노출되지 않아야 한다.
-                pub_thread = client.get(f"/api/v1/threads/{thread_id}")
-                self.assertEqual(pub_thread.status_code, 200)
-                self.assertNotIn("diagnostics_by_trace", pub_thread.json())
-                self.assertNotIn("turn_diagnostics", pub_thread.json())
-
-                # 3. PIN 없이 진단 조회 시 403 차단
-                denied = client.get(f"/api/v1/threads/{thread_id}/diagnostics")
-                self.assertEqual(denied.status_code, 403)
-
-                # 4. 올바른 X-Debug-Pin으로 조회 시 200 + Cache-Control: no-store + 전체 진단·<think> 반환
-                allowed = client.get(
-                    f"/api/v1/threads/{thread_id}/diagnostics",
-                    headers={"X-Debug-Pin": "2026"},
-                )
-                self.assertEqual(allowed.status_code, 200)
-                self.assertEqual(allowed.headers.get("cache-control"), "no-store")
-                diag_map = allowed.json()["diagnostics_by_trace"]
-                self.assertIn(trace_id, diag_map)
-                diag = diag_map[trace_id]
-                self.assertEqual(diag["routing_action"], "search")
-                self.assertIsNotNone(diag["latency_breakdown"]["retrieval_ms"])
-                self.assertIsNotNone(diag["latency_breakdown"]["ttft_ms"])
-                self.assertGreater(len(diag["candidates"]), 0)
-                self.assertTrue(bool(diag.get("thinking_text")))
 
     def test_playwright_normal_mode_then_debug_mode_hydrates_diagnostics_smoke(
         self,

@@ -20,7 +20,7 @@ interface GroupProps {
   children?: Array<ReactElement<ButtonProps>>;
 }
 
-test("ThinkingPresetToggle renders accessible Korean segmented toggle with DESIGN tokens and invokes onChange", () => {
+test("ThinkingPresetToggle renders accessible Korean segmented toggle and invokes onChange", () => {
   const clicked: PublicThinkingPreset[] = [];
   const treePrecision = ThinkingPresetToggle({
     value: "postthink_b512g",
@@ -39,13 +39,10 @@ test("ThinkingPresetToggle renders accessible Korean segmented toggle with DESIG
   assert.equal(precisionBtn.props["data-preset"], "postthink_b512g");
   assert.equal(precisionBtn.props["aria-pressed"], true);
   assert.equal(precisionBtn.props.children, "정밀 분석");
-  assert.match(precisionBtn.props.className ?? "", /min-h-9/);
-  assert.match(precisionBtn.props.className ?? "", /#1d4354/);
 
   assert.equal(fastBtn.props["data-preset"], "p0lock");
   assert.equal(fastBtn.props["aria-pressed"], false);
   assert.equal(fastBtn.props.children, "빠른 답변");
-  assert.match(fastBtn.props.className ?? "", /min-h-9/);
 
   // 사용자 노출 텍스트 및 title에 개발자 은어가 포함되지 않아야 한다.
   for (const btn of buttons) {

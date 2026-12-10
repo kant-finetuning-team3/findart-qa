@@ -15,11 +15,8 @@ from typing import Any
 
 PIPELINE_DIR = Path(__file__).resolve().parent
 ROOT = PIPELINE_DIR.parents[3]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-from src.baseline import load_baseline  # noqa: E402
-from src.evaluation import load  # noqa: E402
+from src.baseline import load_baseline
+from src.evaluation import load
 
 
 def compute_gpu_worker_slots(

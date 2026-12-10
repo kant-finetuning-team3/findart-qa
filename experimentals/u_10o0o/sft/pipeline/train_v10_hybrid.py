@@ -10,23 +10,18 @@ import math
 from pathlib import Path
 import random
 import shutil
-import sys
 import time
 from typing import Any
 
 PIPELINE_DIR = Path(__file__).resolve().parent
 ROOT = PIPELINE_DIR.parents[3]
-for _p in (str(ROOT), str(PIPELINE_DIR)):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
-
-from run_v9_breakthrough import (  # noqa: E402
+from experimentals.u_10o0o.sft.pipeline.run_v9_breakthrough import (
     generate_v9_arm_predictions,
     summarize_v9_runs,
 )
-from src.baseline import load_baseline, validate_run_manifest  # noqa: E402
-from src.evaluation import load, require, rows, save_new  # noqa: E402
-from train_eval import (  # noqa: E402
+from src.baseline import load_baseline, validate_run_manifest
+from src.evaluation import load, require, rows, save_new
+from experimentals.u_10o0o.sft.pipeline.train_eval import (
     aggregate_token_mean_metrics,
     compute_completion_ce_and_kl_sums,
     encode_example,

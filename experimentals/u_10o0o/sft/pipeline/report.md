@@ -1,5 +1,10 @@
 # `u_10o0o` SFT 전체 실험 리포트 (`v4_scaled` → `v5_clean` → `v6` → `v7` → `v8` → `v9` → `v10` → `v11_final_overnight` → `v12_p0_final` → `v13_final` → `v14_rag_postthink`)
 
+- **실행 ID / 날짜**: `v4_scaled` ~ `v14_rag_postthink` (`2026-12-04` ~ `2026-12-08`)
+- **비교 기준선**: [`configs/sft-baseline/v1.json`](../../../../configs/sft-baseline/v1.json) (`unsloth/Qwen3-14B-unsloth-bnb-4bit` `46105e24`, `P0 + greedy + thinking=false`, `r<=16`, `batch_size=1`), [`sft_v2`](../../archive/sft_v2/report.md), [`sft_v3`](../../archive/sft_v3/report.md)
+- **설정 · 코드 커밋**: [`configs/v14_rag_postthink_suite.json`](configs/v14_rag_postthink_suite.json) · [`configs/v13_runpod_final_suite.json`](configs/v13_runpod_final_suite.json) · [`configs/v12_p0_final_suite.json`](configs/v12_p0_final_suite.json) · [`configs/dev_ids.json`](configs/dev_ids.json) · [`configs/dev2_holdout60_ids.json`](configs/dev2_holdout60_ids.json) · 기준 커밋 `c235050` (루트 기준 패키지 import 및 규약 정비 반영)
+- **실행 산출물**: `data/experiments/u_10o0o/u_10o0o_sft_v5_clean/` ~ `data/experiments/u_10o0o/u_10o0o_sft_v14_rag_postthink/` (Git 제외; 로컬 어댑터·추론 예측·채점 패킷·집계 JSON)
+
 ## 전체 실험 진화 흐름 요약 (`v4 → v14`)
 
 | 회차 (날짜) | 핵심 가설 및 실험 설계 | `Dev-1 (120)` 결과 | 핵심 발견 · 병목 진단 → 다음 단계 연결 |

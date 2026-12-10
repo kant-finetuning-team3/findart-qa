@@ -10,29 +10,24 @@ from pathlib import Path
 import random
 import re
 import shutil
-import sys
 import time
 from typing import Any
 import zipfile
 
 PIPELINE_DIR = Path(__file__).resolve().parent
 ROOT = PIPELINE_DIR.parents[3]
-for _p in (str(ROOT), str(PIPELINE_DIR)):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
-
-from build_v6_targeted import _build_dev_records  # noqa: E402
-from build_v7_rs_sft import _pick_p0_best_draft  # noqa: E402
-from eval_adapter import resolve_adapter_path  # noqa: E402
-from src.baseline import (  # noqa: E402
+from experimentals.u_10o0o.sft.pipeline.build_v6_targeted import _build_dev_records
+from experimentals.u_10o0o.sft.pipeline.build_v7_rs_sft import _pick_p0_best_draft
+from experimentals.u_10o0o.sft.pipeline.eval_adapter import resolve_adapter_path
+from src.baseline import (
     build_oracle_messages,
     load_baseline,
     validate_preference_pair,
     validate_run_manifest,
 )
-from src.corpus import load_train_dev_corpus  # noqa: E402
-from src.evaluation import digest, load, require, rows, save_new  # noqa: E402
-from train_eval import (  # noqa: E402
+from src.corpus import load_train_dev_corpus
+from src.evaluation import digest, load, require, rows, save_new
+from experimentals.u_10o0o.sft.pipeline.train_eval import (
     completion_logit_slice_bounds,
     encode_example,
     extract_completion_span,

@@ -7,25 +7,20 @@ from collections import Counter
 import csv
 import json
 from pathlib import Path
-import sys
 from typing import Any
 import zipfile
 
 PIPELINE_DIR = Path(__file__).resolve().parent
 ROOT = PIPELINE_DIR.parents[3]
-for p in (str(ROOT), str(PIPELINE_DIR)):
-    if p not in sys.path:
-        sys.path.insert(0, p)
-
-from build_dataset import assemble_sft_records, load_teacher_map  # noqa: E402
-from build_v5_dpo import _load_safe_p0_predictions, _map_to_policy_tag  # noqa: E402
-from src.baseline import (  # noqa: E402
+from experimentals.u_10o0o.sft.pipeline.build_dataset import assemble_sft_records, load_teacher_map
+from experimentals.u_10o0o.sft.pipeline.build_v5_dpo import _load_safe_p0_predictions, _map_to_policy_tag
+from src.baseline import (
     build_oracle_messages,
     load_baseline,
     validate_preference_pair,
 )
-from src.corpus import load_train_dev_corpus  # noqa: E402
-from src.evaluation import (  # noqa: E402
+from src.corpus import load_train_dev_corpus
+from src.evaluation import (
     CATALOG,
     DEFAULT_CONFIG_DIR,
     digest,

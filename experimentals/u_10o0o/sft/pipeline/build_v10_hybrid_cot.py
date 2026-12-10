@@ -8,21 +8,16 @@ import json
 from pathlib import Path
 import random
 import re
-import sys
 from typing import Any
 import zipfile
 
 PIPELINE_DIR = Path(__file__).resolve().parent
 ROOT = PIPELINE_DIR.parents[3]
-for _p in (str(ROOT), str(PIPELINE_DIR)):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
-
-from build_v6_targeted import _build_dev_records  # noqa: E402
-from build_v8_rs_sft import verify_inline_arithmetic  # noqa: E402
-from src.baseline import build_oracle_messages, load_baseline  # noqa: E402
-from src.corpus import load_train_dev_corpus  # noqa: E402
-from src.evaluation import digest, load, require, rows, save_new  # noqa: E402
+from experimentals.u_10o0o.sft.pipeline.build_v6_targeted import _build_dev_records
+from experimentals.u_10o0o.sft.pipeline.build_v8_rs_sft import verify_inline_arithmetic
+from src.baseline import build_oracle_messages, load_baseline
+from src.corpus import load_train_dev_corpus
+from src.evaluation import digest, load, require, rows, save_new
 
 V10_DEFAULT_OUT = ROOT / "data/experiments/u_10o0o/u_10o0o_sft_v10_hybrid_cot"
 

@@ -8,15 +8,11 @@ import hashlib
 import json
 from pathlib import Path
 import random
-import sys
 from typing import Any
 
 PIPELINE_DIR = Path(__file__).resolve().parent
 ROOT = PIPELINE_DIR.parents[3]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-from src.evaluation import DEFAULT_CONFIG_DIR, load, load_policy, require, save_new  # noqa: E402
+from src.evaluation import DEFAULT_CONFIG_DIR, load, load_policy, require, save_new
 
 GRADE_RANK = {"미흡": 0, "부분 충족": 1, "완전 충족": 2}
 TARGETED_ERRORS = (
@@ -120,9 +116,7 @@ def unblind_ab_outputs(
         "prompt_sha256": prompt_sha,
     }
 
-    rows_by_model: dict[str, dict[int, dict[str, Any]]] = {
-        name: {} for name in packet_paths
-    }
+    rows_by_model: dict[str, dict[int, dict[str, Any]]] = {name: {} for name in packet_paths}
     out_files = sorted(blind_dir.glob("out_*.json"))
     require(bool(out_files), f"블라인드 출력 파일이 없습니다: {blind_dir}")
     for fp in out_files:
@@ -173,11 +167,7 @@ def _summarize_model(
     errors = Counter(
         err for q in by_qid.values() for err in (q.get("auto", {}).get("errors") or [])
     )
-    hall = sum(
-        1
-        for q in by_qid.values()
-        if "실제 지문 밖 주장" in (q.get("diagnostics") or [])
-    )
+    hall = sum(1 for q in by_qid.values() if "실제 지문 밖 주장" in (q.get("diagnostics") or []))
     len_trunc = sum(
         1
         for q in by_qid.values()
@@ -196,12 +186,8 @@ def _summarize_model(
         "targeted_error_sum": sum(errors.get(tag, 0) for tag in TARGETED_ERRORS),
     }
     if diag54 is not None and gen66 is not None:
-        d_ok = sum(
-            1 for qid in diag54 if qid in by_qid and by_qid[qid]["grade"] == "완전 충족"
-        )
-        g_ok = sum(
-            1 for qid in gen66 if qid in by_qid and by_qid[qid]["grade"] == "완전 충족"
-        )
+        d_ok = sum(1 for qid in diag54 if qid in by_qid and by_qid[qid]["grade"] == "완전 충족")
+        g_ok = sum(1 for qid in gen66 if qid in by_qid and by_qid[qid]["grade"] == "완전 충족")
         summary["diag54"] = {
             "ok": d_ok,
             "n": len(diag54),
@@ -276,10 +262,7 @@ def compute_pair_retention_fix(
                     "base_errors": base_by_qid[q].get("auto", {}).get("errors", []),
                     "cand_errors": cand_by_qid[q].get("auto", {}).get("errors", []),
                     "cand_reason": (
-                        cand_by_qid[q]
-                        .get("auto", {})
-                        .get("detail", {})
-                        .get("reason", "")
+                        cand_by_qid[q].get("auto", {}).get("detail", {}).get("reason", "")
                     ),
                 }
             )
@@ -289,9 +272,7 @@ def compute_pair_retention_fix(
         "base_pass_count": len(base_pass),
         "base_fail_count": len(base_fail),
         "retained_count": len(retained),
-        "retention_rate": round(len(retained) / len(base_pass) * 100, 1)
-        if base_pass
-        else 100.0,
+        "retention_rate": round(len(retained) / len(base_pass) * 100, 1) if base_pass else 100.0,
         "dropped_ids": dropped,
         "fixed_ids": fixed,
         "fix_rate": round(len(fixed) / len(base_fail) * 100, 1) if base_fail else 0.0,
@@ -336,9 +317,7 @@ def evaluate_promotion_gates(
     g3_target = cand_summary["targeted_error_sum"] < inc_summary["targeted_error_sum"]
     g4_dev2 = dev2_gate_passed
 
-    core_pass = (
-        g1_net and g2_retain and (g3_target if require_targeted_reduction else True)
-    )
+    core_pass = g1_net and g2_retain and (g3_target if require_targeted_reduction else True)
     overall = core_pass and (g4_dev2 is not False)
     ret_rule = (
         f">= {min_retention_rate}%"
@@ -387,9 +366,7 @@ def _summarize_watch_qids(
             inc_ok += 1
         if g_cand == "완전 충족":
             cand_ok += 1
-        items.append(
-            {"question_id": qid, "p0": g_p0, "incumbent": g_inc, "candidate": g_cand}
-        )
+        items.append({"question_id": qid, "p0": g_p0, "incumbent": g_inc, "candidate": g_cand})
     return {
         "items": items,
         "inc_full_count": inc_ok,
@@ -478,15 +455,11 @@ def build_ab_scorecard(
     """P0·현행 기준선·후보 모델의 A/B 분석 JSON과 한눈에 보는 마크다운 대시보드를 생성한다."""
     p0_q = _index_score(p0_score)
     inc_q = _index_score(incumbent_score)
-    inc_pair_q = (
-        _index_score(incumbent_samebatch_score) if incumbent_samebatch_score else inc_q
-    )
+    inc_pair_q = _index_score(incumbent_samebatch_score) if incumbent_samebatch_score else inc_q
     cand_q = _index_score(candidate_score)
 
     p0_sum = _summarize_model(p0_q, diag54=diag54, gen66=gen66, ctx_lens=ctx_lens)
-    inc_sum = _summarize_model(
-        inc_pair_q, diag54=diag54, gen66=gen66, ctx_lens=ctx_lens
-    )
+    inc_sum = _summarize_model(inc_pair_q, diag54=diag54, gen66=gen66, ctx_lens=ctx_lens)
     cand_sum = _summarize_model(cand_q, diag54=diag54, gen66=gen66, ctx_lens=ctx_lens)
 
     vs_inc = compute_pair_retention_fix(inc_pair_q, cand_q)
@@ -511,10 +484,8 @@ def build_ab_scorecard(
             "p0": p0_sum["errors"].get(tag, 0),
             "incumbent": inc_sum["errors"].get(tag, 0),
             "candidate": cand_sum["errors"].get(tag, 0),
-            "delta_vs_inc": cand_sum["errors"].get(tag, 0)
-            - inc_sum["errors"].get(tag, 0),
-            "delta_vs_p0": cand_sum["errors"].get(tag, 0)
-            - p0_sum["errors"].get(tag, 0),
+            "delta_vs_inc": cand_sum["errors"].get(tag, 0) - inc_sum["errors"].get(tag, 0),
+            "delta_vs_p0": cand_sum["errors"].get(tag, 0) - p0_sum["errors"].get(tag, 0),
         }
         for tag in all_tags
     ]
@@ -552,9 +523,7 @@ def build_ab_scorecard(
             else "-"
         )
         g_str = (
-            f"{s['gen66']['ok']}/{s['gen66']['n']} ({s['gen66']['rate']}%)"
-            if "gen66" in s
-            else "-"
+            f"{s['gen66']['ok']}/{s['gen66']['n']} ({s['gen66']['rate']}%)" if "gen66" in s else "-"
         )
         lines.append(
             f"| {label} | {s['fully_met']}/{s['total']} ({s['full_rate']}%) | {s['partly_met']} | {s['insufficient']} | {d_str} | {g_str} | {s['length_trunc']} / {s['hallucination_diag']} | {s['targeted_error_sum']} |"
@@ -591,11 +560,7 @@ def build_ab_scorecard(
             f"- **`{incumbent_name}` 대비 새로 맞힌 문항 (`Fixed`)**: `{vs_inc['fixed_ids']}`",
             f"- **`{incumbent_name}` 대비 이탈한 문항 (`Dropped`)**: `{vs_inc['dropped_ids']}`",
             "",
-            "## 3. 오류 유형별 증감 (`P0 → "
-            + incumbent_name
-            + " → "
-            + candidate_name
-            + "`)",
+            "## 3. 오류 유형별 증감 (`P0 → " + incumbent_name + " → " + candidate_name + "`)",
             "",
             "| 오류 태그 | `P0` | `"
             + incumbent_name
@@ -621,11 +586,7 @@ def build_ab_scorecard(
         "G4_dev2_holdout",
     ):
         g = gates[gname]
-        badge = (
-            "PASS"
-            if g["pass"] is True
-            else ("HOLD" if g["pass"] is False else "PENDING")
-        )
+        badge = "PASS" if g["pass"] is True else ("HOLD" if g["pass"] is False else "PENDING")
         lines.append(f"- **{gname}**: `{badge}` — {g['detail']}")
 
     if watch_summary["items"]:
@@ -634,11 +595,7 @@ def build_ab_scorecard(
                 "",
                 "## 5. 핵심 회귀 감시 문항 회복 추이",
                 "",
-                "| 문항 ID | `P0` | `"
-                + incumbent_name
-                + "` | `"
-                + candidate_name
-                + "` |",
+                "| 문항 ID | `P0` | `" + incumbent_name + "` | `" + candidate_name + "` |",
                 "| --- | --- | --- | --- |",
             ]
         )
@@ -650,9 +607,7 @@ def build_ab_scorecard(
     return report_json, "\n".join(lines) + "\n"
 
 
-def _load_dev1_slices(
-    dev_ids_path: Path, split_json_path: Path
-) -> tuple[set[int], set[int]]:
+def _load_dev1_slices(dev_ids_path: Path, split_json_path: Path) -> tuple[set[int], set[int]]:
     dev_ids = set(load(dev_ids_path))
     split = load(split_json_path)
     gen66 = set(split["general_dev"])
@@ -664,9 +619,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p_blind = sub.add_parser(
-        "make-blind-ab", help="동일 배치 쌍대 블라인드 A/B 채점 청크 생성"
-    )
+    p_blind = sub.add_parser("make-blind-ab", help="동일 배치 쌍대 블라인드 A/B 채점 청크 생성")
     p_blind.add_argument("--incumbent-packet", type=Path, required=True)
     p_blind.add_argument("--candidate-packet", type=Path, required=True)
     p_blind.add_argument("--incumbent-name", default="c5")
@@ -692,13 +645,11 @@ def main() -> None:
     p_score.add_argument("--candidate-name", required=True)
     p_score.add_argument("--incumbent-name", default="c5")
     p_score.add_argument("--packet", type=Path, default=None)
-    p_score.add_argument(
-        "--dev-ids", type=Path, default=PIPELINE_DIR / "configs/dev_ids.json"
-    )
+    p_score.add_argument("--dev-ids", type=Path, default=PIPELINE_DIR / "configs/dev_ids.json")
     p_score.add_argument(
         "--split-json",
         type=Path,
-        default=ROOT / "data/experiments/sft_p0_v2/split.json",
+        default=ROOT / "data/experiments/u_10o0o/sft_p0_v2/split.json",
     )
     p_score.add_argument("--out-md", type=Path, required=True)
     p_score.add_argument("--out-json", type=Path, required=True)
@@ -757,18 +708,14 @@ def main() -> None:
         if args.packet and args.packet.is_file():
             pkt = load(args.packet)
             ctx_lens = {
-                int(c["question_id"]): sum(
-                    len(x["text"]) for x in c["task"]["contexts"]
-                )
+                int(c["question_id"]): sum(len(x["text"]) for x in c["task"]["contexts"])
                 for c in pkt["cases"]
             }
         rep_json, rep_md = build_ab_scorecard(
             p0_score=load(args.p0_score),
             incumbent_score=load(args.incumbent_score),
             incumbent_samebatch_score=(
-                load(args.incumbent_samebatch_score)
-                if args.incumbent_samebatch_score
-                else None
+                load(args.incumbent_samebatch_score) if args.incumbent_samebatch_score else None
             ),
             candidate_score=load(args.candidate_score),
             candidate_name=args.candidate_name,

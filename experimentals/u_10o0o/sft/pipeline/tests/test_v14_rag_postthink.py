@@ -4,24 +4,19 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-import sys
 import unittest
 
 PIPELINE_DIR = Path(__file__).resolve().parents[1]
 ROOT = PIPELINE_DIR.parents[3]
-for _p in (str(ROOT), str(PIPELINE_DIR)):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
-
-from build_v14_rag_postthink import (  # noqa: E402
+from experimentals.u_10o0o.sft.pipeline.build_v14_rag_postthink import (
     BM25MultiDocAssembler,
     V14_DEFAULT_SUITE,
     clean_uncompressed_target,
     focus_table_preserving_excerpt,
     is_stripped_header_artifact,
 )
-from src.evaluation import text_hash  # noqa: E402
-from src.evaluation.packet import input_contexts  # noqa: E402
+from src.evaluation import text_hash
+from src.evaluation.packet import input_contexts
 
 
 class V14RagPostThinkTests(unittest.TestCase):

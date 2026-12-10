@@ -2,53 +2,48 @@
 
 import json
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 
 PIPELINE_DIR = Path(__file__).resolve().parents[1]
 ROOT = PIPELINE_DIR.parents[3]
-for p in (str(ROOT), str(PIPELINE_DIR)):
-    if p not in sys.path:
-        sys.path.insert(0, p)
-
-from ab_compare import (  # noqa: E402
+from experimentals.u_10o0o.sft.pipeline.ab_compare import (
     build_ab_scorecard,
     compute_pair_retention_fix,
     evaluate_promotion_gates,
     select_v7_stage1_winner,
 )
-from build_dataset import assemble_sft_records, sample_by_group_cap  # noqa: E402
-from build_v5_dpo import _map_to_policy_tag  # noqa: E402
-from build_v6_targeted import (  # noqa: E402
+from experimentals.u_10o0o.sft.pipeline.build_dataset import assemble_sft_records, sample_by_group_cap
+from experimentals.u_10o0o.sft.pipeline.build_v5_dpo import _map_to_policy_tag
+from experimentals.u_10o0o.sft.pipeline.build_v6_targeted import (
     retag_legacy_other_error,
     sample_by_error_quota,
     validate_teacher_quality,
 )
-from build_v7_rs_sft import (  # noqa: E402
+from experimentals.u_10o0o.sft.pipeline.build_v7_rs_sft import (
     assemble_v7_datasets,
     export_surgical_tasks,
     filter_rollouts,
     filter_single_candidate,
     validate_v7_dataset_guardrails,
 )
-from curate_dataset import (  # noqa: E402
+from experimentals.u_10o0o.sft.pipeline.curate_dataset import (
     min_fact_token_recall,
     passes_numeric_contract,
     synthesize_answer_from_facts,
 )
-from eval_adapter import resolve_adapter_path  # noqa: E402
-from merge_eval import compute_weighted_delta_pure  # noqa: E402
-from rollout_v7 import (  # noqa: E402
+from experimentals.u_10o0o.sft.pipeline.eval_adapter import resolve_adapter_path
+from experimentals.u_10o0o.sft.pipeline.merge_eval import compute_weighted_delta_pure
+from experimentals.u_10o0o.sft.pipeline.rollout_v7 import (
     classify_rollout_stratum,
     sample_stratified_rollout_ids,
 )
-from src.baseline import load_baseline  # noqa: E402
-from src.corpus import IsolatedCorpus, disclosure_groups, load_train_dev_corpus  # noqa: E402
-from src.evaluation import load, load_policy, text_hash  # noqa: E402
-from sweep_eval import compute_gpu_worker_slots  # noqa: E402
-from train_dpo_eval import completion_logit_slice_bounds  # noqa: E402
-from train_eval import (  # noqa: E402
+from src.baseline import load_baseline
+from src.corpus import IsolatedCorpus, disclosure_groups, load_train_dev_corpus
+from src.evaluation import load, load_policy, text_hash
+from experimentals.u_10o0o.sft.pipeline.sweep_eval import compute_gpu_worker_slots
+from experimentals.u_10o0o.sft.pipeline.train_dpo_eval import completion_logit_slice_bounds
+from experimentals.u_10o0o.sft.pipeline.train_eval import (
     aggregate_token_mean_metrics,
     compute_completion_ce_and_kl_sums,
     extract_completion_span,
@@ -56,7 +51,7 @@ from train_eval import (  # noqa: E402
     probe_logits_strategy,
     resolve_init_adapter_path,
 )
-from train_eval import completion_logit_slice_bounds as train_logit_slice_bounds  # noqa: E402
+from experimentals.u_10o0o.sft.pipeline.train_eval import completion_logit_slice_bounds as train_logit_slice_bounds
 
 
 class PipelineTests(unittest.TestCase):
@@ -852,7 +847,7 @@ class PipelineTests(unittest.TestCase):
     def test_v7_end_to_end_filter_surgical_assemble(self):
         from unittest.mock import patch
         import zipfile
-        import build_v7_rs_sft as b7
+        from experimentals.u_10o0o.sft.pipeline import build_v7_rs_sft as b7
 
         # 희소표 반례(Q1), 행단위예외 반례(Q2), P0 1/4 프런티어(Q3), 0/4 외과적 수정(Q4), dev1(5), dev2(6)
         docs = {}
@@ -1137,7 +1132,7 @@ class PipelineTests(unittest.TestCase):
 
     def test_v8_configs_and_targeted_rollout_exclusion(self):
         """v8 롤아웃/학습 설정 Lock과 기존 롤아웃 제외·컨텍스트 쿼터 샘플링을 검증한다."""
-        import rollout_v7 as r7
+        from experimentals.u_10o0o.sft.pipeline import rollout_v7 as r7
 
         r8 = load(PIPELINE_DIR / "configs/v8_rollout_p0_800.json")
         self.assertEqual(r8["sampling"]["target_total"], 800)
@@ -1186,7 +1181,7 @@ class PipelineTests(unittest.TestCase):
 
     def test_v8_arithmetic_verification_and_merge_assemble(self):
         """v8 수식·반올림 검증, 온폴리시 산식 후보 우선 선별 및 다중 풀 병합 조립을 검증한다."""
-        import build_v8_rs_sft as b8
+        from experimentals.u_10o0o.sft.pipeline import build_v8_rs_sft as b8
 
         self.assertTrue(
             b8.has_inline_derivation(
@@ -1488,7 +1483,7 @@ class PipelineTests(unittest.TestCase):
 
     def test_v9_parse_thinking_and_selective_router(self):
         """Qwen3 사고 블록 분리 파서와 산술·대형표 조건부 라우터를 검증한다."""
-        from run_v9_breakthrough import (
+        from experimentals.u_10o0o.sft.pipeline.run_v9_breakthrough import (
             parse_thinking_response,
             should_route_to_thinking,
         )
@@ -1536,7 +1531,7 @@ class PipelineTests(unittest.TestCase):
     def test_v9_pinned_table_hints_and_ln_dpo_math(self):
         """표 단위·헤더 핀 주입기와 길이 정규화 DPO 수학식을 검증한다."""
         import math
-        from run_v9_breakthrough import (
+        from experimentals.u_10o0o.sft.pipeline.run_v9_breakthrough import (
             compute_length_normalized_dpo_terms,
             extract_pinned_table_hints,
             inject_pinned_hints_into_messages,
@@ -1591,7 +1586,7 @@ class PipelineTests(unittest.TestCase):
 
     def test_v9_routed_synthesis_summary_and_suite_isolation(self):
         """조건부 라우팅 합성기·지연시간 집계기 및 v9 전체 설정 무누수를 검증한다."""
-        from run_v9_breakthrough import (
+        from experimentals.u_10o0o.sft.pipeline.run_v9_breakthrough import (
             prepare_v9_experiment_assets,
             summarize_v9_runs,
             synthesize_routed_predictions,
@@ -1746,7 +1741,7 @@ class PipelineTests(unittest.TestCase):
 
     def test_v10_hybrid_cot_formatting_and_korean_think_guardrails(self):
         """v10 하이브리드 <think> 타깃 조립기와 영문 수다·길이·산식 가드레일을 검증한다."""
-        from build_v10_hybrid_cot import (
+        from experimentals.u_10o0o.sft.pipeline.build_v10_hybrid_cot import (
             format_hybrid_target,
             validate_counterfactual_item,
             validate_korean_think_block,
@@ -1797,7 +1792,7 @@ class PipelineTests(unittest.TestCase):
     def test_v10_configs_lock_and_three_arm_assembly(self):
         """v10 3-arm 설정 파일과 하이브리드·비사고 데이터셋 조립 무결성을 검증한다."""
         from unittest.mock import patch
-        import build_v10_hybrid_cot as b10
+        from experimentals.u_10o0o.sft.pipeline import build_v10_hybrid_cot as b10
 
         for name, expect_think in (
             ("v10_a1_hybrid_cot_core200.json", True),
@@ -1946,8 +1941,8 @@ class PipelineTests(unittest.TestCase):
 
     def test_v11_post_think_masking_and_overflow_guard(self) -> None:
         """v11 Post-Think 인코더의 <think> 구간 -100 마스킹과 초장문 안전 절삭을 검증한다."""
-        import build_v11_final as b11
-        from train_eval import extract_completion_span
+        from experimentals.u_10o0o.sft.pipeline import build_v11_final as b11
+        from experimentals.u_10o0o.sft.pipeline.train_eval import extract_completion_span
 
         class DummyTokenizer:
             """테스트용 경량 문자 단위 토크나이저."""
@@ -2016,8 +2011,8 @@ class PipelineTests(unittest.TestCase):
 
     def test_v11_suite_isolation_and_proxy_ranker(self) -> None:
         """v11 통합 설정 무결성, Test/Dev 무누수 격리 및 우승 후보 선정기 우선순위를 검증한다."""
-        import build_v11_final as b11
-        import run_v11_final_overnight as r11
+        from experimentals.u_10o0o.sft.pipeline import build_v11_final as b11
+        from experimentals.u_10o0o.sft.pipeline import run_v11_final_overnight as r11
 
         suite_path = PIPELINE_DIR / "configs/v11_final_suite.json"
         self.assertTrue(suite_path.is_file())
@@ -2128,7 +2123,7 @@ class PipelineTests(unittest.TestCase):
 
     def test_v12_config_lock_and_upgrade_guardrails(self) -> None:
         """v12 설정 팀 Lock(P0·greedy·thinking=False·r<=16·batch=1) 및 답변 보강 가드레일을 검증한다."""
-        import build_v12_p0_final as b12
+        from experimentals.u_10o0o.sft.pipeline import build_v12_p0_final as b12
 
         suite_path = PIPELINE_DIR / "configs/v12_p0_final_suite.json"
         suite = json.loads(suite_path.read_text(encoding="utf-8"))
@@ -2179,7 +2174,7 @@ class PipelineTests(unittest.TestCase):
 
     def test_v12_funnel_ranking_and_distinct_soup_selector(self) -> None:
         """v12 Dev-1/Dev-2 종합 순위·반복 루프 페널티·서로 다른 축 Top-2 Soup 선정을 검증한다."""
-        import run_v12_p0_final as r12
+        from experimentals.u_10o0o.sft.pipeline import run_v12_p0_final as r12
 
         self.assertEqual(
             r12.checkpoint_run_id("v12_a2", 2.0, [2.0, 2.5]),

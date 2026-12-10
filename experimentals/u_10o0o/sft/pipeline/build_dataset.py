@@ -5,15 +5,11 @@ from collections import Counter
 import json
 from pathlib import Path
 import random
-import sys
 
 ROOT = Path(__file__).resolve().parents[4]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-from src.baseline import build_oracle_messages, load_baseline  # noqa: E402
-from src.corpus import load_train_dev_corpus  # noqa: E402
-from src.evaluation import digest, load, require, rows, save_new, text_hash  # noqa: E402
+from src.baseline import build_oracle_messages, load_baseline
+from src.corpus import load_train_dev_corpus
+from src.evaluation import digest, load, require, rows, save_new, text_hash
 
 
 def sample_by_group_cap(question_ids, corpus, *, limit, max_per_group=2, seed=42):

@@ -12,18 +12,13 @@ import random
 import re
 import shutil
 import statistics
-import sys
 import time
 from typing import Any
 
 PIPELINE_DIR = Path(__file__).resolve().parent
 ROOT = PIPELINE_DIR.parents[3]
-for _p in (str(ROOT), str(PIPELINE_DIR)):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
-
-from merge_eval import merge_lora_adapters_on_disk  # noqa: E402
-from run_v11_final_overnight import (  # noqa: E402
+from experimentals.u_10o0o.sft.pipeline.merge_eval import merge_lora_adapters_on_disk
+from experimentals.u_10o0o.sft.pipeline.run_v11_final_overnight import (
     _attach_saved_lora_adapter,
     _load_base_4bit_model,
     _save_overwrite,
@@ -31,9 +26,9 @@ from run_v11_final_overnight import (  # noqa: E402
     _sync_to_drive,
     _write_jsonl,
 )
-from src.baseline import load_baseline  # noqa: E402
-from src.evaluation import load, require, rows, text_hash  # noqa: E402
-from train_eval import (  # noqa: E402
+from src.baseline import load_baseline
+from src.evaluation import load, require, rows, text_hash
+from experimentals.u_10o0o.sft.pipeline.train_eval import (
     aggregate_token_mean_metrics,
     compute_completion_ce_and_kl_sums,
     encode_example,

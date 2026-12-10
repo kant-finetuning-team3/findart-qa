@@ -4,29 +4,24 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 
 PIPELINE_DIR = Path(__file__).resolve().parents[1]
 ROOT = PIPELINE_DIR.parents[3]
-for _p in (str(ROOT), str(PIPELINE_DIR)):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
-
-from build_v13_final import (  # noqa: E402
+from experimentals.u_10o0o.sft.pipeline.build_v13_final import (
     V13_DEFAULT_SUITE,
     clean_teacher_answer,
     has_ungrounded_company_prefix,
     verify_refined_answer,
 )
-from run_v13_runpod import (  # noqa: E402
+from experimentals.u_10o0o.sft.pipeline.run_v13_runpod import (
     checkpoint_run_id,
     rank_candidates_with_guardrail,
     resolve_mode_candidates,
     select_distinct_top_k,
 )
-from src.evaluation import load  # noqa: E402
+from src.evaluation import load
 
 
 class V13CleaningAndGateTest(unittest.TestCase):
@@ -186,7 +181,7 @@ class V13RunnerConfigAndGuardrailTest(unittest.TestCase):
         try:
             import torch
             from safetensors.torch import load_file, save_file
-            from run_v13_runpod import merge_lora_adapters_svd
+            from experimentals.u_10o0o.sft.pipeline.run_v13_runpod import merge_lora_adapters_svd
         except Exception:
             self.skipTest("torch 또는 safetensors 미설치 환경")
 

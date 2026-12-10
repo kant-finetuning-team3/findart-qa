@@ -906,6 +906,156 @@ class FastAPIEndpointsTests(unittest.TestCase):
                 self.assertEqual(diag_res.headers.get("cache-control"), "no-store")
                 self.assertIn(t_id, diag_res.json()["diagnostics_by_trace"])
 
+    def test_anonymous_session_cookie_lazy_issuance_and_thread_ownership_isolation(self) -> None:
+        """무쿠키 목록 조회는 쿠키·DB 쓰기 없이 []를 반환하고, 첫 질문 시 지연 발급된 세션 쿠키로 전 스레드 경로를 격리해야 한다."""
+        with TemporaryDirectory() as tmp:
+            settings = self._build_settings(
+                Path(tmp),
+                debug_pin="pin-9999",
+                daily_chat_limit=5,
+                rate_limit_per_min=50,
+            )
+            orch = self._build_orchestrator(settings)
+            app = create_app(settings=settings, orchestrator=orch, auto_initialize=True)
+            with TestClient(app) as client_a, TestClient(app) as client_b, TestClient(app) as anon:
+                # 1) 무쿠키 GET /api/v1/threads -> [] 반환, Set-Cookie 미발급, DB 스레드 0건
+                empty_list = anon.get("/api/v1/threads")
+                self.assertEqual(empty_list.status_code, 200)
+                self.assertEqual(empty_list.json(), {"threads": []})
+                self.assertNotIn("set-cookie", empty_list.headers)
+                row_count = orch.storage._conn.execute("SELECT COUNT(*) FROM threads").fetchone()[0]
+                self.assertEqual(row_count, 0)
+
+                # 2) 세션 A 첫 질문 시 HttpOnly; SameSite=Lax 쿠키 지연 발급 + 서버 thread_id 생성
+                res_a = client_a.post(
+                    "/api/v1/chat",
+                    json={"question": "HMM 당기 매출액 알려줘"},
+                    headers={"X-Real-IP": "198.51.100.1"},
+                )
+                self.assertEqual(res_a.status_code, 200)
+                set_cookie = res_a.headers.get("set-cookie", "")
+                self.assertIn(f"{settings.session_cookie_name}=", set_cookie)
+                self.assertIn("httponly", set_cookie.lower())
+                self.assertIn("samesite=lax", set_cookie.lower())
+                self.assertIn(f"max-age={settings.thread_ttl_hours * 3600}", set_cookie.lower())
+                self.assertNotIn("; secure", set_cookie.lower())
+
+                body_a = res_a.json()
+                thread_a = body_a["thread_id"]
+                trace_a = body_a["trace_id"]
+                self.assertTrue(thread_a)
+                self.assertEqual(orch.storage.get_daily_budget_usage(), 1)
+
+                # 3) 세션 A 목록 조회 시 1건 반환 + 슬라이딩 Set-Cookie 갱신
+                list_a = client_a.get("/api/v1/threads")
+                self.assertEqual(list_a.status_code, 200)
+                self.assertIn("set-cookie", list_a.headers)
+                threads_a = list_a.json()["threads"]
+                self.assertEqual(len(threads_a), 1)
+                self.assertEqual(threads_a[0]["thread_id"], thread_a)
+                self.assertEqual(threads_a[0]["turn_count"], 1)
+                self.assertFalse(threads_a[0]["has_running_turn"])
+                self.assertIn("HMM", threads_a[0]["title"])
+
+                # 4) 세션 A 피드백 제출 시 thread_turns.feedback_rating 동기화
+                fb_a = client_a.post(
+                    "/api/v1/feedback",
+                    json={"trace_id": trace_a, "thread_id": thread_a, "rating": "up"},
+                    headers={"X-Real-IP": "198.51.100.1"},
+                )
+                self.assertEqual(fb_a.status_code, 200)
+                detail_a = client_a.get(f"/api/v1/threads/{thread_a}")
+                self.assertEqual(detail_a.status_code, 200)
+                self.assertEqual(detail_a.json()["turns"][0]["feedback_rating"], "up")
+
+                # 5) 세션 B가 별도 대화 생성해 쿠키를 획득
+                res_b = client_b.post(
+                    "/api/v1/chat",
+                    json={"question": "기아 2024년 생산실적 알려줘"},
+                    headers={"X-Real-IP": "198.51.100.2"},
+                )
+                self.assertEqual(res_b.status_code, 200)
+                thread_b = res_b.json()["thread_id"]
+                self.assertNotEqual(thread_a, thread_b)
+                budget_before_attack = orch.storage.get_daily_budget_usage()
+
+                # 6) 무쿠키(anon) 및 타 세션(client_b)의 스레드 조회·삭제·진단·이어쓰기 모두 404 차단 + 예산 미차감
+                for outsider in (anon, client_b):
+                    self.assertEqual(outsider.get(f"/api/v1/threads/{thread_a}").status_code, 404)
+                    self.assertEqual(
+                        outsider.delete(f"/api/v1/threads/{thread_a}").status_code, 404
+                    )
+                    self.assertEqual(
+                        outsider.get(
+                            f"/api/v1/threads/{thread_a}/diagnostics",
+                            headers={"X-Debug-Pin": "pin-9999"},
+                        ).status_code,
+                        404,
+                    )
+                    self.assertEqual(
+                        outsider.post(
+                            "/api/v1/chat",
+                            json={"question": "탈취 시도", "thread_id": thread_a},
+                            headers={"X-Real-IP": "198.51.100.3"},
+                        ).status_code,
+                        404,
+                    )
+                    self.assertEqual(
+                        outsider.post(
+                            "/api/v1/chat/stream",
+                            json={"question": "탈취 시도", "thread_id": thread_a},
+                            headers={"X-Real-IP": "198.51.100.3"},
+                        ).status_code,
+                        404,
+                    )
+                    self.assertEqual(
+                        outsider.post(
+                            "/api/v1/chat/runs",
+                            json={"question": "탈취 시도", "thread_id": thread_a},
+                            headers={"X-Real-IP": "198.51.100.3"},
+                        ).status_code,
+                        404,
+                    )
+                self.assertEqual(orch.storage.get_daily_budget_usage(), budget_before_attack)
+
+                # 타 세션·무쿠키 피드백은 세션 A 턴의 feedback_rating을 덮어쓰지 않아야 한다.
+                client_b.post(
+                    "/api/v1/feedback",
+                    json={"trace_id": trace_a, "thread_id": thread_a, "rating": "down"},
+                    headers={"X-Real-IP": "198.51.100.2"},
+                )
+                self.assertEqual(
+                    client_a.get(f"/api/v1/threads/{thread_a}").json()["turns"][0][
+                        "feedback_rating"
+                    ],
+                    "up",
+                )
+
+                # 세션 B 목록에는 세션 B 스레드만 노출되어야 한다.
+                list_b = client_b.get("/api/v1/threads").json()["threads"]
+                self.assertEqual([item["thread_id"] for item in list_b], [thread_b])
+
+                # 세션 A가 본인 스레드를 삭제하면 목록과 상세에서 사라져야 한다.
+                del_a = client_a.delete(f"/api/v1/threads/{thread_a}")
+                self.assertEqual(del_a.status_code, 200)
+                self.assertTrue(del_a.json()["deleted"])
+                self.assertEqual(client_a.get(f"/api/v1/threads/{thread_a}").status_code, 404)
+                self.assertEqual(client_a.get("/api/v1/threads").json()["threads"], [])
+
+    def test_session_cookie_secure_flag_honors_setting(self) -> None:
+        """session_cookie_secure=True 설정 시 Set-Cookie 헤더에 Secure 속성이 포함되어야 한다."""
+        with TemporaryDirectory() as tmp:
+            settings = self._build_settings(Path(tmp), session_cookie_secure=True)
+            orch = self._build_orchestrator(settings)
+            app = create_app(settings=settings, orchestrator=orch, auto_initialize=True)
+            with TestClient(app) as client:
+                resp = client.post("/api/v1/chat", json={"question": "HMM 매출액"})
+                self.assertEqual(resp.status_code, 200)
+                set_cookie = resp.headers.get("set-cookie", "").lower()
+                self.assertIn("secure", set_cookie)
+                self.assertIn("httponly", set_cookie)
+                self.assertIn("samesite=lax", set_cookie)
+
 
 if __name__ == "__main__":
     unittest.main()

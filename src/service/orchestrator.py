@@ -14,7 +14,7 @@ from contextlib import aclosing
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from src.baseline import load_baseline
 from src.evaluation.io import require, rows, text_hash, unique
@@ -44,11 +44,15 @@ from src.service.schemas import (
     RagProfile,
     SourceCitation,
     ThreadDiagnosticsResponse,
+    ThreadListResponse,
     ThreadResponse,
-    ThreadTurnRecord,
+    ThreadSummaryRecord,
 )
 from src.service.storage import ServiceStorage
 from src.service.tracing import ServiceTracer
+
+if TYPE_CHECKING:
+    from src.service.run_manager import RunTerminalInfo
 
 logger = logging.getLogger(__name__)
 
@@ -451,6 +455,7 @@ class FinDartChatOrchestrator:
             settings.sqlite_path,
             runs_jsonl_path=settings.runs_jsonl_path,
             thread_ttl_hours=settings.thread_ttl_hours,
+            max_threads_per_session=settings.max_threads_per_session,
             daily_chat_limit=settings.daily_chat_limit,
             rate_limit_per_min=settings.rate_limit_per_min,
             debug_pin_rate_limit_per_min=settings.debug_pin_rate_limit_per_min,
@@ -1255,7 +1260,8 @@ class FinDartChatOrchestrator:
         self,
         *,
         thread_id: str,
-        stored_thread: dict[str, Any] | None,
+        turn_id: str,
+        owner_token_hash: str | None,
         stage: _RetrievalStageResult,
         question: str,
         answer: str,
@@ -1263,36 +1269,34 @@ class FinDartChatOrchestrator:
         trace_id: str,
         latency_ms: float,
         error_code: str | None = None,
+        error_message: str | None = None,
         diagnostics: ChatDiagnostics | None = None,
     ) -> None:
-        """SQLite 스레드 상태·턴 기록·진단 정보를 저장하고 로컬 runs.jsonl 폴백 로그를 남긴다."""
-        prev_turns = list((stored_thread or {}).get("turns") or [])
-        turn_record = ThreadTurnRecord(
-            turn_index=len(prev_turns) + 1,
-            question=question,
+        """정규화 thread_turns 턴을 마감 저장하고 로컬 runs.jsonl 폴백 로그를 남긴다."""
+        self.storage.finalize_turn(
+            thread_id,
+            turn_id,
+            owner_token_hash=owner_token_hash,
             answer=answer,
             status=status,
             trace_id=trace_id,
             profile=stage.profile,
-            sources=stage.sources,
-            created_at=_utc_now_iso(),
-        )
-        prev_turns.append(turn_record.model_dump())
-        turn_diagnostics_patch = (
-            {trace_id: diagnostics.model_dump()} if diagnostics is not None else None
-        )
-        self.storage.save_thread(
-            thread_id,
+            sources=[src.model_dump() for src in stage.sources],
+            model_version=self.llm_client.model_version,
+            latency_ms=latency_ms,
+            error_code=error_code,
+            error_message=error_message,
+            cancelled=False,
             slot_state=stage.updated_slot_state,
             turn_history=stage.updated_turn_history,
             turn_summaries=stage.updated_turn_summaries,
-            turns=prev_turns,
-            turn_diagnostics=turn_diagnostics_patch,
+            diagnostics=diagnostics.model_dump() if diagnostics is not None else None,
         )
         self.storage.append_run_log(
             {
                 "trace_id": trace_id,
                 "thread_id": thread_id,
+                "turn_id": turn_id,
                 "profile": stage.profile,
                 "status": status,
                 "question": question,
@@ -1305,9 +1309,68 @@ class FinDartChatOrchestrator:
             }
         )
 
+    def finalize_run_terminal(self, info: RunTerminalInfo) -> None:
+        """백그라운드 Run이 취소 또는 미처리 예외로 종료 시 미마감 DB 턴을 안전하게 마감한다."""
+        if not info.turn_id:
+            return
+        if info.status not in {"cancelled", "failed"}:
+            return
+        if info.status == "failed" and not info.unhandled_error:
+            return
+        thread_data = self.storage.get_thread(
+            info.thread_id,
+            owner_token_hash=info.owner_token_hash,
+        )
+        if thread_data is None:
+            return
+        target_turn = next(
+            (t for t in (thread_data.get("turns") or []) if t.get("turn_id") == info.turn_id),
+            None,
+        )
+        if target_turn is None or not target_turn.get("running"):
+            return
+        if info.status == "cancelled":
+            self.storage.finalize_turn(
+                info.thread_id,
+                info.turn_id,
+                owner_token_hash=info.owner_token_hash,
+                answer=info.answer,
+                status="sufficient",
+                trace_id=info.trace_id or "",
+                sources=info.sources,
+                model_version=self.llm_client.model_version,
+                cancelled=True,
+                slot_state=None,
+                turn_history=None,
+                turn_summaries=None,
+                diagnostics=None,
+            )
+        else:
+            self.storage.finalize_turn(
+                info.thread_id,
+                info.turn_id,
+                owner_token_hash=info.owner_token_hash,
+                answer=info.answer,
+                status="model_call_failed",
+                trace_id=info.trace_id or "",
+                sources=info.sources,
+                model_version=self.llm_client.model_version,
+                error_code=info.error_code or "internal_error",
+                error_message=info.error_message,
+                cancelled=False,
+                slot_state=None,
+                turn_history=None,
+                turn_summaries=None,
+                diagnostics=None,
+            )
+
     async def stream_chat(
         self,
         request: ChatRequest,
+        *,
+        owner_token_hash: str | None = None,
+        turn_id: str | None = None,
+        run_id: str | None = None,
     ) -> AsyncIterator[SSEEvent]:
         """단일 턴 채팅을 status -> sources -> thinking_delta -> delta -> diagnostics -> done|error 순으로 스트리밍한다."""
         if not self._ready:
@@ -1317,6 +1380,7 @@ class FinDartChatOrchestrator:
         profile: RagProfile = request.profile or self.settings.default_profile
         requested_thinking_mode = request.thinking_mode or self.settings.tutor_llm_thinking_mode
         thread_id = request.thread_id or f"thread-{uuid.uuid4().hex[:12]}"
+        resolved_owner_hash = owner_token_hash or ""
 
         trace = self.tracer.start_turn_trace(
             thread_id=thread_id,
@@ -1327,8 +1391,25 @@ class FinDartChatOrchestrator:
         trace_id = trace.trace_id
         trace_url = trace.langfuse_trace_url
         answer_parts: list[str] = []
+        current_sources: list[dict[str, Any]] = []
+        active_turn_id = turn_id
+        turn_finalized = False
 
         try:
+            if active_turn_id is None:
+                started = await asyncio.to_thread(
+                    self.storage.start_turn,
+                    thread_id,
+                    owner_token_hash=resolved_owner_hash,
+                    question=request.question,
+                    retry_turn_id=request.retry_turn_id,
+                    run_id=run_id,
+                    profile=profile,
+                    trace_id=trace_id,
+                    is_running=True,
+                )
+                active_turn_id = str(started["turn_id"])
+
             # 1) status 이벤트: 검색·라우팅 시작 알림
             yield SSEEvent(
                 event="status",
@@ -1341,7 +1422,11 @@ class FinDartChatOrchestrator:
                 },
             )
 
-            stored_thread = await asyncio.to_thread(self.storage.get_thread, thread_id)
+            stored_thread = await asyncio.to_thread(
+                self.storage.get_thread,
+                thread_id,
+                owner_token_hash=owner_token_hash,
+            )
             stage = await asyncio.to_thread(
                 self._run_retrieval_sync,
                 question=request.question,
@@ -1349,6 +1434,7 @@ class FinDartChatOrchestrator:
                 profile=profile,
                 stored_thread=stored_thread,
             )
+            current_sources = [src.model_dump() for src in stage.sources]
 
             # Langfuse 중첩 단계 기록 (route_and_rewrite -> luna_stage_a -> retrieve -> crag_prune_and_assemble -> luna_stage_b)
             trace.record_stage(
@@ -1453,7 +1539,8 @@ class FinDartChatOrchestrator:
                 await asyncio.to_thread(
                     self._persist_turn_and_log,
                     thread_id=thread_id,
-                    stored_thread=stored_thread,
+                    turn_id=active_turn_id,
+                    owner_token_hash=owner_token_hash,
                     stage=stage,
                     question=request.question,
                     answer=answer_text,
@@ -1462,6 +1549,7 @@ class FinDartChatOrchestrator:
                     latency_ms=total_ms,
                     diagnostics=persisted_diagnostics,
                 )
+                turn_finalized = True
                 trace.finish(
                     output={"answer": answer_text},
                     status=final_status,
@@ -1592,7 +1680,8 @@ class FinDartChatOrchestrator:
                     await asyncio.to_thread(
                         self._persist_turn_and_log,
                         thread_id=thread_id,
-                        stored_thread=stored_thread,
+                        turn_id=active_turn_id,
+                        owner_token_hash=owner_token_hash,
                         stage=stage,
                         question=request.question,
                         answer="".join(answer_parts),
@@ -1600,8 +1689,10 @@ class FinDartChatOrchestrator:
                         trace_id=trace_id,
                         latency_ms=total_ms,
                         error_code=err.code,
+                        error_message=err.message,
                         diagnostics=persisted_diagnostics,
                     )
+                    turn_finalized = True
                     trace.finish(
                         output={"error": err.message, "error_code": err.code},
                         status="model_call_failed",
@@ -1696,7 +1787,8 @@ class FinDartChatOrchestrator:
             await asyncio.to_thread(
                 self._persist_turn_and_log,
                 thread_id=thread_id,
-                stored_thread=stored_thread,
+                turn_id=active_turn_id,
+                owner_token_hash=owner_token_hash,
                 stage=stage,
                 question=request.question,
                 answer=full_answer,
@@ -1705,6 +1797,7 @@ class FinDartChatOrchestrator:
                 latency_ms=total_ms,
                 diagnostics=persisted_diagnostics,
             )
+            turn_finalized = True
             trace.finish(
                 output={"answer": full_answer},
                 status="sufficient",
@@ -1716,10 +1809,33 @@ class FinDartChatOrchestrator:
             )
             yield SSEEvent(event="done", data=response.model_dump())
         except (asyncio.CancelledError, GeneratorExit):
-            # 명시적 중단 또는 조기 종료 시 완료 턴으로 SQLite에 저장하지 않고 Langfuse를 cancelled로 마감한다.
+            # 명시적 중단 시 부분 답변·출처를 cancelled=True로 보존하되 슬롯·히스토리·진단은 오염시키지 않는다.
             total_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
+            partial_answer = "".join(answer_parts)
+            if active_turn_id is not None and not turn_finalized:
+                try:
+                    self.storage.finalize_turn(
+                        thread_id,
+                        active_turn_id,
+                        owner_token_hash=owner_token_hash,
+                        answer=partial_answer,
+                        status="sufficient",
+                        trace_id=trace_id,
+                        profile=profile,
+                        sources=current_sources,
+                        model_version=self.llm_client.model_version,
+                        latency_ms=total_ms,
+                        cancelled=True,
+                        slot_state=None,
+                        turn_history=None,
+                        turn_summaries=None,
+                        diagnostics=None,
+                    )
+                    turn_finalized = True
+                except Exception as finalize_exc:
+                    logger.debug("취소 턴 DB 마감 중 예외 무시: %s", finalize_exc)
             trace.finish(
-                output={"answer": "".join(answer_parts), "cancelled": True},
+                output={"answer": partial_answer, "cancelled": True},
                 status="cancelled",
                 status_message="cancelled",
                 metadata={
@@ -1729,13 +1845,55 @@ class FinDartChatOrchestrator:
                 },
             )
             raise
+        except Exception:
+            if active_turn_id is not None and not turn_finalized:
+                total_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
+                try:
+                    self.storage.finalize_turn(
+                        thread_id,
+                        active_turn_id,
+                        owner_token_hash=owner_token_hash,
+                        answer="".join(answer_parts),
+                        status="model_call_failed",
+                        trace_id=trace_id,
+                        profile=profile,
+                        sources=current_sources,
+                        model_version=self.llm_client.model_version,
+                        latency_ms=total_ms,
+                        error_code="internal_error",
+                        error_message=(
+                            "일시적인 서버 오류로 답변을 생성하지 못했습니다. "
+                            "잠시 후 '다시 답변'을 눌러 다시 시도해 주세요."
+                        ),
+                        cancelled=False,
+                        slot_state=None,
+                        turn_history=None,
+                        turn_summaries=None,
+                        diagnostics=None,
+                    )
+                    turn_finalized = True
+                except Exception as finalize_exc:
+                    logger.debug("예외 턴 DB 마감 중 예외 무시: %s", finalize_exc)
+            raise
         finally:
             trace.finish()
 
-    async def chat(self, request: ChatRequest) -> ChatResponse:
+    async def chat(
+        self,
+        request: ChatRequest,
+        *,
+        owner_token_hash: str | None = None,
+        turn_id: str | None = None,
+        run_id: str | None = None,
+    ) -> ChatResponse:
         """단건 비스트리밍 채팅 요청을 stream_chat 파이프라인으로 실행하고 최종 ChatResponse를 반환한다."""
         final_payload: dict[str, Any] | None = None
-        async for ev in self.stream_chat(request):
+        async for ev in self.stream_chat(
+            request,
+            owner_token_hash=owner_token_hash,
+            turn_id=turn_id,
+            run_id=run_id,
+        ):
             if ev.event in {"done", "error"}:
                 final_payload = ev.data
         if final_payload is None:
@@ -1803,16 +1961,41 @@ class FinDartChatOrchestrator:
             companies=summaries,
         )
 
-    def get_thread(self, thread_id: str) -> ThreadResponse | None:
-        """SQLite에서 지정 스레드의 상태 및 턴 이력을 조회한다."""
-        data = self.storage.get_thread(thread_id)
+    def list_threads(self, owner_token_hash: str) -> ThreadListResponse:
+        """세션 해시가 소유한 스레드 경량 요약 목록을 SQLite에서 조회한다."""
+        items = self.storage.list_threads(owner_token_hash)
+        return ThreadListResponse(
+            threads=[ThreadSummaryRecord.model_validate(item) for item in items]
+        )
+
+    def get_thread(
+        self,
+        thread_id: str,
+        *,
+        owner_token_hash: str | None = None,
+        active_run_ids: Iterable[str] | None = None,
+    ) -> ThreadResponse | None:
+        """세션 소유권을 검증하고 필요 시 고아 running 턴을 정리한 뒤 스레드 상태를 조회한다."""
+        if owner_token_hash is not None and not self.storage.is_thread_owned_by(
+            thread_id,
+            owner_token_hash,
+        ):
+            return None
+        if active_run_ids is not None:
+            self.storage.reconcile_orphaned_running_turns(thread_id, active_run_ids)
+        data = self.storage.get_thread(thread_id, owner_token_hash=owner_token_hash)
         if data is None:
             return None
         return ThreadResponse.model_validate(data)
 
-    def get_thread_diagnostics(self, thread_id: str) -> ThreadDiagnosticsResponse | None:
-        """SQLite에서 지정 스레드의 trace_id별 진단 정보를 안전하게 검증해 반환한다."""
-        data = self.storage.get_thread_diagnostics(thread_id)
+    def get_thread_diagnostics(
+        self,
+        thread_id: str,
+        *,
+        owner_token_hash: str | None = None,
+    ) -> ThreadDiagnosticsResponse | None:
+        """SQLite에서 지정 스레드의 trace_id별 진단 정보를 소유권 확인 후 안전하게 반환한다."""
+        data = self.storage.get_thread_diagnostics(thread_id, owner_token_hash=owner_token_hash)
         if data is None:
             return None
         validated: dict[str, ChatDiagnostics] = {}
@@ -1835,12 +2018,22 @@ class FinDartChatOrchestrator:
             expires_at=str(data["expires_at"]),
         )
 
-    def delete_thread(self, thread_id: str) -> bool:
-        """SQLite에서 지정 스레드를 삭제한다."""
-        return self.storage.delete_thread(thread_id)
+    def delete_thread(
+        self,
+        thread_id: str,
+        *,
+        owner_token_hash: str | None = None,
+    ) -> bool:
+        """SQLite에서 소유권이 일치하는 지정 스레드를 삭제한다."""
+        return self.storage.delete_thread(thread_id, owner_token_hash=owner_token_hash)
 
-    def record_feedback(self, request: FeedbackRequest) -> FeedbackResponse:
-        """사용자 피드백을 Langfuse 점수로 내보내고 SQLite에 영구 저장한다."""
+    def record_feedback(
+        self,
+        request: FeedbackRequest,
+        *,
+        owner_token_hash: str | None = None,
+    ) -> FeedbackResponse:
+        """사용자 피드백을 Langfuse 점수로 내보내고 SQLite 피드백 테이블 및 소유 턴에 반영한다."""
         exported = self.tracer.record_feedback(
             trace_id=request.trace_id,
             rating=request.rating,
@@ -1854,6 +2047,13 @@ class FinDartChatOrchestrator:
             comment=request.comment,
             langfuse_exported=exported,
         )
+        if owner_token_hash is not None:
+            self.storage.update_turn_feedback(
+                request.trace_id,
+                request.rating,
+                owner_token_hash=owner_token_hash,
+                thread_id=request.thread_id,
+            )
         return FeedbackResponse(
             ok=True,
             feedback_id=feedback_id,

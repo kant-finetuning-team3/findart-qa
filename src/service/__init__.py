@@ -49,6 +49,7 @@ from src.service.run_manager import (
     RunEvent,
     RunForbiddenError,
     RunNotFoundError,
+    RunTerminalInfo,
 )
 from src.service.schemas import (
     CandidateTelemetry,
@@ -141,6 +142,7 @@ __all__ = [
     "RunForbiddenError",
     "RunNotFoundError",
     "RunStatus",
+    "RunTerminalInfo",
     "SSEEvent",
     "SSEEventName",
     "SecurityFileConfig",

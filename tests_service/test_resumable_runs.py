@@ -410,13 +410,28 @@ class ResumableRunsIntegrationTests(unittest.IsolatedAsyncioTestCase):
                         },
                     )
                     self.assertEqual(create_resp.status_code, 202)
+                    set_cookie = create_resp.headers.get("set-cookie", "").lower()
+                    self.assertIn(f"{settings.session_cookie_name}=", set_cookie)
+                    self.assertIn("httponly", set_cookie)
+                    self.assertIn("samesite=lax", set_cookie)
                     created = create_resp.json()
                     run_id = created["run_id"]
                     run_token = created["run_token"]
                     thread_id = created["thread_id"]
+                    turn_id = created.get("turn_id")
                     self.assertTrue(run_id.startswith("run_"))
                     self.assertTrue(len(run_token) >= 20)
+                    self.assertTrue(turn_id)
                     self.assertEqual(created["status"], "running")
+
+                    # 시작 즉시 DB에 is_running=1 턴이 기록되어야 한다.
+                    running_thread_resp = await client.get(f"/api/v1/threads/{thread_id}")
+                    self.assertEqual(running_thread_resp.status_code, 200)
+                    running_turns = running_thread_resp.json()["turns"]
+                    self.assertEqual(len(running_turns), 1)
+                    self.assertEqual(running_turns[0]["turn_id"], turn_id)
+                    self.assertEqual(running_turns[0]["run_id"], run_id)
+                    self.assertTrue(running_turns[0]["running"])
 
                     # 1차 구독: 첫 delta까지 수신한 뒤 클라이언트 연결 종료(http.disconnect)를 시뮬레이션한다.
                     (
@@ -439,11 +454,14 @@ class ResumableRunsIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     for _ in range(100):
                         thread_resp = await client.get(f"/api/v1/threads/{thread_id}")
                         if thread_resp.status_code == 200:
-                            break
+                            turns_now = thread_resp.json().get("turns") or []
+                            if turns_now and not turns_now[0].get("running"):
+                                break
                         await asyncio.sleep(0.02)
                     self.assertEqual(thread_resp.status_code, 200)
                     thread_body = thread_resp.json()
                     self.assertEqual(len(thread_body["turns"]), 1)
+                    self.assertFalse(thread_body["turns"][0]["running"])
                     self.assertEqual(thread_body["turns"][0]["status"], "sufficient")
 
                     # 2차 구독: after=<last_seq>로 나머지 프레임만 누락·중복 없이 재구독한다.
@@ -633,21 +651,26 @@ class ResumableRunsIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     run_id = created["run_id"]
                     run_token = created["run_token"]
 
-                    # 토큰 누락/위조 -> 403
-                    no_token = await client.get(f"/api/v1/chat/runs/{run_id}/stream")
-                    self.assertEqual(no_token.status_code, 403)
-                    bad_token = await client.get(
-                        f"/api/v1/chat/runs/{run_id}/stream",
-                        headers={"X-Run-Token": "forged_token"},
-                    )
-                    self.assertEqual(bad_token.status_code, 403)
-                    bad_cancel = await client.post(
-                        f"/api/v1/chat/runs/{run_id}/cancel",
-                        headers={"X-Run-Token": "forged_token"},
-                    )
-                    self.assertEqual(bad_cancel.status_code, 403)
+                    # 타 세션/무쿠키 클라이언트의 토큰 누락·위조 -> 403
+                    async with httpx.AsyncClient(
+                        transport=transport, base_url="http://test"
+                    ) as outsider:
+                        no_token = await outsider.get(f"/api/v1/chat/runs/{run_id}/stream")
+                        self.assertEqual(no_token.status_code, 403)
+                        bad_token = await outsider.get(
+                            f"/api/v1/chat/runs/{run_id}/stream",
+                            headers={"X-Run-Token": "forged_token"},
+                        )
+                        self.assertEqual(bad_token.status_code, 403)
+                        bad_cancel = await outsider.post(
+                            f"/api/v1/chat/runs/{run_id}/cancel",
+                            headers={"X-Run-Token": "forged_token"},
+                        )
+                        self.assertEqual(bad_cancel.status_code, 403)
 
-                    # 정상 구독으로 완료 확인
+                    # 소유 세션 쿠키 단독(무 X-Run-Token) 구독 및 기존 X-Run-Token 구독 모두 200 허용
+                    cookie_only_stream = await client.get(f"/api/v1/chat/runs/{run_id}/stream")
+                    self.assertEqual(cookie_only_stream.status_code, 200)
                     ok_stream = await client.get(
                         f"/api/v1/chat/runs/{run_id}/stream",
                         headers={"X-Run-Token": run_token},
@@ -786,9 +809,24 @@ class ResumableRunsIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIsInstance(cancelled_payload.get("sources"), list)
                     self.assertGreaterEqual(len(cancelled_payload["sources"]), 1)
 
-                    # 취소된 턴은 SQLite 스레드에 완료 턴으로 저장되지 않아야 한다.
+                    # 취소된 턴은 DB에 부분 답변·출처가 cancelled=True로 보존되되 슬롯·히스토리·진단은 오염되지 않아야 한다.
                     thread_check = await client.get(f"/api/v1/threads/{run1['thread_id']}")
-                    self.assertEqual(thread_check.status_code, 404)
+                    self.assertEqual(thread_check.status_code, 200)
+                    cancelled_thread = thread_check.json()
+                    self.assertEqual(len(cancelled_thread["turns"]), 1)
+                    cancelled_turn = cancelled_thread["turns"][0]
+                    self.assertFalse(cancelled_turn["running"])
+                    self.assertTrue(cancelled_turn["cancelled"])
+                    self.assertIn("HMM 당기 매출액은", cancelled_turn["answer"])
+                    self.assertGreaterEqual(len(cancelled_turn["sources"]), 1)
+                    self.assertEqual(cancelled_thread["slot_state"], {})
+                    self.assertEqual(cancelled_thread["turn_history"], [])
+
+                    diag_check = await client.get(
+                        f"/api/v1/threads/{run1['thread_id']}/diagnostics"
+                    )
+                    self.assertEqual(diag_check.status_code, 200)
+                    self.assertEqual(diag_check.json()["diagnostics_by_trace"], {})
 
                     # Langfuse 루트 스팬이 status="cancelled"로 안전하게 마감되었는지 확인한다.
                     self.assertGreaterEqual(len(fake_lf.root_spans), 1)
@@ -885,6 +923,176 @@ class ResumableRunsIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('"error_code": "internal_error"', error_wires[0])
         self.assertNotIn("secret_internal_stack_path", error_wires[0])
         self.assertIn("다시 답변", error_wires[0])
+
+    async def test_cookie_only_cancel_retry_in_place_delete_active_and_restart_orphan_reconcile(
+        self,
+    ) -> None:
+        """쿠키 단독 Run 재개·취소, retry_turn_id 제자리 갱신, 삭제 시 활성 Run 취소, 서버 재기동 고아 running 턴 정리를 검증한다."""
+        with TemporaryDirectory() as tmp:
+            gate = asyncio.Event()
+            first_chunk_emitted = asyncio.Event()
+            settings = self._build_settings(Path(tmp))
+            orch = FinDartChatOrchestrator(
+                settings,
+                docs=_sample_docs(),
+                llm_client=_GatedMockTutorLLM(
+                    gate=gate,
+                    first_chunk_emitted=first_chunk_emitted,
+                    emit_thinking=False,
+                ),
+                use_dense=False,
+            )
+            await orch.initialize_async()
+            run_manager = ChatRunManager()
+            app = create_app(
+                settings=settings,
+                orchestrator=orch,
+                run_manager=run_manager,
+                auto_initialize=False,
+            )
+            saved_cookies: dict[str, str] = {}
+            orphan_thread_id = ""
+            orphan_turn_id = ""
+            try:
+                transport = httpx.ASGITransport(app=app)
+                async with (
+                    httpx.AsyncClient(transport=transport, base_url="http://test") as client_a,
+                    httpx.AsyncClient(transport=transport, base_url="http://test") as client_b,
+                ):
+                    # 1) 첫 Run 생성 및 첫 delta 대기 -> 쿠키 단독 취소
+                    r1_resp = await client_a.post(
+                        "/api/v1/chat/runs",
+                        json={"question": "HMM 컨테이너 당기 매출액은?"},
+                    )
+                    self.assertEqual(r1_resp.status_code, 202)
+                    r1 = r1_resp.json()
+                    self.assertTrue(r1["turn_id"])
+                    await asyncio.wait_for(first_chunk_emitted.wait(), timeout=5.0)
+                    self.assertTrue(run_manager.is_run_active(r1["run_id"]))
+                    self.assertEqual(
+                        run_manager.active_run_ids_for_thread(r1["thread_id"]),
+                        {r1["run_id"]},
+                    )
+
+                    # 타 세션 클라이언트는 쿠키 단독으로도 취소/구독 불가(403)
+                    b_stream = await client_b.get(f"/api/v1/chat/runs/{r1['run_id']}/stream")
+                    self.assertEqual(b_stream.status_code, 403)
+                    b_cancel = await client_b.post(f"/api/v1/chat/runs/{r1['run_id']}/cancel")
+                    self.assertEqual(b_cancel.status_code, 403)
+
+                    # 소유 세션 쿠키 단독(무 X-Run-Token) 취소 성공
+                    cancel_res = await client_a.post(f"/api/v1/chat/runs/{r1['run_id']}/cancel")
+                    self.assertEqual(cancel_res.status_code, 200)
+                    self.assertTrue(cancel_res.json()["cancelled"])
+                    self.assertFalse(run_manager.is_run_active(r1["run_id"]))
+
+                    # 2) retry_turn_id로 동일 턴 제자리 재시도 (게이트 해제 상태에서 완료)
+                    gate.set()
+                    r2_resp = await client_a.post(
+                        "/api/v1/chat/runs",
+                        json={
+                            "question": "HMM 컨테이너 당기 매출액은?",
+                            "thread_id": r1["thread_id"],
+                            "retry_turn_id": r1["turn_id"],
+                        },
+                    )
+                    self.assertEqual(r2_resp.status_code, 202)
+                    r2 = r2_resp.json()
+                    self.assertEqual(r2["thread_id"], r1["thread_id"])
+                    self.assertEqual(r2["turn_id"], r1["turn_id"])
+
+                    # 쿠키 단독 스트림 구독으로 완료까지 수신
+                    r2_stream = await client_a.get(f"/api/v1/chat/runs/{r2['run_id']}/stream")
+                    self.assertEqual(r2_stream.status_code, 200)
+                    r2_frames = _parse_sse_frames(r2_stream.text)
+                    self.assertEqual(r2_frames[-1][1], "done")
+
+                    thread_after_retry = (
+                        await client_a.get(f"/api/v1/threads/{r1['thread_id']}")
+                    ).json()
+                    self.assertEqual(len(thread_after_retry["turns"]), 1)
+                    retried_turn = thread_after_retry["turns"][0]
+                    self.assertEqual(retried_turn["turn_id"], r1["turn_id"])
+                    self.assertEqual(retried_turn["turn_index"], 1)
+                    self.assertFalse(retried_turn["running"])
+                    self.assertFalse(retried_turn["cancelled"])
+                    self.assertEqual(retried_turn["status"], "sufficient")
+                    self.assertEqual(retried_turn["model_version"], "mock-resumable-v1")
+                    self.assertIsNotNone(retried_turn["latency_ms"])
+
+                    # 3) 실행 중인 스레드 삭제 시 활성 Run 취소 + DB 삭제 확인
+                    gate.clear()
+                    first_chunk_emitted.clear()
+                    r3 = (
+                        await client_a.post(
+                            "/api/v1/chat/runs",
+                            json={"question": "HMM 합계 매출액은?"},
+                        )
+                    ).json()
+                    await asyncio.wait_for(first_chunk_emitted.wait(), timeout=5.0)
+                    self.assertTrue(run_manager.is_run_active(r3["run_id"]))
+                    del_res = await client_a.delete(f"/api/v1/threads/{r3['thread_id']}")
+                    self.assertEqual(del_res.status_code, 200)
+                    self.assertFalse(run_manager.is_run_active(r3["run_id"]))
+                    self.assertEqual(
+                        (await client_a.get(f"/api/v1/threads/{r3['thread_id']}")).status_code,
+                        404,
+                    )
+
+                    # 4) 서버 재기동 고아 running 턴 시뮬레이션용 스레드 생성
+                    saved_cookies = dict(client_a.cookies)
+                    owner_cookie = saved_cookies[settings.session_cookie_name]
+                    from src.service.storage import hash_session_token
+
+                    orphan_started = orch.storage.start_turn(
+                        "thr-restart-orphan",
+                        owner_token_hash=hash_session_token(owner_cookie),
+                        question="재기동 전 진행 중 질문",
+                        run_id="run_crashed_before_restart",
+                        is_running=True,
+                    )
+                    orphan_thread_id = orphan_started["thread_id"]
+                    orphan_turn_id = orphan_started["turn_id"]
+            finally:
+                await run_manager.shutdown()
+                await orch.shutdown()
+
+            # 동일 SQLite DB 위에 새 오케스트레이터·새 ChatRunManager로 서버 재기동 시뮬레이션
+            orch2 = FinDartChatOrchestrator(
+                settings,
+                docs=_sample_docs(),
+                llm_client=DeterministicMockTutorLLM(chunk_size=16),
+                use_dense=False,
+            )
+            await orch2.initialize_async()
+            run_manager2 = ChatRunManager()
+            app2 = create_app(
+                settings=settings,
+                orchestrator=orch2,
+                run_manager=run_manager2,
+                auto_initialize=False,
+            )
+            try:
+                transport2 = httpx.ASGITransport(app=app2)
+                async with httpx.AsyncClient(
+                    transport=transport2,
+                    base_url="http://test",
+                    cookies=saved_cookies,
+                ) as client_restarted:
+                    reconciled_resp = await client_restarted.get(
+                        f"/api/v1/threads/{orphan_thread_id}"
+                    )
+                    self.assertEqual(reconciled_resp.status_code, 200)
+                    turns = reconciled_resp.json()["turns"]
+                    self.assertEqual(len(turns), 1)
+                    self.assertEqual(turns[0]["turn_id"], orphan_turn_id)
+                    self.assertFalse(turns[0]["running"])
+                    self.assertTrue(turns[0]["cancelled"])
+                    self.assertEqual(turns[0]["status"], "model_call_failed")
+                    self.assertEqual(turns[0]["error_code"], "run_interrupted")
+            finally:
+                await run_manager2.shutdown()
+                await orch2.shutdown()
 
 
 if __name__ == "__main__":

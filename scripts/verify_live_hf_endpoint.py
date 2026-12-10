@@ -27,7 +27,7 @@ from src.service.config import (  # noqa: E402
     ConfigValidationError,
     ServiceSettings,
 )
-from src.service.llm_client import OpenAICompatTutorLLM, build_tutor_llm  # noqa: E402
+from src.service.infra.llm import OpenAICompatTutorLLM, build_tutor_llm  # noqa: E402
 
 _SYSTEM_PROMPT = (
     "당신은 한국 기업 공시 분석 도우미입니다. "

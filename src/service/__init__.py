@@ -23,7 +23,7 @@ from src.service.config import (
     ThinkingModeLiteral,
     validate_runtime_contract,
 )
-from src.service.llm_client import (
+from src.service.infra.llm import (
     ContextOverflowInfo,
     DeterministicMockTutorLLM,
     LLMStreamChunk,
@@ -34,9 +34,24 @@ from src.service.llm_client import (
     ThinkStreamSplitter,
     TutorLLMClient,
     build_tutor_llm,
+    normalize_openai_error,
     parse_vllm_context_overflow,
+    trim_last_user_message,
 )
-from src.service.masking import contains_pii, mask_pii, mask_pii_payload
+from src.service.infra.masking import contains_pii, mask_pii, mask_pii_payload
+from src.service.infra.rate_limit import (
+    BudgetDecision,
+    RateLimitDecision,
+    extract_client_ip,
+)
+from src.service.infra.storage import ServiceStorage
+from src.service.infra.tracing import (
+    STAGE_OBSERVATION_TYPES,
+    ServiceTracer,
+    SpanHandle,
+    TurnTraceHandle,
+    deterministic_trace_id,
+)
 from src.service.orchestrator import (
     AVAILABLE_PROFILES,
     FinDartChatOrchestrator,
@@ -82,20 +97,7 @@ from src.service.schemas import (
     ThreadSummaryRecord,
     ThreadTurnRecord,
 )
-from src.service.storage import (
-    BudgetDecision,
-    RateLimitDecision,
-    ServiceStorage,
-    extract_client_ip,
-    hash_session_token,
-)
-from src.service.tracing import (
-    STAGE_OBSERVATION_TYPES,
-    ServiceTracer,
-    SpanHandle,
-    TurnTraceHandle,
-    deterministic_trace_id,
-)
+from src.service.threads.repository import hash_session_token
 
 __all__ = [
     "AVAILABLE_PROFILES",
@@ -177,7 +179,9 @@ __all__ = [
     "hash_session_token",
     "mask_pii",
     "mask_pii_payload",
+    "normalize_openai_error",
     "parse_vllm_context_overflow",
+    "trim_last_user_message",
     "validate_runtime_contract",
 ]
 

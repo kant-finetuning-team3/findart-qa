@@ -19,7 +19,7 @@ import numpy as np
 from src.rag import BM25RetrieverAssembler
 from src.rag.crag.precision_graph import PrecisionToolClient
 from src.service.config import ServiceSettings
-from src.service.llm_client import (
+from src.service.infra.llm import (
     DeterministicMockTutorLLM,
     ModelCallError,
     OpenAICompatTutorLLM,
@@ -1153,8 +1153,8 @@ class OrchestratorContextBudgetAndTelemetryTest(unittest.TestCase):
             InMemorySpanExporter,
         )
 
-        from src.service.llm_client import LLMStreamChunk
-        from src.service.tracing import ServiceTracer
+        from src.service.infra.llm import LLMStreamChunk
+        from src.service.infra.tracing import ServiceTracer
 
         recorded_calls: list[dict[str, Any]] = []
 
@@ -1366,7 +1366,7 @@ class NonContiguousExcerptSplittingTest(unittest.TestCase):
         class _CapturingLLM(DeterministicMockTutorLLM):
             async def stream_chat(self, messages: list[dict[str, str]], **kwargs: Any):
                 captured_messages.append(messages)
-                from src.service.llm_client import LLMStreamChunk
+                from src.service.infra.llm import LLMStreamChunk
 
                 # 3개 발췌(HMM 상단 표, HMM 하단 각주, SK텔레콤 영업수익)를 모두 근거로 인용하는 다중 문서 응답
                 yield LLMStreamChunk(
@@ -1459,7 +1459,7 @@ class NonContiguousExcerptSplittingTest(unittest.TestCase):
     def test_owner_isolation_retry_turn_feedback_sync_and_orphan_reconcile(self) -> None:
         """오케스트레이터의 owner_token_hash 격리, retry_turn_id 제자리 갱신, 피드백 동기화, 고아 running 턴 정리를 검증한다."""
         from src.service.schemas import FeedbackRequest
-        from src.service.storage import hash_session_token
+        from src.service.threads.repository import hash_session_token
 
         owner_a = hash_session_token("orch-session-a")
         owner_b = hash_session_token("orch-session-b")
@@ -1603,7 +1603,7 @@ class _StaticAnswerMockLLM:
         self.call_count = 0
 
     async def stream_chat(self, messages: list[dict[str, str]], **kwargs: Any):
-        from src.service.llm_client import LLMStreamChunk
+        from src.service.infra.llm import LLMStreamChunk
 
         _ = (messages, kwargs)
         self.call_count += 1

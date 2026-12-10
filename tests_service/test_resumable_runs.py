@@ -21,7 +21,7 @@ from src.service.config import (
     ServiceSectionConfig,
     ServiceSettings,
 )
-from src.service.llm_client import (
+from src.service.infra.llm import (
     DeterministicMockTutorLLM,
     LLMStreamChunk,
     OpenAICompatTutorLLM,
@@ -730,7 +730,7 @@ class ResumableRunsIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 langfuse_secret_key="sk-test",
             )
             fake_lf = _FakeLangfuseClient()
-            from src.service.tracing import ServiceTracer
+            from src.service.infra.tracing import ServiceTracer
 
             tracer = ServiceTracer(settings, client=fake_lf)
             orch = FinDartChatOrchestrator(
@@ -1038,7 +1038,7 @@ class ResumableRunsIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     # 4) 서버 재기동 고아 running 턴 시뮬레이션용 스레드 생성
                     saved_cookies = dict(client_a.cookies)
                     owner_cookie = saved_cookies[settings.session_cookie_name]
-                    from src.service.storage import hash_session_token
+                    from src.service.threads.repository import hash_session_token
 
                     orphan_started = orch.storage.start_turn(
                         "thr-restart-orphan",

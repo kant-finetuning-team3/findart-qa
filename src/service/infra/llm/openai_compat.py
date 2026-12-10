@@ -1,16 +1,15 @@
-"""방어적 OpenAI 호환 튜터 14B 스트리밍 클라이언트, 8192 컨텍스트 가드, 2-Stage Post-Think 및 결정론적 모의 공급자."""
+"""AsyncOpenAI 기반 방어적 14B 스트리밍 클라이언트(8192 클램핑·Cold-Start 재시도·2-Stage Post-Think)."""
 
 from __future__ import annotations
 
 import asyncio
 import inspect
 import logging
-import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import aclosing, suppress
 from dataclasses import dataclass, field
-from typing import Any, Literal, NamedTuple, Protocol, runtime_checkable
+from typing import Any, Literal
 
 import httpx
 import openai
@@ -18,138 +17,24 @@ from openai import AsyncOpenAI
 
 from src.evaluation import is_loopback_url
 from src.postthink import format_stage2_think_prefix, strip_think_tags
-from src.service.config import ServiceSettings, ThinkingModeLiteral
+from src.service.config import ThinkingModeLiteral
+from src.service.infra.llm.protocol import (
+    LLMStreamChunk,
+    ModelCallError,
+    ModelDiscoveryResult,
+)
+from src.service.infra.llm.stream_parser import (
+    ThinkStreamSplitter,
+    normalize_openai_error,
+    parse_vllm_context_overflow,
+    trim_last_user_message,
+)
 
 logger = logging.getLogger(__name__)
 
-_OPEN_THINK = "<think>"
-_CLOSE_THINK = "</think>"
 _STREAM_FALLBACK_STATUS_CODES = frozenset({400, 404, 405, 422, 501})
 _COLD_START_STATUS_CODES = frozenset({502, 503, 504})
-
-
-_CONTEXT_SAFETY_MARGIN = 32
 _MIN_CLAMPED_MAX_TOKENS = 128
-
-_VLLM_MAX_CTX_RE = re.compile(r"maximum context length is (\d+) tokens", re.IGNORECASE)
-_VLLM_INPUT_TOKS_RE = re.compile(
-    r"(?:your request has|passed|resulted in)\s+(\d+)\s+(?:input\s+)?tokens",
-    re.IGNORECASE,
-)
-_VLLM_MESSAGES_TOKS_RE = re.compile(r"\((\d+)\s+in the messages", re.IGNORECASE)
-_SECRET_TOKEN_RE = re.compile(
-    r"(?:Bearer\s+\S+|(?:hf_|sk-|pk-lf-|sk-lf-)[A-Za-z0-9_\-]+)",
-    re.IGNORECASE,
-)
-
-
-def _summarize_upstream_detail(exc: Exception, *, max_chars: int = 500) -> str:
-    """업스트림 예외에서 서버 로그·추적용 상세 사유를 추출하고 토큰 패턴을 마스킹한다."""
-    raw = _extract_error_text(exc)
-    compact = " ".join(raw.split())
-    masked = _SECRET_TOKEN_RE.sub("<REDACTED>", compact)
-    if len(masked) > max_chars:
-        return masked[:max_chars].rstrip() + "…"
-    return masked
-
-
-class ModelCallError(RuntimeError):
-    """튜터 14B 엔드포인트 호출 실패를 서비스 공통 규격으로 정규화한 예외."""
-
-    def __init__(
-        self,
-        message: str,
-        *,
-        code: str = "model_call_failed",
-        status_code: int | None = None,
-        retryable: bool = False,
-        internal_detail: str | None = None,
-    ) -> None:
-        super().__init__(message)
-        self.message = message
-        self.code = code
-        self.status_code = status_code
-        self.retryable = retryable
-        self.internal_detail = internal_detail
-
-
-class SplitDelta(NamedTuple):
-    """ThinkStreamSplitter가 단일 청크에서 분리한 추론(thinking)과 답변(delta) 조각."""
-
-    thinking_delta: str
-    delta: str
-
-
-@dataclass(frozen=True)
-class ContextOverflowInfo:
-    """vLLM HTTP 400 컨텍스트 초과 오류에서 파싱한 최대 길이와 입력 토큰 수."""
-
-    max_context_tokens: int
-    input_tokens: int
-
-    @property
-    def available_tokens(self) -> int:
-        """안전 여유(32 토큰)를 제외한 가용 출력 토큰 수를 반환한다."""
-        return self.max_context_tokens - self.input_tokens - _CONTEXT_SAFETY_MARGIN
-
-
-@dataclass(frozen=True)
-class ModelDiscoveryResult:
-    """엔드포인트 /v1/models 탐색 결과(모델 목록, 해석된 주 모델, Base 모델 가용 여부)."""
-
-    available_models: tuple[str, ...]
-    resolved_model: str
-    base_model: str | None
-    base_model_available: bool
-    discovery_succeeded: bool
-    error: str | None = None
-
-
-def _extract_error_text(error_or_text: Exception | str) -> str:
-    """예외 객체(OpenAI APIStatusError 등)나 문자열에서 오류 상세 문구를 모두 수집한다."""
-    if isinstance(error_or_text, str):
-        return error_or_text
-    parts: list[str] = [str(error_or_text)]
-    msg = getattr(error_or_text, "message", None)
-    if isinstance(msg, str) and msg:
-        parts.append(msg)
-    body = getattr(error_or_text, "body", None)
-    if isinstance(body, dict):
-        err_inner = body.get("error")
-        if isinstance(err_inner, dict) and isinstance(err_inner.get("message"), str):
-            parts.append(err_inner["message"])
-        elif isinstance(body.get("message"), str):
-            parts.append(body["message"])
-        parts.append(str(body))
-    elif isinstance(body, str) and body:
-        parts.append(body)
-    resp = getattr(error_or_text, "response", None)
-    if resp is not None:
-        try:
-            resp_text = getattr(resp, "text", None)
-        except (AttributeError, UnicodeDecodeError, httpx.HTTPError):
-            resp_text = None
-        if isinstance(resp_text, str) and resp_text:
-            parts.append(resp_text)
-    return "\n".join(parts)
-
-
-def parse_vllm_context_overflow(
-    error_or_text: Exception | str,
-) -> ContextOverflowInfo | None:
-    """vLLM 컨텍스트 길이 초과 오류 문구에서 최대 컨텍스트와 입력 토큰 수를 파싱한다."""
-    text = _extract_error_text(error_or_text)
-    max_match = _VLLM_MAX_CTX_RE.search(text)
-    if max_match is None:
-        return None
-    in_match = _VLLM_INPUT_TOKS_RE.search(text) or _VLLM_MESSAGES_TOKS_RE.search(text)
-    if in_match is None:
-        return None
-    max_ctx = int(max_match.group(1))
-    in_toks = int(in_match.group(1))
-    if max_ctx <= 0 or in_toks <= 0:
-        return None
-    return ContextOverflowInfo(max_context_tokens=max_ctx, input_tokens=in_toks)
 
 
 def _is_cold_start_error(exc: Exception) -> tuple[bool, int | None]:
@@ -171,141 +56,6 @@ def _is_cold_start_error(exc: Exception) -> tuple[bool, int | None]:
     return False, None
 
 
-def _pending_tag_prefix_len(text: str, tag: str) -> int:
-    """문자열 말미가 대상 태그의 미완성 접두사와 일치하는 최대 길이를 반환한다."""
-    lowered = text.lower()
-    max_len = min(len(lowered), len(tag) - 1)
-    for size in range(max_len, 0, -1):
-        if lowered.endswith(tag[:size]):
-            return size
-    return 0
-
-
-class ThinkStreamSplitter:
-    """임의 청크 경계(1글자 분할 포함)에서 <think>...</think>를 태그 누출 없이 분리하는 상태 머신."""
-
-    def __init__(self, *, strip_initial_post_think_newlines: bool = True) -> None:
-        self._in_think = False
-        self._closed_think = False
-        self._buf = ""
-        self._answer_emitted = False
-        self._trim_after_think = False
-        self._strip_initial_post_think_newlines = strip_initial_post_think_newlines
-
-    @property
-    def in_think(self) -> bool:
-        """현재 스트림 위치가 <think> 블록 내부인지 반환한다."""
-        return self._in_think
-
-    @property
-    def closed_think(self) -> bool:
-        """스트림에서 닫는 </think> 태그를 한 번 이상 통과했는지 반환한다."""
-        return self._closed_think
-
-    def _emit_answer(self, target: list[str], text: str) -> None:
-        """최종 답변 버퍼에 조각을 추가하며 직전 </think> 직후 선행 줄바꿈을 정리한다."""
-        if not text:
-            return
-        if self._trim_after_think:
-            text = text.lstrip("\r\n")
-            if not text:
-                return
-            self._trim_after_think = False
-        self._answer_emitted = True
-        target.append(text)
-
-    def feed(self, chunk: str) -> SplitDelta:
-        """도착한 텍스트 청크를 처리해 즉시 안전하게 내보낼 thinking_delta와 delta를 반환한다."""
-        if not chunk:
-            return SplitDelta("", "")
-        self._buf += chunk
-        think_parts: list[str] = []
-        ans_parts: list[str] = []
-
-        while self._buf:
-            lowered = self._buf.lower()
-            if not self._in_think:
-                idx = lowered.find(_OPEN_THINK)
-                if idx != -1:
-                    self._emit_answer(ans_parts, self._buf[:idx])
-                    self._buf = self._buf[idx + len(_OPEN_THINK) :]
-                    self._in_think = True
-                    self._trim_after_think = False
-                    continue
-                keep = _pending_tag_prefix_len(self._buf, _OPEN_THINK)
-                safe = self._buf[:-keep] if keep else self._buf
-                self._buf = self._buf[-keep:] if keep else ""
-                self._emit_answer(ans_parts, safe)
-                break
-
-            idx = lowered.find(_CLOSE_THINK)
-            if idx != -1:
-                if idx > 0:
-                    think_parts.append(self._buf[:idx])
-                self._buf = self._buf[idx + len(_CLOSE_THINK) :]
-                self._in_think = False
-                self._closed_think = True
-                if self._strip_initial_post_think_newlines and not self._answer_emitted:
-                    self._trim_after_think = True
-                continue
-            keep = _pending_tag_prefix_len(self._buf, _CLOSE_THINK)
-            safe = self._buf[:-keep] if keep else self._buf
-            self._buf = self._buf[-keep:] if keep else ""
-            if safe:
-                think_parts.append(safe)
-            break
-
-        return SplitDelta("".join(think_parts), "".join(ans_parts))
-
-    def flush(self) -> SplitDelta:
-        """스트림 종료 시 남은 버퍼를 현재 모드(추론/답변)에 맞게 안전하게 배출한다."""
-        rem = self._buf
-        self._buf = ""
-        if not rem:
-            return SplitDelta("", "")
-        if self._in_think:
-            return SplitDelta(rem, "")
-        ans_parts: list[str] = []
-        self._emit_answer(ans_parts, rem)
-        return SplitDelta("", "".join(ans_parts))
-
-
-@dataclass(frozen=True)
-class LLMStreamChunk:
-    """튜터 LLM 스트리밍 클라이언트가 오케스트레이터로 전달하는 정규화 이벤트 조각."""
-
-    kind: Literal["thinking_delta", "delta", "usage", "status", "meta"]
-    text: str = ""
-    usage: dict[str, int] | None = None
-    status: str | None = None
-    metadata: dict[str, Any] | None = None
-
-
-@runtime_checkable
-class TutorLLMClient(Protocol):
-    """튜터 14B 원격 클라이언트와 모의 공급자가 공유하는 비동기 스트리밍 프로토콜."""
-
-    model_version: str
-    provider_name: str
-
-    def stream_chat(
-        self,
-        messages: list[dict[str, str]],
-        *,
-        max_tokens: int | None = None,
-        temperature: float | None = None,
-        extra_body: dict[str, Any] | None = None,
-        thinking_mode: ThinkingModeLiteral | None = None,
-        generation_mode_hint: str | None = None,
-    ) -> AsyncIterator[LLMStreamChunk]:
-        """메시지 목록을 받아 thinking_delta/delta/usage/status/meta 조각을 비동기 스트리밍한다."""
-        ...
-
-    async def close(self) -> None:
-        """클라이언트가 보유한 HTTP 연결 등의 자원을 정리한다."""
-        ...
-
-
 def _extract_usage_dict(usage_obj: Any) -> dict[str, int] | None:
     """OpenAI 응답의 usage 객체에서 입력·출력·전체 토큰 수를 추출한다."""
     if usage_obj is None:
@@ -319,81 +69,6 @@ def _extract_usage_dict(usage_obj: Any) -> dict[str, int] | None:
     out = int(completion_tokens or 0)
     tot = int(total_tokens if total_tokens is not None else (inp + out))
     return {"input": inp, "output": out, "total": tot}
-
-
-def _normalize_openai_error(exc: Exception) -> ModelCallError:
-    """OpenAI SDK·httpx 예외를 사용자 안전 메시지와 서버 추적용 상세 사유로 분리 정규화한다."""
-    if isinstance(exc, ModelCallError):
-        return exc
-    detail = _summarize_upstream_detail(exc)
-    if isinstance(exc, openai.APITimeoutError):
-        logger.warning("원격 LLM 응답 시간 초과: %s", detail)
-        return ModelCallError(
-            "답변 생성 시간이 초과되었습니다. 잠시 후 '다시 답변'을 눌러 다시 시도해 주세요.",
-            code="timeout",
-            status_code=None,
-            retryable=True,
-            internal_detail=detail,
-        )
-    if isinstance(exc, openai.APIConnectionError):
-        logger.warning("원격 LLM 연결 실패: %s", detail)
-        return ModelCallError(
-            "답변 서버와 일시적으로 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.",
-            code="connection_error",
-            status_code=None,
-            retryable=True,
-            internal_detail=detail,
-        )
-    if isinstance(exc, openai.APIStatusError):
-        status = int(exc.status_code)
-        retryable = status in {429, 500, 502, 503, 504}
-        if status == 429:
-            code = "http_429"
-            user_message = (
-                "현재 요청이 몰려 답변 생성이 지연되고 있습니다. 잠시 후 다시 시도해 주세요."
-            )
-        elif status == 400 and parse_vllm_context_overflow(exc) is not None:
-            code = "context_overflow"
-            user_message = (
-                "참고할 공시 내용이 너무 길어 답변을 생성하지 못했습니다. "
-                "질문을 더 구체적으로 나누어 다시 질문해 주세요."
-            )
-        else:
-            code = f"http_{status}"
-            user_message = (
-                "일시적인 서버 오류로 답변을 생성하지 못했습니다. "
-                "잠시 후 '다시 답변'을 눌러 다시 시도해 주세요."
-            )
-        logger.warning(
-            "원격 LLM HTTP 오류 (code=%s, status=%d): %s",
-            code,
-            status,
-            detail,
-        )
-        return ModelCallError(
-            user_message,
-            code=code,
-            status_code=status,
-            retryable=retryable,
-            internal_detail=detail,
-        )
-    if isinstance(exc, (openai.APIError, httpx.HTTPError)):
-        logger.warning("원격 LLM 통신 오류: %s", detail)
-        return ModelCallError(
-            "답변 서버와의 통신 중 일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
-            code="api_error",
-            status_code=None,
-            retryable=True,
-            internal_detail=detail,
-        )
-    logger.warning("원격 LLM 호출 중 예기치 않은 오류: %s", detail)
-    return ModelCallError(
-        "일시적인 서버 오류로 답변을 생성하지 못했습니다. 잠시 후 '다시 답변'을 눌러 다시 시도해 주세요.",
-        code="model_call_failed",
-        status_code=None,
-        retryable=False,
-        internal_detail=detail,
-    )
 
 
 def _merge_extra_body(
@@ -416,58 +91,6 @@ def _merge_extra_body(
             else:
                 merged[key] = val
     return merged
-
-
-_TITLE_LINE_RE = re.compile(r"(?:\[후보 문서 \d+\]\s*)?문서 제목:\s*(.+)")
-_QUESTION_TAIL_RE = re.compile(r"질문:\s*(.+)\Z", re.DOTALL)
-
-
-def _trim_last_user_message(
-    messages: list[dict[str, str]],
-    *,
-    max_ctx: int,
-    in_toks: int,
-    target_output_tokens: int,
-) -> tuple[list[dict[str, str]], bool]:
-    """컨텍스트 초과 시 마지막 user 메시지의 꼬리 문맥만 안전하게 축약하고 질문 부분은 보존한다."""
-    copied = [dict(m) for m in messages]
-    user_idx: int | None = None
-    for idx in range(len(copied) - 1, -1, -1):
-        if copied[idx].get("role") == "user":
-            user_idx = idx
-            break
-    if user_idx is None:
-        return copied, False
-
-    content = copied[user_idx].get("content", "")
-    if len(content) < 80:
-        return copied, False
-
-    q_match = _QUESTION_TAIL_RE.search(content)
-    if q_match is not None:
-        context_part = content[: q_match.start()].rstrip()
-        question_tail = content[q_match.start() :]
-    else:
-        context_part = content
-        question_tail = ""
-
-    if len(context_part) < 60:
-        return copied, False
-
-    target_in = max(256, max_ctx - target_output_tokens - 64)
-    keep_ratio = max(0.25, min(0.85, target_in / max(1, in_toks)))
-    excess_toks = max(256, in_toks - target_in)
-    char_budget = max(200, len(context_part) - int(excess_toks * 3))
-    keep_chars = min(int(len(context_part) * keep_ratio), char_budget)
-    keep_chars = max(min(200, len(context_part) - 1), min(keep_chars, len(context_part) - 1))
-
-    trimmed_body = (
-        context_part[:keep_chars].rstrip() + "\n...(컨텍스트 길이 한도로 일부 문맥 생략)..."
-    )
-    copied[user_idx]["content"] = (
-        f"{trimmed_body}\n\n{question_tail}" if question_tail else trimmed_body
-    )
-    return copied, True
 
 
 @dataclass
@@ -855,7 +478,7 @@ class OpenAICompatTutorLLM:
                     overflow = parse_vllm_context_overflow(exc)
                     if overflow is not None:
                         if context_retries >= 2:
-                            raise _normalize_openai_error(exc) from exc
+                            raise normalize_openai_error(exc) from exc
                         avail = overflow.available_tokens
                         if avail >= _MIN_CLAMPED_MAX_TOKENS:
                             clamped = min(cur_max_tokens, avail)
@@ -867,16 +490,16 @@ class OpenAICompatTutorLLM:
                             context_retries += 1
                             continue
                         if trimmed_once:
-                            raise _normalize_openai_error(exc) from exc
+                            raise normalize_openai_error(exc) from exc
                         target_out = min(cur_max_tokens, 512)
-                        trimmed_msgs, did_trim = _trim_last_user_message(
+                        trimmed_msgs, did_trim = trim_last_user_message(
                             cur_messages,
                             max_ctx=overflow.max_context_tokens,
                             in_toks=overflow.input_tokens,
                             target_output_tokens=target_out,
                         )
                         if not did_trim:
-                            raise _normalize_openai_error(exc) from exc
+                            raise normalize_openai_error(exc) from exc
                         cur_messages = trimmed_msgs
                         state.effective_messages = cur_messages
                         cur_max_tokens = max(_MIN_CLAMPED_MAX_TOKENS, target_out)
@@ -921,7 +544,7 @@ class OpenAICompatTutorLLM:
                     use_streaming = False
                     continue
 
-                raise _normalize_openai_error(exc) from exc
+                raise normalize_openai_error(exc) from exc
 
             except Exception as exc:
                 is_cs, status_code = _is_cold_start_error(exc)
@@ -948,7 +571,7 @@ class OpenAICompatTutorLLM:
                     )
                     await self._sleep(delay)
                     continue
-                raise _normalize_openai_error(exc) from exc
+                raise normalize_openai_error(exc) from exc
 
     async def stream_chat(
         self,
@@ -1190,226 +813,3 @@ class OpenAICompatTutorLLM:
             with suppress(RuntimeError):
                 # 이미 종료된 이전 이벤트 루프의 전송 자원은 조용히 정리한다.
                 await http_client.aclose()
-
-
-class DeterministicMockTutorLLM:
-    """오프라인 및 엔드포인트 확정 전 시연·회귀 검증용 근거 기반 결정론적 스트리밍 모의 공급자."""
-
-    provider_name = "mock"
-
-    def __init__(
-        self,
-        *,
-        model_version: str = "mock-grounded-v1",
-        emit_thinking: bool = False,
-        thinking_mode: ThinkingModeLiteral = "postthink_b512g",
-        default_max_tokens: int = 1024,
-        think_budget: int = 512,
-        answer_budget: int = 768,
-        chunk_size: int = 18,
-        chunk_delay_sec: float = 0.0,
-    ) -> None:
-        self.model_version = model_version
-        self.emit_thinking = emit_thinking
-        self.thinking_mode: ThinkingModeLiteral = thinking_mode
-        self.default_max_tokens = max(1, int(default_max_tokens))
-        self.think_budget = max(1, int(think_budget))
-        self.answer_budget = max(1, int(answer_budget))
-        self.chunk_size = max(1, int(chunk_size))
-        self.chunk_delay_sec = max(0.0, float(chunk_delay_sec))
-
-    @staticmethod
-    def _extract_grounded_parts(
-        messages: list[dict[str, str]],
-    ) -> tuple[str, list[str], list[str]]:
-        """프롬프트 메시지에서 질문, 검색된 문서 제목, 핵심 근거 줄을 추출한다."""
-        user_text = ""
-        for msg in reversed(messages):
-            if msg.get("role") == "user":
-                user_text = msg.get("content", "")
-                break
-
-        q_match = _QUESTION_TAIL_RE.search(user_text)
-        question = q_match.group(1).strip() if q_match else user_text.strip()[:120]
-        body = user_text[: q_match.start()].strip() if q_match else user_text
-
-        titles = [m.group(1).strip() for m in _TITLE_LINE_RE.finditer(body)]
-        q_terms = [tok for tok in re.findall(r"[가-힣A-Za-z0-9]{2,}", question)]
-
-        candidate_lines: list[str] = []
-        for raw_line in body.splitlines():
-            line = raw_line.strip()
-            if not line or line.startswith("다음은 질문과 관련해"):
-                continue
-            if line.startswith(("[후보 문서", "문서 제목:")):
-                continue
-            if re.fullmatch(r"\|[\s\-:|]+\|?", line):
-                continue
-            candidate_lines.append(line)
-
-        scored = sorted(
-            candidate_lines,
-            key=lambda ln: (
-                sum(1 for term in q_terms if term.lower() in ln.lower()),
-                1 if re.search(r"\d", ln) else 0,
-            ),
-            reverse=True,
-        )
-        evidence_lines = scored[:3]
-        return question, titles, evidence_lines
-
-    def _compose_raw_response(
-        self,
-        messages: list[dict[str, str]],
-        *,
-        include_think: bool,
-    ) -> tuple[str, str]:
-        """검색 문맥에 근거한 결정론적 한국어 답변과 선택적 사고 본문을 생성한다."""
-        question, titles, evidence_lines = self._extract_grounded_parts(messages)
-        primary_title = titles[0] if titles else "검색된 공시 문서"
-        lines: list[str] = [f"**{primary_title}** 기준으로 확인한 핵심 내용입니다."]
-        if evidence_lines:
-            for item in evidence_lines:
-                lines.append(f"- {item}")
-        else:
-            lines.append("제공된 공시 지문에서 일치하는 세부 수치를 찾지 못했습니다.")
-        answer = "\n".join(lines)
-
-        if include_think:
-            think = (
-                f"질문 '{question[:60]}'에 대해 '{primary_title}'의 관련 표와 본문 줄 "
-                f"{len(evidence_lines)}건을 대조해 답변을 구성했습니다."
-            )
-            return think, f"<think>{think}</think>\n\n{answer}"
-        return "", answer
-
-    async def stream_chat(
-        self,
-        messages: list[dict[str, str]],
-        *,
-        max_tokens: int | None = None,
-        temperature: float | None = None,
-        extra_body: dict[str, Any] | None = None,
-        thinking_mode: ThinkingModeLiteral | None = None,
-        generation_mode_hint: str | None = None,
-    ) -> AsyncIterator[LLMStreamChunk]:
-        """결정론적 근거 답변을 ThinkStreamSplitter로 통과시켜 다중 청크 스트리밍한다."""
-        _ = (temperature, extra_body)
-        requested_mode: ThinkingModeLiteral = thinking_mode or self.thinking_mode
-        if requested_mode == "adaptive_postthink":
-            effective_mode = "p0lock" if generation_mode_hint == "p0lock" else "postthink_b512g"
-        else:
-            effective_mode = requested_mode
-
-        if thinking_mode is not None:
-            include_think = effective_mode in {"postthink_b512g", "b512g"} or (
-                effective_mode == "endpoint_default" and self.emit_thinking
-            )
-        else:
-            include_think = self.emit_thinking and effective_mode != "p0lock"
-
-        if include_think:
-            yield LLMStreamChunk(
-                kind="status",
-                status="thinking",
-                text="공시 근거를 검산하고 있습니다…",
-            )
-
-        think_text, raw = self._compose_raw_response(messages, include_think=include_think)
-        splitter = ThinkStreamSplitter()
-
-        for pos in range(0, len(raw), self.chunk_size):
-            piece = raw[pos : pos + self.chunk_size]
-            split = splitter.feed(piece)
-            if split.thinking_delta:
-                yield LLMStreamChunk(kind="thinking_delta", text=split.thinking_delta)
-            if split.delta:
-                yield LLMStreamChunk(kind="delta", text=split.delta)
-            if self.chunk_delay_sec > 0.0:
-                await asyncio.sleep(self.chunk_delay_sec)
-
-        tail = splitter.flush()
-        if tail.thinking_delta:
-            yield LLMStreamChunk(kind="thinking_delta", text=tail.thinking_delta)
-        if tail.delta:
-            yield LLMStreamChunk(kind="delta", text=tail.delta)
-
-        input_est = max(1, sum(len(m.get("content", "")) for m in messages) // 4)
-        think_est = max(1, len(think_text) // 4) if think_text else 0
-        output_est = max(1, len(raw) // 4)
-        answer_est = max(1, output_est - think_est)
-        yield LLMStreamChunk(
-            kind="usage",
-            usage={
-                "input": input_est,
-                "output": output_est,
-                "total": input_est + output_est,
-            },
-        )
-        effective_max_tokens = (
-            int(max_tokens)
-            if max_tokens is not None
-            else (
-                self.answer_budget
-                if effective_mode == "postthink_b512g"
-                else self.default_max_tokens
-            )
-        )
-        yield LLMStreamChunk(
-            kind="meta",
-            metadata={
-                "thinking_mode_requested": requested_mode,
-                "effective_thinking_mode": effective_mode,
-                "thinking_fallback_reason": None,
-                "max_tokens_clamped": False,
-                "effective_max_tokens": effective_max_tokens,
-                "cold_start_retries": 0,
-                "resolved_model": self.model_version,
-                "think_tokens": think_est,
-                "answer_tokens": answer_est,
-            },
-        )
-
-    async def close(self) -> None:
-        """모의 공급자는 해제할 외부 자원이 없다."""
-        return
-
-
-def build_tutor_llm(
-    settings: ServiceSettings,
-    *,
-    client: AsyncOpenAI | None = None,
-    emit_mock_thinking: bool = False,
-) -> TutorLLMClient:
-    """ServiceSettings에 따라 OpenAICompatTutorLLM 또는 DeterministicMockTutorLLM을 생성한다."""
-    if settings.tutor_llm_provider == "openai_compat":
-        if not settings.tutor_llm_base_url:
-            raise ValueError(
-                "llm.provider='openai_compat' 설정에는 tutor_llm_base_url이 필요합니다."
-            )
-        return OpenAICompatTutorLLM(
-            base_url=settings.tutor_llm_base_url,
-            api_key=settings.secrets.get_hf_call_token() or "",
-            model=settings.tutor_llm_model,
-            base_model=settings.tutor_llm_base_model,
-            model_version=settings.tutor_llm_model_version,
-            thinking_mode=settings.tutor_llm_thinking_mode,
-            think_budget=settings.tutor_llm_think_budget,
-            answer_budget=settings.tutor_llm_answer_budget,
-            max_model_len=settings.tutor_llm_max_model_len,
-            cold_start_retries=settings.tutor_llm_cold_start_retries,
-            timeout_sec=settings.tutor_llm_timeout_sec,
-            max_concurrency=settings.tutor_llm_max_concurrency,
-            default_max_tokens=settings.tutor_llm_max_tokens,
-            default_temperature=settings.tutor_llm_temperature,
-            extra_body=settings.parsed_tutor_extra_body(),
-            client=client,
-        )
-    return DeterministicMockTutorLLM(
-        model_version=settings.tutor_llm_model_version,
-        emit_thinking=emit_mock_thinking,
-        thinking_mode=settings.tutor_llm_thinking_mode,
-        default_max_tokens=settings.tutor_llm_max_tokens,
-        think_budget=settings.tutor_llm_think_budget,
-        answer_budget=settings.tutor_llm_answer_budget,
-    )

@@ -19,6 +19,7 @@ from starlette.datastructures import UploadFile
 
 from src.service.config import ServiceSettings
 from src.service.document_overlay import DocumentOverlayError
+from src.service.infra.rate_limit import extract_client_ip
 from src.service.orchestrator import AVAILABLE_PROFILES, FinDartChatOrchestrator
 from src.service.run_manager import (
     ChatRunManager,
@@ -49,7 +50,7 @@ from src.service.schemas import (
     ThreadListResponse,
     ThreadResponse,
 )
-from src.service.storage import extract_client_ip, hash_session_token
+from src.service.threads.repository import hash_session_token
 
 logger = logging.getLogger(__name__)
 

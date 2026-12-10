@@ -11,7 +11,7 @@ from types import TracebackType
 from typing import Any, Self
 
 from src.service.config import ServiceSettings
-from src.service.masking import mask_pii, mask_pii_payload
+from src.service.infra.masking import mask_pii, mask_pii_payload
 
 logger = logging.getLogger(__name__)
 

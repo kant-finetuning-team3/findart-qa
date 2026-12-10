@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 import src.service.app as app_module
 from src.service.app import create_app
 from src.service.config import ServiceSettings
-from src.service.llm_client import DeterministicMockTutorLLM
+from src.service.infra.llm import DeterministicMockTutorLLM
 from src.service.orchestrator import FinDartChatOrchestrator
 
 

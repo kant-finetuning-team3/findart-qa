@@ -14,7 +14,7 @@ from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from src.service.app import create_app
 from src.service.config import DocumentsFileConfig, ServiceSettings
-from src.service.llm_client import DeterministicMockTutorLLM
+from src.service.infra.llm import DeterministicMockTutorLLM
 from src.service.orchestrator import FinDartChatOrchestrator
 
 

@@ -45,7 +45,9 @@ from src.service.document_overlay import (
 from src.service.document_overlay import (
     parse_uploaded_document as parse_uploaded_document_bytes,
 )
-from src.service.llm_client import ModelCallError, TutorLLMClient, build_tutor_llm
+from src.service.infra.llm import ModelCallError, TutorLLMClient, build_tutor_llm
+from src.service.infra.storage import ServiceStorage
+from src.service.infra.tracing import ServiceTracer
 from src.service.schemas import (
     CandidateTelemetry,
     ChatDiagnostics,
@@ -74,8 +76,6 @@ from src.service.schemas import (
     ThreadResponse,
     ThreadSummaryRecord,
 )
-from src.service.storage import ServiceStorage
-from src.service.tracing import ServiceTracer
 
 if TYPE_CHECKING:
     from src.service.run_manager import RunTerminalInfo

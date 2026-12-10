@@ -2076,5 +2076,531 @@ class OrchestratorGeneralAndAttributionTest(unittest.TestCase):
                 asyncio.run(orch.shutdown())
 
 
+class OrchestratorQueryGatekeeperIntegrationTest(unittest.TestCase):
+    """전단 Luna Gatekeeper 6종 판정, pending_question 재개, 폴백, 비-Luna 격리 및 진단을 검증한다."""
+
+    def _build_orch(
+        self,
+        runtime_dir: Path,
+        *,
+        tool_client: PrecisionToolClient | None = None,
+        gatekeeper_client: Any | None = None,
+        llm_client: Any | None = None,
+        tracer: Any | None = None,
+        gatekeeper_enabled: bool = True,
+    ) -> FinDartChatOrchestrator:
+        settings = ServiceSettings.load("test", env={}).model_copy(
+            update={
+                "runtime_dir": runtime_dir,
+                "tutor_llm_provider": "mock",
+                "tutor_llm_model_version": "mock-grounded-v1",
+                "rag_h5_effort": "low",
+                "rag_gatekeeper_enabled": gatekeeper_enabled,
+                "rag_gatekeeper_effort": "none",
+                "langfuse_enabled": False,
+            }
+        )
+        orch = FinDartChatOrchestrator(
+            settings,
+            docs=_sample_docs(),
+            tool_client=tool_client,
+            gatekeeper_client=gatekeeper_client,
+            llm_client=llm_client or DeterministicMockTutorLLM(emit_thinking=False),
+            tracer=tracer,
+            dense_encoder=_MockDenseEncoder(),
+            rag_cfg=_test_rag_cfg(),
+            use_dense=True,
+        )
+        orch.initialize()
+        return orch
+
+    def _make_h5_commit_client(self, calls: list[dict[str, Any]]) -> PrecisionToolClient:
+        def _transport(**kwargs: Any) -> tuple[list[dict[str, Any]], dict[str, int]]:
+            calls.append(kwargs)
+            payload = json.loads(kwargs["history"][0]["content"])
+            top_doc_id = payload["initial_candidates"][0]["doc_id"]
+            return (
+                [
+                    {
+                        "type": "function_call",
+                        "call_id": f"call_h5_{len(calls)}",
+                        "name": "commit_evidence",
+                        "arguments": json.dumps(
+                            {
+                                "evidences": [
+                                    {
+                                        "doc_id": top_doc_id,
+                                        "line_ranges": [{"start_line": 1, "end_line": 8}],
+                                        "reason": "핵심 공시 근거",
+                                    }
+                                ],
+                                "confidence": "high",
+                                "sufficiency": "sufficient",
+                                "generation_mode": "p0lock",
+                                "clarify_message": None,
+                            },
+                            ensure_ascii=False,
+                        ),
+                    }
+                ],
+                {"input_tokens": 120, "output_tokens": 40, "reasoning_tokens": 0},
+            )
+
+        return PrecisionToolClient(model="gpt-6-luna", transport=_transport)
+
+    def test_gatekeeper_six_decisions_pending_resume_and_diagnostics(self) -> None:
+        """Gatekeeper 6종 분기, pending_question 2턴 재개, routing_ms 및 luna_stage_a 기록을 검증한다."""
+        from src.rag.crag.query_gatekeeper import QueryGatekeeperClient
+
+        with TemporaryDirectory() as tmp:
+            h5_calls: list[dict[str, Any]] = []
+            gk_calls: list[dict[str, Any]] = []
+            recorded_stages: list[dict[str, Any]] = []
+            spy_llm = _CountingMockLLM()
+
+            class _SpyTraceHandle:
+                def __init__(self, trace_id: str) -> None:
+                    self.trace_id = trace_id
+                    self.langfuse_trace_url = None
+
+                def record_stage(self, name: str, **kwargs: Any) -> None:
+                    recorded_stages.append({"name": name, **kwargs})
+
+                def span(self, name: str, **kwargs: Any) -> Any:
+                    class _NoopSpan:
+                        def __enter__(self_inner) -> _NoopSpan:
+                            return self_inner
+
+                        def __exit__(self_inner, *exc: Any) -> None:
+                            return None
+
+                        def update(self_inner, **u_kwargs: Any) -> None:
+                            return None
+
+                    return _NoopSpan()
+
+                def finish(self, **kwargs: Any) -> None:
+                    return None
+
+            class _SpyTracer:
+                def start_turn_trace(self, **kwargs: Any) -> _SpyTraceHandle:
+                    return _SpyTraceHandle(f"{len(recorded_stages) + 1:032x}")
+
+                def shutdown(self) -> None:
+                    return None
+
+            def _gk_transport(**kwargs: Any) -> tuple[str, dict[str, int]]:
+                payload = json.loads(kwargs["input_text"])
+                gk_calls.append(payload)
+                q = payload["question"]
+                if "SK 히히닉스" in q:
+                    out = {
+                        "decision": "resolve",
+                        "confidence": "high",
+                        "company": "SK하이닉스",
+                        "candidates": ["SK하이닉스"],
+                        "matched_span": "SK 히히닉스",
+                        "unsupported_company_name": None,
+                        "normalized_query": "SK하이닉스 HBM 매출 비중",
+                        "pending_question": None,
+                        "user_message": None,
+                        "reason": "SK하이닉스 오타 교정",
+                    }
+                elif q == "영업이익은?":
+                    out = {
+                        "decision": "inherit_active",
+                        "confidence": "high",
+                        "company": "SK하이닉스",
+                        "candidates": [],
+                        "matched_span": None,
+                        "unsupported_company_name": None,
+                        "normalized_query": "SK하이닉스 영업이익은?",
+                        "pending_question": None,
+                        "user_message": None,
+                        "reason": "직전 활성 회사 SK하이닉스 상속",
+                    }
+                elif "HBM3E" in q:
+                    out = {
+                        "decision": "search_all",
+                        "confidence": "high",
+                        "company": None,
+                        "candidates": [],
+                        "matched_span": None,
+                        "unsupported_company_name": None,
+                        "normalized_query": None,
+                        "pending_question": None,
+                        "user_message": None,
+                        "reason": "고유 제품 키워드 전체 검색",
+                    }
+                elif q == "매출 알려줘":
+                    out = {
+                        "decision": "clarify",
+                        "confidence": "high",
+                        "company": None,
+                        "candidates": ["HMM", "SK하이닉스", "기아"],
+                        "matched_span": None,
+                        "unsupported_company_name": None,
+                        "normalized_query": None,
+                        "pending_question": "매출 알려줘",
+                        "user_message": "어느 기업의 매출을 조회할까요?",
+                        "reason": "첫 턴 회사명 누락",
+                    }
+                elif "네이버" in q:
+                    out = {
+                        "decision": "unsupported_company",
+                        "confidence": "high",
+                        "company": None,
+                        "candidates": [],
+                        "matched_span": "네이버",
+                        "unsupported_company_name": "네이버",
+                        "normalized_query": None,
+                        "pending_question": "매출 알려줘",
+                        "user_message": "현재 FinDart에는 '네이버' 공시 문서가 등록되어 있지 않습니다.",
+                        "reason": "미보유 실존 기업",
+                    }
+                else:
+                    out = {
+                        "decision": "out_of_scope",
+                        "confidence": "high",
+                        "company": None,
+                        "candidates": [],
+                        "matched_span": None,
+                        "unsupported_company_name": None,
+                        "normalized_query": None,
+                        "pending_question": None,
+                        "user_message": "기업 공시와 무관한 질문입니다. 공시 항목을 물어봐 주세요.",
+                        "reason": "일반 잡담",
+                    }
+                return json.dumps(out, ensure_ascii=False), {
+                    "input_tokens": 90,
+                    "output_tokens": 35,
+                    "reasoning_tokens": 0,
+                }
+
+            gk_client = QueryGatekeeperClient(
+                model="gpt-6-luna",
+                cache_dir=Path(tmp) / "gk_cache",
+                transport=_gk_transport,
+            )
+            orch = self._build_orch(
+                Path(tmp) / "runtime",
+                tool_client=self._make_h5_commit_client(h5_calls),
+                gatekeeper_client=gk_client,
+                llm_client=spy_llm,
+                tracer=_SpyTracer(),
+            )
+            try:
+                # 1) resolve: 오타 교정 -> query_notice(corrected), 순수 answer, 원문 question DB 보존, routing_ms & luna_stage_a
+                resp_resolve = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="SK 히히닉스 HBM 매출 비중",
+                            thread_id="thr-gk-1",
+                            profile="adaptive_crag",
+                            include_diagnostics=True,
+                        )
+                    )
+                )
+                self.assertEqual(resp_resolve.status, "sufficient")
+                self.assertIsNotNone(resp_resolve.query_notice)
+                assert resp_resolve.query_notice is not None
+                self.assertEqual(resp_resolve.query_notice.kind, "corrected")
+                self.assertEqual(resp_resolve.query_notice.original_text, "SK 히히닉스")
+                self.assertEqual(resp_resolve.query_notice.resolved_label, "SK하이닉스")
+                self.assertNotIn("보정해", resp_resolve.answer)
+                self.assertIsNotNone(resp_resolve.diagnostics)
+                assert resp_resolve.diagnostics is not None
+                bd = resp_resolve.diagnostics.latency_breakdown
+                self.assertIsNotNone(bd.routing_ms)
+                assert bd.routing_ms is not None and bd.retrieval_ms is not None
+                self.assertGreaterEqual(bd.routing_ms, 0.0)
+                self.assertLessEqual(bd.routing_ms, bd.retrieval_ms)
+                # H5에 전달된 질문은 정규화된 normalized_query여야 한다.
+                h5_input = json.loads(h5_calls[-1]["history"][0]["content"])
+                self.assertEqual(h5_input["question"], "SK하이닉스 HBM 매출 비중")
+                # DB에는 사용자 원문 질문과 query_notice가 그대로 보존되어야 한다.
+                saved_thread = orch.storage.get_thread("thr-gk-1")
+                self.assertIsNotNone(saved_thread)
+                assert saved_thread is not None
+                self.assertEqual(saved_thread["turns"][0]["question"], "SK 히히닉스 HBM 매출 비중")
+                self.assertEqual(
+                    saved_thread["turns"][0]["query_notice"]["resolved_label"], "SK하이닉스"
+                )
+                # Langfuse luna_stage_a 스팬 기록 검증
+                stage_a = [s for s in recorded_stages if s["name"] == "luna_stage_a"]
+                self.assertGreaterEqual(len(stage_a), 1)
+                self.assertEqual(stage_a[-1]["output"]["decision"], "resolve")
+                self.assertEqual(stage_a[-1]["usage_details"]["input"], 90)
+                self.assertEqual(stage_a[-1]["usage_details"]["output"], 35)
+
+                # 2) inherit_active: 직전 활성 회사(SK하이닉스) 상속
+                resp_inherit = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="영업이익은?",
+                            thread_id="thr-gk-1",
+                            profile="adaptive_crag",
+                        )
+                    )
+                )
+                self.assertEqual(resp_inherit.status, "sufficient")
+                self.assertIsNotNone(resp_inherit.query_notice)
+                assert resp_inherit.query_notice is not None
+                self.assertEqual(resp_inherit.query_notice.kind, "inherited")
+                self.assertEqual(resp_inherit.query_notice.resolved_label, "SK하이닉스")
+
+                # 3) out_of_scope: 검색·H5·14B 미실행 즉시 general 단락 + 직전 활성 회사 슬롯 보존
+                h5_before_oos = len(h5_calls)
+                llm_before_oos = spy_llm.call_count
+                resp_oos = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="오늘 점심 뭐 먹을까?",
+                            thread_id="thr-gk-1",
+                            profile="adaptive_crag",
+                        )
+                    )
+                )
+                self.assertEqual(resp_oos.status, "general")
+                self.assertEqual(resp_oos.sources, [])
+                self.assertEqual(len(h5_calls), h5_before_oos)
+                self.assertEqual(spy_llm.call_count, llm_before_oos)
+                slot_after_oos = orch.storage.get_thread("thr-gk-1")
+                assert slot_after_oos is not None
+                self.assertEqual(slot_after_oos["slot_state"]["plan"]["company"], "SK하이닉스")
+
+                # 4) search_all: 고유 키워드 전체 검색
+                resp_all = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="HBM3E 매출 비중",
+                            thread_id="thr-gk-all",
+                            profile="adaptive_crag",
+                        )
+                    )
+                )
+                self.assertEqual(resp_all.status, "sufficient")
+                self.assertIsNone(resp_all.query_notice)
+
+                # 5) clarify -> pending_question 저장 + clarification_options -> 2턴 회사 선택 시 Gatekeeper 0콜 자동 재개
+                llm_before_clarify = spy_llm.call_count
+                resp_clarify = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="매출 알려줘",
+                            thread_id="thr-gk-clarify",
+                            profile="adaptive_crag",
+                        )
+                    )
+                )
+                self.assertEqual(resp_clarify.status, "clarify")
+                self.assertEqual(spy_llm.call_count, llm_before_clarify)
+                self.assertEqual(
+                    [opt.value for opt in resp_clarify.clarification_options],
+                    ["HMM", "SK하이닉스", "기아"],
+                )
+                thr_clarify = orch.storage.get_thread("thr-gk-clarify")
+                assert thr_clarify is not None
+                self.assertEqual(thr_clarify["slot_state"].get("pending_question"), "매출 알려줘")
+                self.assertEqual(
+                    thr_clarify["slot_state"].get("pending_candidates"),
+                    ["HMM", "SK하이닉스", "기아"],
+                )
+
+                gk_before_resume = len(gk_calls)
+                resp_resumed = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="HMM",
+                            thread_id="thr-gk-clarify",
+                            profile="adaptive_crag",
+                        )
+                    )
+                )
+                self.assertEqual(len(gk_calls), gk_before_resume)
+                self.assertEqual(resp_resumed.status, "sufficient")
+                self.assertEqual(resp_resumed.sources[0].document_id, "doc_hmm_1")
+                thr_after_resume = orch.storage.get_thread("thr-gk-clarify")
+                assert thr_after_resume is not None
+                self.assertNotIn("pending_question", thr_after_resume["slot_state"])
+                self.assertNotIn("pending_candidates", thr_after_resume["slot_state"])
+
+                # 6) unsupported_company -> evidence_insufficient + 지원 기업 요약 + clarification_options + 정제 pending_question -> 2턴 재개
+                llm_before_unsup = spy_llm.call_count
+                resp_unsup = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="네이버 매출 알려줘",
+                            thread_id="thr-gk-unsup",
+                            profile="adaptive_crag",
+                        )
+                    )
+                )
+                self.assertEqual(resp_unsup.status, "evidence_insufficient")
+                self.assertEqual(spy_llm.call_count, llm_before_unsup)
+                self.assertIn("네이버", resp_unsup.answer)
+                self.assertIn("HMM", resp_unsup.answer)
+                self.assertGreaterEqual(len(resp_unsup.clarification_options), 4)
+                self.assertLessEqual(len(resp_unsup.clarification_options), 12)
+                thr_unsup = orch.storage.get_thread("thr-gk-unsup")
+                assert thr_unsup is not None
+                self.assertEqual(thr_unsup["slot_state"].get("pending_question"), "매출 알려줘")
+
+                gk_before_unsup_resume = len(gk_calls)
+                resp_unsup_resume = asyncio.run(
+                    orch.chat(
+                        ChatRequest(
+                            question="기아",
+                            thread_id="thr-gk-unsup",
+                            profile="adaptive_crag",
+                        )
+                    )
+                )
+                self.assertEqual(len(gk_calls), gk_before_unsup_resume)
+                self.assertEqual(resp_unsup_resume.status, "sufficient")
+                self.assertEqual(resp_unsup_resume.sources[0].document_id, "doc_kia_4")
+            finally:
+                asyncio.run(orch.shutdown())
+
+    def test_gatekeeper_fallback_non_luna_isolation_and_stale_slot_sanitize(self) -> None:
+        """Gatekeeper 장애/키 부재 폴백, hybrid_no_luna/bm25_top3 Luna 0회+Layer1 공유, stale 대기 슬롯 정화를 검증한다."""
+        from src.rag.crag.query_gatekeeper import QueryGatekeeperClient
+        from src.service.chat.memory import sanitize_slot_state_for_snapshot
+
+        with TemporaryDirectory() as tmp:
+            h5_calls: list[dict[str, Any]] = []
+            gk_call_count = 0
+
+            def _failing_gk(**kwargs: Any) -> tuple[str, dict[str, int]]:
+                nonlocal gk_call_count
+                gk_call_count += 1
+                raise TimeoutError("gatekeeper timeout")
+
+            # 1) Gatekeeper 예외 시 기존 규칙 라우터 무손실 폴백
+            orch_fail = self._build_orch(
+                Path(tmp) / "runtime_fail",
+                tool_client=self._make_h5_commit_client(h5_calls),
+                gatekeeper_client=QueryGatekeeperClient(model="gpt-6-luna", transport=_failing_gk),
+            )
+            try:
+                resp_fb = asyncio.run(
+                    orch_fail.chat(
+                        ChatRequest(
+                            question="SK 매출액 알려줘",
+                            thread_id="thr-gk-fb",
+                            profile="adaptive_crag",
+                            include_diagnostics=True,
+                        )
+                    )
+                )
+                self.assertEqual(resp_fb.status, "clarify")
+                self.assertIsNotNone(resp_fb.diagnostics)
+                assert resp_fb.diagnostics is not None
+                self.assertTrue(resp_fb.diagnostics.fallback_used)
+                self.assertIn(
+                    "gatekeeper_fallback:TimeoutError", resp_fb.diagnostics.fallback_reason or ""
+                )
+                self.assertEqual(
+                    sorted(opt.value for opt in resp_fb.clarification_options),
+                    ["SK텔레콤", "SK하이닉스"],
+                )
+
+                # 2) hybrid_no_luna / bm25_top3는 외부 Luna(Gatekeeper/H5) 0회 계약 + Layer 1 공백 정규화 공유
+                gk_before = gk_call_count
+                h5_before = len(h5_calls)
+                for prof in ("hybrid_no_luna", "bm25_top3"):
+                    resp_non_luna = asyncio.run(
+                        orch_fail.chat(
+                            ChatRequest(
+                                question="SK 하이닉스 HBM 매출 비중",
+                                thread_id=f"thr-{prof}",
+                                profile=prof,
+                            )
+                        )
+                    )
+                    self.assertEqual(resp_non_luna.status, "sufficient")
+                    self.assertEqual(resp_non_luna.sources[0].document_id, "doc_skh_3")
+                # 미확정 질의에서도 hybrid_no_luna / bm25_top3는 Gatekeeper를 절대 호출하지 않아야 한다.
+                asyncio.run(
+                    orch_fail.chat(
+                        ChatRequest(
+                            question="매출 알려줘",
+                            thread_id="thr-hybrid-no-gk",
+                            profile="hybrid_no_luna",
+                        )
+                    )
+                )
+                asyncio.run(
+                    orch_fail.chat(
+                        ChatRequest(
+                            question="매출 알려줘",
+                            thread_id="thr-bm25-no-gk",
+                            profile="bm25_top3",
+                        )
+                    )
+                )
+                self.assertEqual(gk_call_count, gk_before)
+                self.assertEqual(len(h5_calls), h5_before)
+
+                # 3) sanitize_slot_state_for_snapshot: 삭제/미존재 기업 후보 제거 및 전부 소실 시 대기 상태 정화
+                assert orch_fail.overlay_engine is not None
+                snap = orch_fail.overlay_engine.snapshot
+                sanitized_partial = sanitize_slot_state_for_snapshot(
+                    {
+                        "corpus_rev": snap.corpus_rev,
+                        "pending_question": "매출 알려줘",
+                        "pending_candidates": ["삭제기업", "HMM"],
+                        "pending_confirmation": "삭제기업",
+                    },
+                    snap,
+                )
+                self.assertEqual(sanitized_partial.get("pending_candidates"), ["HMM"])
+                self.assertEqual(sanitized_partial.get("pending_question"), "매출 알려줘")
+                self.assertNotIn("pending_confirmation", sanitized_partial)
+
+                sanitized_empty = sanitize_slot_state_for_snapshot(
+                    {
+                        "corpus_rev": snap.corpus_rev,
+                        "pending_question": "매출 알려줘",
+                        "pending_candidates": ["삭제기업A", "삭제기업B"],
+                        "pending_confirmation": "삭제기업A",
+                    },
+                    snap,
+                )
+                self.assertNotIn("pending_candidates", sanitized_empty)
+                self.assertNotIn("pending_question", sanitized_empty)
+                self.assertNotIn("pending_confirmation", sanitized_empty)
+            finally:
+                asyncio.run(orch_fail.shutdown())
+
+            # 4) API 키 부재(gatekeeper_client=None) + gatekeeper_enabled=True 시 규칙 폴백 기록
+            orch_nokey = self._build_orch(
+                Path(tmp) / "runtime_nokey",
+                tool_client=self._make_h5_commit_client(h5_calls),
+                gatekeeper_client=None,
+                gatekeeper_enabled=True,
+            )
+            try:
+                resp_nokey = asyncio.run(
+                    orch_nokey.chat(
+                        ChatRequest(
+                            question="SK 매출액 알려줘",
+                            thread_id="thr-gk-nokey",
+                            profile="adaptive_crag",
+                            include_diagnostics=True,
+                        )
+                    )
+                )
+                self.assertEqual(resp_nokey.status, "clarify")
+                self.assertIsNotNone(resp_nokey.diagnostics)
+                assert resp_nokey.diagnostics is not None
+                self.assertTrue(resp_nokey.diagnostics.fallback_used)
+                self.assertEqual(
+                    resp_nokey.diagnostics.fallback_reason, "gatekeeper_fallback:missing_api_key"
+                )
+            finally:
+                asyncio.run(orch_nokey.shutdown())
+
+
 if __name__ == "__main__":
     unittest.main()

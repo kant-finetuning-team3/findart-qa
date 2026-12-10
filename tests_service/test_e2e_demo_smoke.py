@@ -152,6 +152,12 @@ class _LocalMockTutorServer:
                         "<think>공시 본문에 배당성향 수치가 없음</think>",
                         "문서에 근거가 없습니다.",
                     ]
+                elif "삼성전자" in user_text:
+                    chunks = [
+                        "<think>삼성전자 사업보고서 연결 매출 확인</think>",
+                        "삼성전자의 2024년 연결 매출액은 ",
+                        "300,870,903백만원입니다.",
+                    ]
                 elif "생산실적" in user_text:
                     chunks = [
                         "<think>기아 사업보고서 생산실적 확인</think>",
@@ -302,6 +308,8 @@ class E2EDemoSmokeTests(unittest.TestCase):
         require_debug_pin: bool = False,
         debug_pin: str | None = "2026",
         docs: list[dict[str, Any]] | None = None,
+        gatekeeper_client: Any | None = None,
+        tool_client: Any | None = None,
     ) -> Any:
         """로컬 모의 튜터 서버와 정적 SPA 디렉터리에 연결된 FastAPI 앱을 생성한다."""
         settings = ServiceSettings.load("test", env={}).model_copy(
@@ -326,6 +334,8 @@ class E2EDemoSmokeTests(unittest.TestCase):
         orchestrator = FinDartChatOrchestrator(
             settings,
             docs=docs if docs is not None else _sample_e2e_docs(),
+            tool_client=tool_client,
+            gatekeeper_client=gatekeeper_client,
         )
         return create_app(settings=settings, orchestrator=orchestrator, auto_initialize=True)
 
@@ -2055,6 +2065,239 @@ class E2EDemoSmokeTests(unittest.TestCase):
                             )
                         finally:
                             mobile_dark_ctx.close()
+                    finally:
+                        browser.close()
+            finally:
+                server.should_exit = True
+                server_thread.join(timeout=5.0)
+
+    def test_playwright_query_guardrails_clarify_typo_unsupported_smoke(self) -> None:
+        """모킹된 Gatekeeper 기반 되묻기 칩 2턴 재개, 오타 교정 queryNotice 복원, 미보유 기업 칩 노출을 Playwright로 검증한다."""
+        _ensure_playwright_or_skip(
+            self,
+            "Playwright 파이썬 패키지가 설치되지 않아 질의 가드레일 브라우저 스모크를 건너뜁니다.",
+        )
+        from playwright.sync_api import sync_playwright  # type: ignore[import-not-found]
+
+        from src.rag.crag.precision_graph import PrecisionToolClient
+        from src.rag.crag.query_gatekeeper import QueryGatekeeperClient
+
+        guardrail_docs = [
+            *_sample_e2e_docs(),
+            {
+                "document_id": "doc_samsung_e2e_3",
+                "text": (
+                    "## 1. 연결 재무제표 요약\n"
+                    "(단위 : 백만원)\n"
+                    "| 항목 | 2024년 |\n"
+                    "| --- | ---: |\n"
+                    "| 매출액 | 300,870,903 |\n"
+                ),
+                "source_references": [
+                    {"source_doc_id": 4001, "company": "삼성전자", "doc_type": "사업보고서"}
+                ],
+            },
+        ]
+
+        def _mock_gk_transport(**kwargs: Any) -> tuple[str, dict[str, int]]:
+            payload = json.loads(kwargs["input_text"])
+            q = str(payload.get("question", ""))
+            if q == "매출 알려줘":
+                out = {
+                    "decision": "clarify",
+                    "confidence": "high",
+                    "company": None,
+                    "candidates": ["HMM", "기아", "삼성전자"],
+                    "matched_span": None,
+                    "unsupported_company_name": None,
+                    "normalized_query": None,
+                    "pending_question": "매출 알려줘",
+                    "user_message": "어느 기업의 매출을 조회할까요?",
+                    "reason": "회사명 누락 되묻기",
+                }
+            elif "심숭전자" in q:
+                out = {
+                    "decision": "resolve",
+                    "confidence": "high",
+                    "company": "삼성전자",
+                    "candidates": ["삼성전자"],
+                    "matched_span": "심숭전자",
+                    "unsupported_company_name": None,
+                    "normalized_query": "삼성전자 매출 알려줘",
+                    "pending_question": None,
+                    "user_message": None,
+                    "reason": "삼성전자 오타 자동 교정",
+                }
+            elif "네이버" in q:
+                out = {
+                    "decision": "unsupported_company",
+                    "confidence": "high",
+                    "company": None,
+                    "candidates": [],
+                    "matched_span": "네이버",
+                    "unsupported_company_name": "네이버",
+                    "normalized_query": None,
+                    "pending_question": "매출 알려줘",
+                    "user_message": "현재 FinDart에는 '네이버' 공시 문서가 등록되어 있지 않습니다.",
+                    "reason": "미보유 실존 기업",
+                }
+            else:
+                out = {
+                    "decision": "search_all",
+                    "confidence": "high",
+                    "company": None,
+                    "candidates": [],
+                    "matched_span": None,
+                    "unsupported_company_name": None,
+                    "normalized_query": None,
+                    "pending_question": None,
+                    "user_message": None,
+                    "reason": "기본 전체 검색",
+                }
+            return json.dumps(out, ensure_ascii=False), {
+                "input_tokens": 80,
+                "output_tokens": 30,
+                "reasoning_tokens": 0,
+            }
+
+        def _mock_h5_transport(**kwargs: Any) -> tuple[list[dict[str, Any]], dict[str, int]]:
+            payload = json.loads(kwargs["history"][0]["content"])
+            top_doc_id = payload["initial_candidates"][0]["doc_id"]
+            return (
+                [
+                    {
+                        "type": "function_call",
+                        "call_id": "call_h5_e2e",
+                        "name": "commit_evidence",
+                        "arguments": json.dumps(
+                            {
+                                "evidences": [
+                                    {
+                                        "doc_id": top_doc_id,
+                                        "line_ranges": [{"start_line": 1, "end_line": 8}],
+                                        "reason": "핵심 공시 근거",
+                                    }
+                                ],
+                                "confidence": "high",
+                                "sufficiency": "sufficient",
+                                "generation_mode": "p0lock",
+                                "clarify_message": None,
+                            },
+                            ensure_ascii=False,
+                        ),
+                    }
+                ],
+                {"input_tokens": 100, "output_tokens": 35, "reasoning_tokens": 0},
+            )
+
+        with TemporaryDirectory() as tmp_raw, _LocalMockTutorServer() as mock_tutor:
+            tmp_dir = Path(tmp_raw)
+            gk_client = QueryGatekeeperClient(
+                model="gpt-6-luna",
+                cache_dir=tmp_dir / "gk_cache",
+                transport=_mock_gk_transport,
+            )
+            tool_client = PrecisionToolClient(
+                model="gpt-6-luna",
+                cache_dir=tmp_dir / "h5_cache",
+                transport=_mock_h5_transport,
+            )
+            app = self._build_app(
+                tmp_dir,
+                mock_tutor.base_url,
+                docs=guardrail_docs,
+                gatekeeper_client=gk_client,
+                tool_client=tool_client,
+            )
+            port = _pick_free_port()
+            config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
+            server = uvicorn.Server(config)
+            server_thread = threading.Thread(target=server.run, daemon=True)
+            server_thread.start()
+            try:
+                deadline = time.time() + 10.0
+                while not server.started and time.time() < deadline:
+                    time.sleep(0.05)
+                self.assertTrue(server.started, "uvicorn 테스트 서버 기동 시간 초과")
+
+                with sync_playwright() as p:
+                    browser = _launch_chromium_or_skip(self, p)
+                    try:
+                        page = browser.new_page(viewport={"width": 1440, "height": 900})
+                        console_errors: list[str] = []
+                        page_errors: list[str] = []
+                        page.on(
+                            "console",
+                            lambda msg: (
+                                console_errors.append(msg.text) if msg.type == "error" else None
+                            ),
+                        )
+                        page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+                        page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle")
+
+                        # 1. '매출 알려줘' 되묻기 -> 후보 칩 클릭 -> 2턴 자동 재개
+                        textarea = page.locator("textarea").first
+                        textarea.fill("매출 알려줘")
+                        textarea.press("Enter")
+
+                        chips_group = page.locator("[data-rag-clarification-options]")
+                        chips_group.wait_for(state="visible", timeout=10000)
+                        page.wait_for_function(
+                            "() => document.body.innerText.includes('어느 기업의 매출을 조회할까요?')",
+                            timeout=10000,
+                        )
+                        hmm_chip = chips_group.get_by_role("button", name="HMM")
+                        hmm_chip.wait_for(state="visible", timeout=5000)
+                        hmm_chip.click()
+
+                        page.wait_for_function(
+                            "() => document.body.innerText.includes('10,147,727')",
+                            timeout=10000,
+                        )
+                        # 2턴 완료 후 과거 1턴의 되묻기 칩은 더 이상 표시되지 않아야 한다.
+                        self.assertEqual(
+                            page.locator("[data-rag-clarification-options]").count(), 0
+                        )
+
+                        # 2. '심숭전자 매출 알려줘' 자동 교정 -> queryNotice 표시 및 새로고침 복원
+                        textarea.fill("심숭전자 매출 알려줘")
+                        textarea.press("Enter")
+
+                        notice_bar = page.locator('[data-rag-query-notice="corrected"]')
+                        notice_bar.wait_for(state="visible", timeout=10000)
+                        self.assertIn("삼성전자", notice_bar.inner_text())
+                        page.wait_for_function(
+                            "() => document.body.innerText.includes('300,870,903')",
+                            timeout=10000,
+                        )
+
+                        # 새로고침 후 SQLite 스레드에서 queryNotice와 답변이 그대로 복원되는지 확인
+                        page.reload(wait_until="networkidle")
+                        reloaded_notice = page.locator('[data-rag-query-notice="corrected"]')
+                        reloaded_notice.wait_for(state="visible", timeout=10000)
+                        self.assertIn("삼성전자", reloaded_notice.inner_text())
+                        page.wait_for_function(
+                            "() => document.body.innerText.includes('300,870,903')",
+                            timeout=10000,
+                        )
+
+                        # 3. '네이버 매출 알려줘' 미보유 기업 안내 및 지원 기업 후보 칩 노출
+                        textarea = page.locator("textarea").first
+                        textarea.fill("네이버 매출 알려줘")
+                        textarea.press("Enter")
+
+                        unsupported_chips = page.locator("[data-rag-clarification-options]")
+                        unsupported_chips.wait_for(state="visible", timeout=10000)
+                        page.wait_for_function(
+                            "() => document.body.innerText.includes('네이버') "
+                            "&& document.body.innerText.includes('등록되어 있지 않습니다')",
+                            timeout=10000,
+                        )
+                        self.assertGreaterEqual(unsupported_chips.get_by_role("button").count(), 2)
+
+                        self.assertEqual(console_errors, [], f"콘솔 오류 발생: {console_errors}")
+                        self.assertEqual(page_errors, [], f"페이지 예외 발생: {page_errors}")
                     finally:
                         browser.close()
             finally:

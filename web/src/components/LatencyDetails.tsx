@@ -16,6 +16,7 @@ export function LatencyDetails({
   totalMs: number | null;
 }) {
   const total = measured(totalMs);
+  const routing = measured(breakdown.routing_ms);
   const retrieval = measured(breakdown.retrieval_ms);
   const luna = measured(breakdown.luna_ms);
   const generation = measured(breakdown.generation_ms);
@@ -61,9 +62,10 @@ export function LatencyDetails({
       <ul className="mt-1 space-y-1 border-t border-slate-200 pt-1 text-[11.5px] leading-snug text-slate-800 dark:border-[#243242] dark:text-[#e6edf3]">
         <li>
           {row("검색", retrieval, true)}
-          {luna !== null ? (
-            <ul className="ml-1 border-l border-slate-300 pl-2 text-slate-600 dark:border-[#334457] dark:text-[#94a3b8]">
-              <li>{row("Luna", luna)}</li>
+          {routing !== null || luna !== null ? (
+            <ul className="ml-1 space-y-1 border-l border-slate-300 pl-2 text-slate-600 dark:border-[#334457] dark:text-[#94a3b8]">
+              {routing !== null ? <li>{row("질의 분석(라우팅)", routing)}</li> : null}
+              {luna !== null ? <li>{row("Luna", luna)}</li> : null}
             </ul>
           ) : null}
         </li>

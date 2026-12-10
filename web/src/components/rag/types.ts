@@ -297,6 +297,21 @@ export type RagRunStreamErrorCode =
   | "http"
   | "invalid_response";
 
+export type RagQueryNoticeKind = "corrected" | "inherited" | "info";
+
+export interface RagQueryNotice {
+  kind: RagQueryNoticeKind;
+  text: string;
+  originalText?: string;
+  resolvedLabel?: string;
+}
+
+export interface RagClarificationOption {
+  label: string;
+  value: string;
+  description?: string;
+}
+
 export interface RagChatTurn {
   id: string;
   question: string;
@@ -307,6 +322,8 @@ export interface RagChatTurn {
   progressText?: string;
   citations: RagCitation[];
   escalation: RagEscalation | null;
+  queryNotice?: RagQueryNotice | null;
+  clarificationOptions?: RagClarificationOption[];
   errorCode?: string | null;
   errorMessage?: string;
   feedbackGiven?: "helpful" | "needs_improvement";

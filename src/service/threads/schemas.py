@@ -6,7 +6,14 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from src.service.chat.schemas import ChatDiagnostics, ChatStatus, RagProfile, SourceCitation
+from src.service.chat.schemas import (
+    ChatDiagnostics,
+    ChatStatus,
+    ClarificationOption,
+    QueryNotice,
+    RagProfile,
+    SourceCitation,
+)
 from src.service.feedback.schemas import FeedbackRating
 
 
@@ -47,6 +54,8 @@ class ThreadTurnRecord(BaseModel):
     error_code: str | None = None
     error_message: str | None = None
     feedback_rating: FeedbackRating | None = None
+    query_notice: QueryNotice | None = None
+    clarification_options: list[ClarificationOption] = Field(default_factory=list)
     created_at: str
 
 

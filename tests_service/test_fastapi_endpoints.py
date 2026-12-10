@@ -1056,6 +1056,231 @@ class FastAPIEndpointsTests(unittest.TestCase):
                 self.assertIn("httponly", set_cookie)
                 self.assertIn("samesite=lax", set_cookie)
 
+    def test_sqlite_migration_and_thread_guardrail_fields_roundtrip(self) -> None:
+        """구 SQLite DB 무손실 ALTER TABLE 마이그레이션 및 GET /threads/{id}의 query_notice·clarification_options 복원을 검증한다."""
+        import sqlite3
+
+        from src.rag.crag.precision_graph import PrecisionToolClient
+        from src.rag.crag.query_gatekeeper import QueryGatekeeperClient
+
+        with TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            runtime_dir = tmp_path / "runtime"
+            runtime_dir.mkdir(parents=True, exist_ok=True)
+            db_path = runtime_dir / "service.sqlite3"
+
+            # 1) 구 스키마(query_notice_json, clarification_options_json 없음) DB 사전 생성
+            conn = sqlite3.connect(str(db_path))
+            conn.executescript(
+                """
+                CREATE TABLE threads (
+                    thread_id TEXT PRIMARY KEY,
+                    owner_token_hash TEXT NOT NULL,
+                    title TEXT NOT NULL DEFAULT '',
+                    slot_state_json TEXT NOT NULL DEFAULT '{}',
+                    turn_history_json TEXT NOT NULL DEFAULT '[]',
+                    turn_summaries_json TEXT NOT NULL DEFAULT '[]',
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL,
+                    expires_at REAL NOT NULL
+                );
+                CREATE TABLE thread_turns (
+                    turn_id TEXT PRIMARY KEY,
+                    thread_id TEXT NOT NULL,
+                    turn_index INTEGER NOT NULL,
+                    question TEXT NOT NULL,
+                    answer TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'sufficient',
+                    run_id TEXT,
+                    is_running INTEGER NOT NULL DEFAULT 0,
+                    cancelled INTEGER NOT NULL DEFAULT 0,
+                    trace_id TEXT NOT NULL DEFAULT '',
+                    profile TEXT NOT NULL DEFAULT 'adaptive_crag',
+                    sources_json TEXT NOT NULL DEFAULT '[]',
+                    model_version TEXT,
+                    latency_ms REAL,
+                    error_code TEXT,
+                    error_message TEXT,
+                    feedback_rating TEXT,
+                    diagnostics_json TEXT,
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL
+                );
+                INSERT INTO threads VALUES (
+                    'legacy-thr', 'legacy-owner', '구 스레드', '{}', '[]', '[]',
+                    1700000000.0, 1700000000.0, 9999999999.0
+                );
+                INSERT INTO thread_turns VALUES (
+                    'legacy-turn-1', 'legacy-thr', 1, 'HMM 매출액', '10조원', 'sufficient',
+                    NULL, 0, 0, 'trace-legacy', 'adaptive_crag', '[]', 'mock', 120.0,
+                    NULL, NULL, NULL, NULL, 1700000000.0, 1700000000.0
+                );
+                """
+            )
+            conn.commit()
+            conn.close()
+
+            def _gk_transport(**kwargs: Any) -> tuple[str, dict[str, int]]:
+                payload = json.loads(kwargs["input_text"])
+                if payload["question"] == "매출 알려줘":
+                    out = {
+                        "decision": "clarify",
+                        "confidence": "high",
+                        "company": None,
+                        "candidates": ["HMM", "기아"],
+                        "matched_span": None,
+                        "unsupported_company_name": None,
+                        "normalized_query": None,
+                        "pending_question": "매출 알려줘",
+                        "user_message": "어느 기업의 매출을 조회할까요?",
+                        "reason": "회사 누락",
+                    }
+                else:
+                    out = {
+                        "decision": "resolve",
+                        "confidence": "high",
+                        "company": "기아",
+                        "candidates": ["기아"],
+                        "matched_span": "기야",
+                        "unsupported_company_name": None,
+                        "normalized_query": "기아 2024년 글로벌 총 생산실적",
+                        "pending_question": None,
+                        "user_message": None,
+                        "reason": "오타 교정",
+                    }
+                return json.dumps(out, ensure_ascii=False), {
+                    "input_tokens": 50,
+                    "output_tokens": 20,
+                    "reasoning_tokens": 0,
+                }
+
+            def _h5_transport(**kwargs: Any) -> tuple[list[dict[str, Any]], dict[str, int]]:
+                payload = json.loads(kwargs["history"][0]["content"])
+                doc_id = payload["initial_candidates"][0]["doc_id"]
+                return (
+                    [
+                        {
+                            "type": "function_call",
+                            "call_id": "call_1",
+                            "name": "commit_evidence",
+                            "arguments": json.dumps(
+                                {
+                                    "evidences": [
+                                        {
+                                            "doc_id": doc_id,
+                                            "line_ranges": [{"start_line": 1, "end_line": 6}],
+                                            "reason": "근거",
+                                        }
+                                    ],
+                                    "confidence": "high",
+                                    "sufficiency": "sufficient",
+                                    "generation_mode": "p0lock",
+                                    "clarify_message": None,
+                                },
+                                ensure_ascii=False,
+                            ),
+                        }
+                    ],
+                    {"input_tokens": 80, "output_tokens": 20, "reasoning_tokens": 0},
+                )
+
+            settings = self._build_settings(tmp_path).model_copy(
+                update={"rag_gatekeeper_enabled": True}
+            )
+            orch = FinDartChatOrchestrator(
+                settings,
+                docs=_sample_docs(),
+                tool_client=PrecisionToolClient(model="gpt-6-luna", transport=_h5_transport),
+                gatekeeper_client=QueryGatekeeperClient(
+                    model="gpt-6-luna", transport=_gk_transport
+                ),
+                llm_client=DeterministicMockTutorLLM(model_version="mock-ep-v1"),
+                use_dense=False,
+            )
+            orch.initialize()
+
+            # 구 DB 데이터가 무손실 유지되고 신규 컬럼이 추가되어야 한다.
+            legacy_loaded = orch.storage.get_thread("legacy-thr", owner_token_hash="legacy-owner")
+            self.assertIsNotNone(legacy_loaded)
+            assert legacy_loaded is not None
+            self.assertEqual(legacy_loaded["turns"][0]["answer"], "10조원")
+            self.assertIsNone(legacy_loaded["turns"][0]["query_notice"])
+            self.assertEqual(legacy_loaded["turns"][0]["clarification_options"], [])
+
+            app = create_app(settings=settings, orchestrator=orch, auto_initialize=True)
+            with TestClient(app) as client:
+                # 2) SSE /api/v1/chat/stream으로 clarify -> clarification_options 반환 & GET /threads/{id} 복원
+                with client.stream(
+                    "POST",
+                    "/api/v1/chat/stream",
+                    json={"question": "매출 알려줘", "profile": "adaptive_crag"},
+                ) as stream_resp:
+                    self.assertEqual(stream_resp.status_code, 200)
+                    raw_sse = "".join(stream_resp.iter_text())
+                parsed_events = _parse_sse_events(raw_sse)
+                done_clarify = next(ev[1] for ev in parsed_events if ev[0] == "done")
+                thread_id = done_clarify["thread_id"]
+                self.assertEqual(done_clarify["status"], "clarify")
+                self.assertEqual(
+                    [o["value"] for o in done_clarify["clarification_options"]],
+                    ["HMM", "기아"],
+                )
+
+                # 3) 같은 스레드에서 오타 교정 질의 -> query_notice 반환 & GET /threads/{id} 복원
+                resp_corr = client.post(
+                    "/api/v1/chat",
+                    json={
+                        "question": "기야 2024년 글로벌 총 생산실적",
+                        "thread_id": thread_id,
+                        "profile": "adaptive_crag",
+                    },
+                )
+                self.assertEqual(resp_corr.status_code, 200)
+                corr_body = resp_corr.json()
+                self.assertEqual(corr_body["status"], "sufficient")
+                self.assertEqual(corr_body["query_notice"]["kind"], "corrected")
+                self.assertEqual(corr_body["query_notice"]["resolved_label"], "기아")
+
+                # 4) GET /api/v1/threads/{thread_id} 새로고침 복원 확인
+                thr_resp = client.get(f"/api/v1/threads/{thread_id}")
+                self.assertEqual(thr_resp.status_code, 200)
+                turns = thr_resp.json()["turns"]
+                self.assertEqual(len(turns), 2)
+                self.assertEqual(
+                    [o["value"] for o in turns[0]["clarification_options"]],
+                    ["HMM", "기아"],
+                )
+                self.assertIsNone(turns[0]["query_notice"])
+                self.assertEqual(turns[1]["question"], "기야 2024년 글로벌 총 생산실적")
+                self.assertEqual(turns[1]["query_notice"]["kind"], "corrected")
+                self.assertEqual(turns[1]["clarification_options"], [])
+
+                # 5) 취소된 턴은 기존 슬롯·이력·진단·가드레일 메타를 오염시키지 않아야 한다.
+                before_slot = thr_resp.json()["slot_state"]
+                owner_hash = orch.storage._conn.execute(
+                    "SELECT owner_token_hash FROM threads WHERE thread_id = ?",
+                    (thread_id,),
+                ).fetchone()["owner_token_hash"]
+                started_cancel = orch.storage.start_turn(
+                    thread_id,
+                    owner_token_hash=owner_hash,
+                    question="중단될 질문",
+                    profile="adaptive_crag",
+                    is_running=True,
+                )
+                orch.storage.finalize_turn(
+                    thread_id,
+                    started_cancel["turn_id"],
+                    owner_token_hash=owner_hash,
+                    answer="부분",
+                    status="sufficient",
+                    cancelled=True,
+                )
+                after_cancel = client.get(f"/api/v1/threads/{thread_id}").json()
+                self.assertEqual(after_cancel["slot_state"], before_slot)
+                self.assertIsNone(after_cancel["turns"][2]["query_notice"])
+                self.assertEqual(after_cancel["turns"][2]["clarification_options"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -97,6 +97,7 @@ class PrecisionState(TypedDict, total=False):
     run_options: dict[str, Any]
     slot_state: dict[str, Any]
     corpus_rev: int
+    precomputed_plan: dict[str, Any] | None
 
     routing_plan: dict[str, Any]
     search_result: dict[str, Any]
@@ -319,14 +320,18 @@ class PrecisionSpanWorkflow:
         return wf.compile()
 
     def _node_route(self, state: PrecisionState) -> dict[str, Any]:
-        mode = state.get("mode", "batch_eval")
-        plan = route_query(
-            state["question"],
-            state.get("slot_state") or {},
-            self.catalog,
-            self.cfg,
-            mode=mode,
-        )
+        precomputed = state.get("precomputed_plan")
+        if isinstance(precomputed, dict) and precomputed:
+            plan = dict(precomputed)
+        else:
+            mode = state.get("mode", "batch_eval")
+            plan = route_query(
+                state["question"],
+                state.get("slot_state") or {},
+                self.catalog,
+                self.cfg,
+                mode=mode,
+            )
         opts = state.get("run_options") or {}
         max_steps = max(1, min(int(opts.get("max_steps", 3)), 3))
         return {
@@ -772,6 +777,7 @@ class PrecisionSpanWorkflow:
         thread_id: str = "batch",
         slot_state: dict[str, Any] | None = None,
         corpus_rev: int | None = None,
+        precomputed_plan: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """단일 질문을 Precision-Span Tool-Assisted LangGraph로 실행한다."""
         t0 = time.perf_counter()
@@ -789,6 +795,7 @@ class PrecisionSpanWorkflow:
                 "run_options": resolved_opts,
                 "slot_state": slot_state or {},
                 "corpus_rev": resolved_rev,
+                "precomputed_plan": dict(precomputed_plan) if precomputed_plan else None,
             }
         )
         total_ms = round((time.perf_counter() - t0) * 1000.0, 2)

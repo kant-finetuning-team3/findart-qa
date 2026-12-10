@@ -35,7 +35,42 @@ test("latency details nest Luna under retrieval and derive decode from generatio
 
 test("missing TTFT and zero total do not report an invented decode or share", () => {
   const tree = LatencyDetails({ totalMs: 0, breakdown: { total_ms: 0, generation_ms: 0 } });
-  assert.doesNotMatch(text(tree), /TTFT|Decode|Luna|기타 처리|NaN|Infinity|%/);
+  assert.doesNotMatch(text(tree), /TTFT|Decode|Luna|질의 분석|기타 처리|NaN|Infinity|%/);
+});
+
+test("latency details nest routing_ms under retrieval without distorting other latency", () => {
+  // 1) routing_ms와 luna_ms가 모두 있을 때 검색 하위 항목에 함께 표시하고 other는 total - retrieval - generation 유지
+  const treeBoth = LatencyDetails({
+    totalMs: 10000,
+    breakdown: {
+      total_ms: 10000,
+      routing_ms: 350,
+      retrieval_ms: 2000,
+      luna_ms: 1400,
+      generation_ms: 7900,
+      ttft_ms: 1200,
+    },
+  });
+  const [retrievalBoth] = find(treeBoth, "li").filter((item) => find(item, "ul").length > 0);
+  assert.deepEqual(find(retrievalBoth, "li").slice(1).map(text), [
+    "질의 분석(라우팅)350 ms",
+    "Luna1,400 ms",
+  ]);
+  assert.match(text(treeBoth), /기타 처리.*100 ms \(1%\)/);
+
+  // 2) routing_ms만 있고 luna_ms가 없을 때도 검색 하위에 질의 분석(라우팅) 행 표시
+  const treeRoutingOnly = LatencyDetails({
+    totalMs: 600,
+    breakdown: {
+      total_ms: 600,
+      routing_ms: 420,
+      retrieval_ms: 580,
+      generation_ms: 0,
+    },
+  });
+  const [retrievalOnly] = find(treeRoutingOnly, "li").filter((item) => find(item, "ul").length > 0);
+  assert.deepEqual(find(retrievalOnly, "li").slice(1).map(text), ["질의 분석(라우팅)420 ms"]);
+  assert.match(text(treeRoutingOnly), /기타 처리.*20 ms/);
 });
 
 test("empty Markdown tables keep headers and show a neutral no-rows note", () => {

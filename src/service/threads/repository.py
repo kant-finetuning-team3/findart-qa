@@ -222,7 +222,8 @@ class ThreadRepository:
                     turn_id, turn_index, question, answer, status,
                     run_id, is_running, cancelled, trace_id, profile,
                     sources_json, model_version, latency_ms,
-                    error_code, error_message, feedback_rating, created_at
+                    error_code, error_message, feedback_rating,
+                    query_notice_json, clarification_options_json, created_at
                 FROM thread_turns
                 WHERE thread_id = ?
                 ORDER BY turn_index ASC, created_at ASC
@@ -248,6 +249,10 @@ class ThreadRepository:
                     "error_code": t["error_code"],
                     "error_message": t["error_message"],
                     "feedback_rating": t["feedback_rating"],
+                    "query_notice": (
+                        json.loads(t["query_notice_json"]) if t["query_notice_json"] else None
+                    ),
+                    "clarification_options": json.loads(t["clarification_options_json"] or "[]"),
                     "created_at": iso_utc(float(t["created_at"])),
                 }
                 for t in turn_rows
@@ -429,6 +434,8 @@ class ThreadRepository:
                         error_message = NULL,
                         feedback_rating = NULL,
                         diagnostics_json = NULL,
+                        query_notice_json = NULL,
+                        clarification_options_json = NULL,
                         updated_at = ?
                     WHERE turn_id = ? AND thread_id = ?
                     """,
@@ -456,9 +463,11 @@ class ThreadRepository:
                         turn_id, thread_id, turn_index, question, answer, status,
                         run_id, is_running, cancelled, trace_id, profile, sources_json,
                         model_version, latency_ms, error_code, error_message,
-                        feedback_rating, diagnostics_json, created_at, updated_at
+                        feedback_rating, diagnostics_json,
+                        query_notice_json, clarification_options_json,
+                        created_at, updated_at
                     )
-                    VALUES (?, ?, ?, ?, '', 'sufficient', ?, ?, 0, ?, ?, '[]', NULL, NULL, NULL, NULL, NULL, NULL, ?, ?)
+                    VALUES (?, ?, ?, ?, '', 'sufficient', ?, ?, 0, ?, ?, '[]', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?)
                     """,
                     (
                         resolved_turn_id,
@@ -509,6 +518,8 @@ class ThreadRepository:
         turn_history: list[dict[str, Any]] | None = None,
         turn_summaries: list[dict[str, Any]] | None = None,
         diagnostics: Mapping[str, Any] | None = None,
+        query_notice: Mapping[str, Any] | None = None,
+        clarification_options: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any] | None:
         """실행 중 턴을 완료·오류·취소 상태로 마감하고 슬롯·히스토리·선택적 진단을 반영한다."""
         now = self._db.now()
@@ -548,16 +559,29 @@ class ThreadRepository:
                 if sources is not None
                 else str(turn_row["sources_json"] or "[]")
             )
-            # 취소된 턴에는 진단을 저장하지 않으며, 정상·오류 턴은 PII 마스킹 후 저장한다.
+            # 취소된 턴에는 진단·가드레일 메타를 저장하지 않으며, 정상·오류 턴은 PII 마스킹 후 저장한다.
             if cancelled:
                 resolved_diag_json: str | None = None
-            elif diagnostics is not None:
-                resolved_diag_json = json.dumps(
-                    mask_diagnostics_payload(dict(diagnostics)),
-                    ensure_ascii=False,
-                )
+                resolved_notice_json: str | None = None
+                resolved_options_json: str | None = None
             else:
-                resolved_diag_json = turn_row["diagnostics_json"]
+                if diagnostics is not None:
+                    resolved_diag_json = json.dumps(
+                        mask_diagnostics_payload(dict(diagnostics)),
+                        ensure_ascii=False,
+                    )
+                else:
+                    resolved_diag_json = turn_row["diagnostics_json"]
+                resolved_notice_json = (
+                    json.dumps(dict(query_notice), ensure_ascii=False)
+                    if query_notice is not None
+                    else None
+                )
+                resolved_options_json = (
+                    json.dumps(list(clarification_options), ensure_ascii=False)
+                    if clarification_options
+                    else None
+                )
 
             self._db.conn.execute(
                 """
@@ -574,6 +598,8 @@ class ThreadRepository:
                     error_code = ?,
                     error_message = ?,
                     diagnostics_json = ?,
+                    query_notice_json = ?,
+                    clarification_options_json = ?,
                     updated_at = ?
                 WHERE turn_id = ? AND thread_id = ?
                 """,
@@ -589,6 +615,8 @@ class ThreadRepository:
                     error_code,
                     error_message,
                     resolved_diag_json,
+                    resolved_notice_json,
+                    resolved_options_json,
                     now,
                     turn_id,
                     thread_id,
@@ -815,15 +843,19 @@ class ThreadRepository:
                     t_trace = str(turn_item.get("trace_id") or "")
                     t_created = _parse_epoch(turn_item.get("created_at"), now)
                     sources_val = turn_item.get("sources") or []
+                    notice_val = turn_item.get("query_notice")
+                    options_val = turn_item.get("clarification_options")
                     self._db.conn.execute(
                         """
                         INSERT INTO thread_turns (
                             turn_id, thread_id, turn_index, question, answer, status,
                             run_id, is_running, cancelled, trace_id, profile, sources_json,
                             model_version, latency_ms, error_code, error_message,
-                            feedback_rating, diagnostics_json, created_at, updated_at
+                            feedback_rating, diagnostics_json,
+                            query_notice_json, clarification_options_json,
+                            created_at, updated_at
                         )
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)
                         ON CONFLICT(turn_id) DO UPDATE SET
                             turn_index = excluded.turn_index,
                             question = excluded.question,
@@ -840,6 +872,8 @@ class ThreadRepository:
                             error_code = excluded.error_code,
                             error_message = excluded.error_message,
                             feedback_rating = excluded.feedback_rating,
+                            query_notice_json = excluded.query_notice_json,
+                            clarification_options_json = excluded.clarification_options_json,
                             updated_at = excluded.updated_at
                         """,
                         (
@@ -860,6 +894,10 @@ class ThreadRepository:
                             turn_item.get("error_code"),
                             turn_item.get("error_message"),
                             turn_item.get("feedback_rating"),
+                            json.dumps(notice_val, ensure_ascii=False)
+                            if notice_val is not None
+                            else None,
+                            json.dumps(options_val, ensure_ascii=False) if options_val else None,
                             t_created,
                             now,
                         ),

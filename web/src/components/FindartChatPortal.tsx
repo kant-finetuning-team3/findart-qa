@@ -17,6 +17,7 @@ import {
   writePortalViewToUrl,
   writeThreadIdToUrl,
   type RagChatTurn,
+  type RagClarificationOption,
   type RagConversationThread,
   type RagDocMetadataField,
   type RagDocSavePayload,
@@ -47,6 +48,8 @@ import {
   isPublicThinkingPreset,
   listFindartDocs,
   mapChatStatusToRagStatus,
+  mapClarificationOptionsToRagOptions,
+  mapQueryNoticeToRagQueryNotice,
   mapSourcesToCitations,
   mapThreadTurnToRagChatTurn,
   mergeThreadDiagnosticsIntoTurns,
@@ -610,6 +613,10 @@ export function FindartChatPortal() {
                 lastEventSeq: nextSeq(turn.lastEventSeq),
                 answer: ev.data.answer || turn.answer,
                 citations: mapSourcesToCitations(ev.data.sources),
+                queryNotice: mapQueryNoticeToRagQueryNotice(ev.data.query_notice),
+                clarificationOptions: mapClarificationOptionsToRagOptions(
+                  ev.data.clarification_options,
+                ),
                 status: mapped.status,
                 statusLabel: mapped.label,
                 traceId: ev.data.trace_id,
@@ -642,6 +649,10 @@ export function FindartChatPortal() {
                   ev.data.sources.length > 0
                     ? mapSourcesToCitations(ev.data.sources)
                     : turn.citations,
+                queryNotice: mapQueryNoticeToRagQueryNotice(ev.data.query_notice),
+                clarificationOptions: mapClarificationOptionsToRagOptions(
+                  ev.data.clarification_options,
+                ),
                 status: mapped.status,
                 statusLabel: mapped.label,
                 traceId: ev.data.trace_id,
@@ -1044,6 +1055,8 @@ export function FindartChatPortal() {
         progressText: "질문을 분석하고 관련 공시를 찾고 있습니다…",
         citations: [],
         escalation: null,
+        queryNotice: null,
+        clarificationOptions: [],
       };
 
       if (!currentThreadId) {
@@ -1206,6 +1219,15 @@ export function FindartChatPortal() {
   const handleSendQuestion = useCallback(
     (question: string) => {
       void executeQuestion(question);
+    },
+    [executeQuestion],
+  );
+
+  const handleSelectClarificationOption = useCallback(
+    (option: RagClarificationOption) => {
+      const value = option.value.trim();
+      if (!value) return;
+      void executeQuestion(value);
     },
     [executeQuestion],
   );
@@ -1755,6 +1777,7 @@ export function FindartChatPortal() {
         statusBanner={statusBanner}
         composerControls={composerControls}
         onSendQuestion={handleSendQuestion}
+        onSelectClarificationOption={handleSelectClarificationOption}
         onCancelRun={handleCancelRun}
         onRetryTurn={handleRetryTurn}
         onResetChat={handleResetChat}

@@ -1,6 +1,14 @@
 export {
   RagChatWorkspace,
+  RagClarificationOptions,
+  RagQueryNoticeBar,
+  dispatchClarificationSelection,
+  getTurnCopyText,
+  shouldShowClarificationOptions,
+  type DispatchClarificationSelectionParams,
   type RagChatWorkspaceProps,
+  type RagClarificationOptionsProps,
+  type RagQueryNoticeBarProps,
   type RagSourcePanelRenderParams,
 } from "./RagChatWorkspace";
 export { RagCitationTree, type RagCitationTreeProps } from "./RagCitationTree";

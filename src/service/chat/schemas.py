@@ -73,6 +73,26 @@ class SourceCitation(BaseModel):
     excerpt_label: str | None = None
 
 
+QueryNoticeKind = Literal["corrected", "inherited", "info"]
+
+
+class QueryNotice(BaseModel):
+    """질의 오타 교정·문맥 상속·보류 질문 재개 사실을 본문과 분리해 전달하는 안내 스키마."""
+
+    kind: QueryNoticeKind
+    text: str
+    original_text: str | None = None
+    resolved_label: str | None = None
+
+
+class ClarificationOption(BaseModel):
+    """되묻기·미보유 기업 안내 시 원클릭으로 선택 가능한 후보 선택지 스키마."""
+
+    label: str
+    value: str
+    description: str | None = None
+
+
 class CandidateTelemetry(BaseModel):
     """디버그 패널에 노출되는 검색 후보 순위·점수 요약."""
 
@@ -141,6 +161,8 @@ class ChatResponse(BaseModel):
     thinking: str | None = None
     error_code: str | None = None
     error_message: str | None = None
+    query_notice: QueryNotice | None = None
+    clarification_options: list[ClarificationOption] = Field(default_factory=list)
     diagnostics: ChatDiagnostics | None = None
 
 
@@ -171,7 +193,10 @@ __all__ = [
     "ChatRunCancelResponse",
     "ChatRunCreateResponse",
     "ChatStatus",
+    "ClarificationOption",
     "LatencyBreakdown",
+    "QueryNotice",
+    "QueryNoticeKind",
     "RagProfile",
     "RunStatus",
     "SourceCitation",

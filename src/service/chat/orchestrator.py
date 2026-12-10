@@ -18,6 +18,7 @@ from src.rag import BM25RetrieverAssembler
 from src.rag.crag.encoders import DenseEncoder
 from src.rag.crag.hybrid_retriever import HybridContextualRetriever
 from src.rag.crag.precision_graph import PrecisionSpanWorkflow, PrecisionToolClient
+from src.rag.crag.query_gatekeeper import QueryGatekeeperClient
 from src.rag.crag.semantic_indexer import SemanticStructureDB
 from src.rag.crag.structure_db import StructureCatalog
 from src.service.chat.attribution import finalize_answer_attribution
@@ -144,6 +145,7 @@ class FinDartChatOrchestrator:
         tracer: ServiceTracer | None = None,
         llm_client: TutorLLMClient | None = None,
         tool_client: PrecisionToolClient | None = None,
+        gatekeeper_client: QueryGatekeeperClient | None = None,
         semantic_db: SemanticStructureDB | None = None,
         dense_encoder: DenseEncoder | None = None,
         rag_cfg: dict[str, Any] | None = None,
@@ -152,6 +154,7 @@ class FinDartChatOrchestrator:
         self.settings = settings
         self._explicit_docs = docs
         self._explicit_tool_client = tool_client
+        self._explicit_gatekeeper_client = gatekeeper_client
         self._explicit_semantic_db = semantic_db
         self._explicit_dense_encoder = dense_encoder
         self._explicit_use_dense = use_dense
@@ -176,6 +179,7 @@ class FinDartChatOrchestrator:
         self.bm25_assembler: BM25RetrieverAssembler | OverlayBM25Assembler | None = None
         self.hybrid_retriever: HybridContextualRetriever | OverlayHybridRetriever | None = None
         self.tool_client: PrecisionToolClient | None = None
+        self.gatekeeper_client: QueryGatekeeperClient | None = None
         self.workflow: PrecisionSpanWorkflow | None = None
         self._overlay_store: OverlayDocumentStore | None = None
         self.overlay_engine: OverlayCorpusEngine | None = None
@@ -290,6 +294,15 @@ class FinDartChatOrchestrator:
                     if openai_api_key
                     else None
                 )
+                self.gatekeeper_client = self._explicit_gatekeeper_client or (
+                    QueryGatekeeperClient(
+                        model=self.settings.luna_model,
+                        cache_dir=self.settings.runtime_dir / "gatekeeper_cache",
+                        api_key=openai_api_key,
+                    )
+                    if (self.settings.rag_gatekeeper_enabled and openai_api_key)
+                    else None
+                )
                 overlay_store = OverlayDocumentStore(
                     self._resolve_runtime_relative_path(Path(self.settings.overlay_db_path))
                 )
@@ -363,6 +376,7 @@ class FinDartChatOrchestrator:
             hybrid_retriever=hybrid,
             bm25_assembler=bm25,
             workflow=workflow,
+            gatekeeper_client=self.gatekeeper_client,
             snapshot=snap,
         )
 
@@ -398,6 +412,16 @@ class FinDartChatOrchestrator:
             turn_history=stage.updated_turn_history,
             turn_summaries=stage.updated_turn_summaries,
             diagnostics=diagnostics.model_dump(),
+            query_notice=(
+                stage.query_notice.model_dump()
+                if (error_code is None and stage.query_notice is not None)
+                else None
+            ),
+            clarification_options=(
+                [opt.model_dump() for opt in stage.clarification_options]
+                if error_code is None
+                else []
+            ),
         )
         self.storage.append_run_log(
             {
@@ -544,6 +568,8 @@ class FinDartChatOrchestrator:
             thinking=thinking_text if (ctx.emit_thinking and thinking_text) else None,
             error_code=err_code,
             error_message=err_msg,
+            query_notice=stage.query_notice if not error else None,
+            clarification_options=list(stage.clarification_options) if not error else [],
             diagnostics=diagnostics,
         )
         events = (
@@ -733,7 +759,10 @@ class FinDartChatOrchestrator:
 
             # 5) 14B 답변 완료 후 근거 부재 사후 보정 또는 결정론적 사후 근거 귀속 수행
             final_status, suffix, final_sources = finalize_answer_attribution(
-                request.question, full_answer, stage.sources, thinking=ctx.thinking_text
+                stage.standalone_query or request.question,
+                full_answer,
+                stage.sources,
+                thinking=ctx.thinking_text,
             )
             if suffix:
                 ctx.answer_parts.append(suffix)

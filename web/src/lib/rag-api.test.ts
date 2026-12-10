@@ -2,14 +2,17 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   ChatDiagnosticsSchema,
+  ChatResponseSchema,
   ChatRunCancelResponseSchema,
   ChatRunCreateResponseSchema,
   ChatStatusSchema,
+  ClarificationOptionSchema,
   DEFAULT_PUBLIC_THINKING_PRESET,
   DocumentResponseSchema,
   HEALTH_POLL_INTERVAL_MS,
   HealthResponseSchema,
   PUBLIC_THINKING_PRESETS,
+  QueryNoticeSchema,
   RunStatusSchema,
   SSECancelledPayloadSchema,
   ThinkingModeSchema,
@@ -35,6 +38,8 @@ import {
   isLineRangeOverlapping,
   isPublicThinkingPreset,
   mapChatStatusToRagStatus,
+  mapClarificationOptionsToRagOptions,
+  mapQueryNoticeToRagQueryNotice,
   mapSourcesToCitations,
   mapThreadTurnToRagChatTurn,
   mergeThreadDiagnosticsIntoTurns,
@@ -1422,6 +1427,7 @@ test("applyStreamEvent done overwrites sources with empty array or narrowed attr
       status: "evidence_insufficient",
       thread_id: "th-empty",
       profile: "adaptive_crag",
+      clarification_options: [],
     },
   });
   assert.equal(stateEmpty.status, "evidence_insufficient");
@@ -1457,10 +1463,129 @@ test("applyStreamEvent done overwrites sources with empty array or narrowed attr
       status: "sufficient",
       thread_id: "th-narrow",
       profile: "adaptive_crag",
+      clarification_options: [],
     },
   });
   assert.equal(stateNarrowed.status, "sufficient");
   assert.equal(stateNarrowed.sources.length, 1);
   assert.equal(stateNarrowed.sources[0]?.document_id, "doc-b");
   assert.equal(stateNarrowed.sources[0]?.source_id, "S1");
+});
+
+test("QueryNoticeSchema, ClarificationOptionSchema, ChatResponseSchema, and ThreadTurnRecordSchema parse guardrail fields with backward compatibility", () => {
+  // 1) 신규 필드가 포함된 응답 및 스레드 턴 파싱
+  const notice = QueryNoticeSchema.parse({
+    kind: "corrected",
+    text: "입력하신 '심숭전자'를 '삼성전자'(으)로 해석해 검색했습니다.",
+    original_text: "심숭전자",
+    resolved_label: "삼성전자",
+  });
+  assert.equal(notice.kind, "corrected");
+  assert.equal(notice.resolved_label, "삼성전자");
+
+  const option = ClarificationOptionSchema.parse({
+    label: "SK하이닉스",
+    value: "SK하이닉스",
+    description: "반도체 제조",
+  });
+  assert.equal(option.value, "SK하이닉스");
+
+  const doneEvent = decodeSseEvent(
+    "done",
+    JSON.stringify({
+      answer: "삼성전자의 2024년 매출액은 300조원입니다.",
+      sources: [],
+      model_version: "qwen3-14b",
+      latency_ms: 420,
+      trace_id: "tr_guard_1",
+      status: "sufficient",
+      thread_id: "th_guard_1",
+      profile: "adaptive_crag",
+      query_notice: {
+        kind: "corrected",
+        text: "입력하신 '심숭전자'를 '삼성전자'(으)로 해석해 검색했습니다.",
+        original_text: "심숭전자",
+        resolved_label: "삼성전자",
+      },
+      clarification_options: [
+        { label: "삼성전자", value: "삼성전자" },
+        { label: "SK하이닉스", value: "SK하이닉스", description: "메모리" },
+      ],
+    }),
+  );
+  assert.ok(doneEvent);
+  assert.equal(doneEvent.event, "done");
+  assert.equal(doneEvent.data.query_notice?.kind, "corrected");
+  assert.equal(doneEvent.data.query_notice?.original_text, "심숭전자");
+  assert.equal(doneEvent.data.clarification_options.length, 2);
+
+  let streamAcc = createInitialStreamState();
+  streamAcc = applyStreamEvent(streamAcc, doneEvent);
+  assert.equal(streamAcc.queryNotice?.kind, "corrected");
+  assert.equal(streamAcc.clarificationOptions.length, 2);
+
+  // 2) 기존 응답(신규 필드 누락) 하위 호환 파싱
+  const legacyResp = ChatResponseSchema.parse({
+    answer: "기존 응답",
+    sources: [],
+    model_version: "qwen3-14b",
+    latency_ms: 100,
+    trace_id: "tr_legacy",
+    status: "sufficient",
+    thread_id: "th_legacy",
+  });
+  assert.equal(legacyResp.query_notice, undefined);
+  assert.deepEqual(legacyResp.clarification_options, []);
+
+  // 3) 스레드 복원 레코드 파싱 및 RagChatTurn 매핑
+  const restoredRecord = ThreadTurnRecordSchema.parse({
+    turn_id: "turn_guard_1",
+    turn_index: 1,
+    question: "매출 알려줘",
+    answer: "어느 기업의 매출을 찾으시나요?",
+    status: "clarify",
+    trace_id: "tr_clarify_1",
+    profile: "adaptive_crag",
+    sources: [],
+    query_notice: {
+      kind: "info",
+      text: "이전 질문을 이어서 확인합니다.",
+      original_text: null,
+      resolved_label: null,
+    },
+    clarification_options: [
+      { label: "삼성전자", value: "삼성전자" },
+      { label: "SK하이닉스", value: "SK하이닉스", description: "후보 2" },
+    ],
+    created_at: "2026-12-10T10:00:00Z",
+  });
+  const mappedTurn = mapThreadTurnToRagChatTurn(restoredRecord);
+  assert.deepEqual(mappedTurn.queryNotice, {
+    kind: "info",
+    text: "이전 질문을 이어서 확인합니다.",
+    originalText: undefined,
+    resolvedLabel: undefined,
+  });
+  assert.deepEqual(mappedTurn.clarificationOptions, [
+    { label: "삼성전자", value: "삼성전자", description: undefined },
+    { label: "SK하이닉스", value: "SK하이닉스", description: "후보 2" },
+  ]);
+
+  // 4) 스레드 레코드 누락 하위 호환 매핑
+  const legacyRecord = ThreadTurnRecordSchema.parse({
+    turn_index: 2,
+    question: "배당금은?",
+    answer: "1,444원입니다.",
+    status: "sufficient",
+    trace_id: "tr_legacy_2",
+    sources: [],
+    created_at: "2026-12-10T10:01:00Z",
+  });
+  const legacyTurn = mapThreadTurnToRagChatTurn(legacyRecord);
+  assert.equal(legacyTurn.queryNotice, null);
+  assert.deepEqual(legacyTurn.clarificationOptions, []);
+
+  // 5) 개별 매퍼 null/undefined 안전 처리
+  assert.equal(mapQueryNoticeToRagQueryNotice(null), null);
+  assert.deepEqual(mapClarificationOptionsToRagOptions(undefined), []);
 });

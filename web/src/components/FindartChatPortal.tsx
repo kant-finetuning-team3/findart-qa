@@ -1579,7 +1579,7 @@ export function FindartChatPortal() {
           setCompanyFilter(e.target.value);
           setDocQuery((prev) => ({ ...prev, offset: 0 }));
         }}
-        className="h-10 w-full max-w-full cursor-pointer truncate rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-800 hover:border-slate-400 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4354] sm:w-auto sm:max-w-[180px]"
+        className="h-10 w-full max-w-full cursor-pointer truncate rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-800 hover:border-slate-400 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4354] sm:w-auto sm:max-w-[180px] dark:border-[#334457] dark:bg-[#16202b] dark:text-[#e6edf3] dark:hover:border-[#475d75] dark:hover:bg-[#1c2836] dark:focus-visible:outline-[#56a8c8]"
       >
         <option value="전체">전체 발행사</option>
         {companies.map((company) => (
@@ -1603,10 +1603,10 @@ export function FindartChatPortal() {
       aria-label="점검 모드"
       title="점검 모드"
       onClick={handleToggleDebugMode}
-      className={`inline-flex min-h-10 min-w-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4354] sm:min-h-9 sm:min-w-0 ${
+      className={`inline-flex min-h-10 min-w-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4354] sm:min-h-9 sm:min-w-0 dark:focus-visible:outline-[#56a8c8] ${
         debugMode
-          ? "border border-[#1d4354]/30 bg-[#e9f2f6] font-semibold text-[#1d4354] hover:bg-[#dceaf0]"
-          : "text-slate-700 hover:bg-slate-100 hover:text-slate-950"
+          ? "border border-[#1d4354]/30 bg-[#e9f2f6] font-semibold text-[#1d4354] hover:bg-[#dceaf0] dark:border-[#56a8c8]/40 dark:bg-[rgba(86,168,200,0.16)] dark:text-[#7cc4df] dark:hover:bg-[rgba(86,168,200,0.24)]"
+          : "text-slate-700 hover:bg-slate-100 hover:text-slate-950 dark:text-[#cbd5e1] dark:hover:bg-[#16202b] dark:hover:text-[#e6edf3]"
       }`}
     >
       <SlidersHorizontal className="size-3.5" aria-hidden="true" />
@@ -1622,12 +1622,12 @@ export function FindartChatPortal() {
         className="flex flex-wrap items-center justify-end gap-2"
       >
         <label className="inline-flex max-w-full items-center gap-1.5">
-          <span className="text-[11px] font-semibold text-slate-600">프로파일</span>
+          <span className="text-[11px] font-semibold text-slate-600 dark:text-[#94a3b8]">프로파일</span>
           <select
             aria-label="RAG 프로파일 선택"
             value={selectedProfile}
             onChange={(e) => setSelectedProfile(e.target.value as RagProfile)}
-            className="h-9 max-w-full cursor-pointer rounded-lg border border-[#1d4354]/30 bg-[#e9f2f6] px-2.5 font-mono text-xs font-semibold text-[#1d4354] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4354]"
+            className="h-9 max-w-full cursor-pointer rounded-lg border border-[#1d4354]/30 bg-[#e9f2f6] px-2.5 font-mono text-xs font-semibold text-[#1d4354] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4354] dark:border-[#56a8c8]/40 dark:bg-[#16202b] dark:text-[#7cc4df] dark:focus-visible:outline-[#56a8c8]"
           >
             {availableProfiles.map((prof) => (
               <option key={prof} value={prof}>
@@ -1637,7 +1637,7 @@ export function FindartChatPortal() {
           </select>
         </label>
         <label className="inline-flex max-w-full items-center gap-1.5">
-          <span className="text-[11px] font-semibold text-slate-600">추론 모드</span>
+          <span className="text-[11px] font-semibold text-slate-600 dark:text-[#94a3b8]">추론 모드</span>
           <select
             aria-label="추론 모드 선택"
             value={selectedThinkingMode}
@@ -1649,7 +1649,7 @@ export function FindartChatPortal() {
                 setLastPublicPreset(nextMode);
               }
             }}
-            className="h-9 max-w-full cursor-pointer rounded-lg border border-[#1d4354]/30 bg-[#e9f2f6] px-2.5 text-xs font-semibold text-[#1d4354] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4354]"
+            className="h-9 max-w-full cursor-pointer rounded-lg border border-[#1d4354]/30 bg-[#e9f2f6] px-2.5 text-xs font-semibold text-[#1d4354] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4354] dark:border-[#56a8c8]/40 dark:bg-[#16202b] dark:text-[#7cc4df] dark:focus-visible:outline-[#56a8c8]"
           >
             {THINKING_MODE_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -1665,9 +1665,9 @@ export function FindartChatPortal() {
     <div
       role="status"
       aria-live="polite"
-      className="flex flex-none items-center justify-center gap-2 border-b border-amber-200/80 bg-amber-50/90 px-4 py-2 text-xs font-medium text-amber-900"
+      className="flex flex-none items-center justify-center gap-2 border-b border-amber-200/80 bg-amber-50/90 px-4 py-2 text-xs font-medium text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-200"
     >
-      <Loader2 className="size-3.5 shrink-0 animate-spin text-amber-700" aria-hidden="true" />
+      <Loader2 className="size-3.5 shrink-0 animate-spin text-amber-700 dark:text-amber-300" aria-hidden="true" />
       <span>{serviceReadiness.bannerText}</span>
     </div>
   ) : null;

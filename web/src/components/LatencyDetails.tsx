@@ -47,17 +47,20 @@ export function LatencyDetails({
   }
 
   return (
-    <section aria-label="지연 시간 분해" className="rounded-lg border border-slate-200/80 bg-slate-50/70 p-2.5">
-      <h3 className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
+    <section
+      aria-label="지연 시간 분해"
+      className="rounded-lg border border-slate-200/80 bg-slate-50/70 p-2.5 dark:border-[#243242] dark:bg-[#111922]"
+    >
+      <h3 className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 dark:text-[#94a3b8]">
         <Timer className="size-3" aria-hidden="true" />
         지연 시간 분해
       </h3>
-      <div className="mt-1.5 font-semibold text-[#1d4354]">{row("전체", total, true)}</div>
-      <ul className="mt-1 space-y-1.5 border-t border-slate-200 pt-1.5 text-slate-800">
+      <div className="mt-1.5 font-semibold text-[#1d4354] dark:text-[#7cc4df]">{row("전체", total, true)}</div>
+      <ul className="mt-1 space-y-1.5 border-t border-slate-200 pt-1.5 text-slate-800 dark:border-[#243242] dark:text-[#e6edf3]">
         <li>
           {row("검색", retrieval, true)}
           {luna !== null ? (
-            <ul className="ml-1 border-l border-slate-300 pl-2 text-slate-600">
+            <ul className="ml-1 border-l border-slate-300 pl-2 text-slate-600 dark:border-[#334457] dark:text-[#94a3b8]">
               <li>{row("Luna", luna)}</li>
             </ul>
           ) : null}
@@ -65,7 +68,7 @@ export function LatencyDetails({
         <li>
           {row("답변 생성", generation, true)}
           {ttft !== null ? (
-            <ul className="ml-1 space-y-1 border-l border-slate-300 pl-2 text-slate-600">
+            <ul className="ml-1 space-y-1 border-l border-slate-300 pl-2 text-slate-600 dark:border-[#334457] dark:text-[#94a3b8]">
               <li>{row("TTFT · 첫 답변 토큰까지", ttft)}</li>
               <li>{row("Decode · 첫 답변 토큰 이후", decode)}</li>
             </ul>

@@ -106,3 +106,15 @@ paths:
   semantic_db_path: "runtime/catalog_v2.sqlite3"
   # 사용자 지정 RAG 설정 파일 경로 (null이면 기본 내장 구성 사용)
   rag_config_path: null
+
+documents:
+  # Overlay 문서·증분 청크 임베딩 SQLite 영속 경로 (Base 코퍼스·vectors.npy 불변)
+  overlay_db_path: "runtime/overlay_docs.sqlite3"
+  # 공시 문서 등록·수정·상태 변경·복원 쓰기 API 활성화 여부
+  write_enabled: true
+  # 신규 공시 문서(is_custom=true) 허용 최대 건수
+  max_custom_docs: 30
+  # 파일 업로드 파싱(.md/.txt/.pdf) 최대 크기(바이트, 기본 5MB)
+  max_upload_bytes: 5242880
+  # PDF 파일 파싱 허용 최대 페이지 수
+  max_pdf_pages: 100

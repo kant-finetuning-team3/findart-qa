@@ -18,3 +18,6 @@ paths:
   static_dir: "/app/web/dist"
   dense_cache_dir: "/opt/findart-qa/runtime/dense-cache"
   semantic_db_path: "/opt/findart-qa/runtime/catalog_v2.sqlite3"
+
+documents:
+  overlay_db_path: "/opt/findart-qa/runtime/overlay_docs.sqlite3"

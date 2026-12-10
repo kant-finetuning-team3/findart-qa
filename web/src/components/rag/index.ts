@@ -4,6 +4,11 @@ export {
   type RagSourcePanelRenderParams,
 } from "./RagChatWorkspace";
 export { RagCitationTree, type RagCitationTreeProps } from "./RagCitationTree";
+export {
+  RagDocumentStudio,
+  type RagDocumentStudioProps,
+  type RagDocumentQueryState,
+} from "./RagDocumentStudio";
 export { RagMarkdown, type RagMarkdownProps } from "./RagMarkdown";
 export { RagSourcePanel, type RagSourcePanelProps } from "./RagSourcePanel";
 export { RagUsageGuideDialog } from "./RagUsageGuideDialog";
@@ -59,6 +64,33 @@ export {
   type SubscribeRagRunOptions,
   type SubscribeRagRunResult,
 } from "./resumableStream";
+export {
+  DEFAULT_ADMIN_AUTH_HEADER,
+  DEFAULT_DOCS_ENDPOINT,
+  DEFAULT_DOC_QUERY_PARAM,
+  DEFAULT_VIEW_QUERY_PARAM,
+  RagDocClientError,
+  createRagDoc,
+  deleteRagDoc,
+  fetchRagDocDetail,
+  listRagDocs,
+  parseRagDocFile,
+  readPortalViewFromUrl,
+  resetRagDocs,
+  toggleRagDocStatus,
+  updateRagDoc,
+  verifyRagAdminToken,
+  writePortalViewToUrl,
+  type CreateRagDocInput,
+  type ListRagDocsQuery,
+  type PortalViewUrlState,
+  type RagAdminVerifyResult,
+  type RagDocClientErrorCode,
+  type RagDocClientOptions,
+  type ReadPortalViewOptions,
+  type UpdateRagDocInput,
+  type WritePortalViewOptions,
+} from "./docClient";
 export {
   DEFAULT_LEGACY_STORAGE_KEYS,
   DEFAULT_THREADS_ENDPOINT,

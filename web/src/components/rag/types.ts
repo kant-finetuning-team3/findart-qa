@@ -1,5 +1,7 @@
 export type RagDocStatus = "published" | "withdrawn";
 
+export type RagDocumentMode = "readonly" | "manage";
+
 export type RagAnswerStatus =
   | "answered"
   | "needs_clarification"
@@ -25,6 +27,111 @@ export interface RagPortalDoc {
   status: RagDocStatus;
   markdown: string;
   sections: RagPortalSection[];
+  summary?: string;
+  sectionCount?: number;
+  isCustom?: boolean;
+  isModified?: boolean;
+  metadata?: Record<string, unknown>;
+}
+
+export interface RagDocMetadataField {
+  key: string;
+  label: string;
+  placeholder?: string;
+  required?: boolean;
+  defaultValue?: string;
+  showInList?: boolean;
+  showInDetail?: boolean;
+}
+
+export interface RagDocumentStudioCopy {
+  eyebrow?: string;
+  listTitle?: string;
+  listDescription?: string;
+  createTitle?: string;
+  editTitle?: string;
+  detailFallbackTitle?: string;
+  feedbackTitle?: string;
+  searchPlaceholder?: string;
+  categoryAllLabel?: string;
+  categoryFilterLabel?: string;
+  statusAllLabel?: string;
+  publishedLabel?: string;
+  withdrawnLabel?: string;
+  emptyListMessage?: string;
+  createButtonLabel?: string;
+  resetButtonLabel?: string;
+  backToListLabel?: string;
+  backToChatLabel?: string;
+  askAboutDocLabel?: string;
+  unlockWriteLabel?: string;
+  editButtonLabel?: string;
+  deleteButtonLabel?: string;
+  restoreButtonLabel?: string;
+  titleFieldLabel?: string;
+  titlePlaceholder?: string;
+  categoryFieldLabel?: string;
+  metadataSummaryLabel?: string;
+  bodyFieldLabel?: string;
+  bodyHelperText?: string;
+  uploadButtonLabel?: string;
+  saveButtonLabel?: string;
+}
+
+export interface RagDocumentListItem {
+  id: string;
+  title: string;
+  category: string;
+  status: RagDocStatus;
+  version: string;
+  updated: string;
+  summary?: string;
+  sectionCount?: number;
+  sections?: string[];
+  chunkCount?: number;
+  isCustom?: boolean;
+  isModified?: boolean;
+  department?: string;
+  contact?: string;
+  menuPath?: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface RagDocumentPageResult {
+  items: RagDocumentListItem[];
+  total: number;
+  offset: number;
+  limit: number;
+  categories: string[];
+  indexMeta: RagIndexMeta;
+  writeEnabled: boolean;
+  authRequired: boolean;
+}
+
+export interface RagDocMutationResult {
+  action:
+    | "created"
+    | "updated"
+    | "status_changed"
+    | "deleted"
+    | "restored"
+    | "reset";
+  docId?: string | null;
+  document?: RagPortalDoc | null;
+  indexMeta?: RagIndexMeta;
+  message?: string | null;
+  suggestedQuestion?: string;
+}
+
+export interface RagDocParseResult {
+  filename: string;
+  extension: string;
+  title: string;
+  markdown: string;
+  summary?: string;
+  sections?: string[];
+  pageCount?: number | null;
+  byteSize?: number;
 }
 
 export interface RagCitation {
@@ -280,7 +387,10 @@ export interface RagDocSavePayload {
   category?: string;
   contact?: string;
   menuPath?: string;
+  version?: string;
+  summary?: string;
   markdown?: string;
   status?: RagDocStatus;
+  metadata?: Record<string, unknown>;
   resolveFeedbackId?: string;
 }

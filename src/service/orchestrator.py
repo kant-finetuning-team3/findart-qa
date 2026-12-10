@@ -10,7 +10,7 @@ import time
 import uuid
 from collections import defaultdict
 from collections.abc import AsyncIterator, Iterable, Sequence
-from contextlib import aclosing
+from contextlib import aclosing, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -27,6 +27,18 @@ from src.rag.crag.routing_v2 import route_query
 from src.rag.crag.semantic_indexer import SemanticStructureDB
 from src.rag.crag.structure_db import FilingStructure, StructureCatalog
 from src.service.config import ServiceSettings
+from src.service.document_overlay import (
+    OverlayBM25Assembler,
+    OverlayCatalogView,
+    OverlayCorpusEngine,
+    OverlayDocumentStore,
+    OverlayHybridRetriever,
+    OverlaySearchSnapshot,
+    ResolvedDocumentMeta,
+)
+from src.service.document_overlay import (
+    parse_uploaded_document as parse_uploaded_document_bytes,
+)
 from src.service.llm_client import ModelCallError, TutorLLMClient, build_tutor_llm
 from src.service.schemas import (
     CandidateTelemetry,
@@ -36,8 +48,16 @@ from src.service.schemas import (
     ChatStatus,
     CompaniesResponse,
     CompanySummary,
+    DocumentCatalogItem,
+    DocumentCatalogResponse,
+    DocumentCreateRequest,
+    DocumentIndexMeta,
+    DocumentMutationResponse,
     DocumentOutlineItem,
+    DocumentParseResponse,
     DocumentResponse,
+    DocumentStatus,
+    DocumentUpdateRequest,
     FeedbackRequest,
     FeedbackResponse,
     LatencyBreakdown,
@@ -368,6 +388,7 @@ def _update_multiturn_memory(
     raw_status: str,
     contexts: list[dict[str, Any]],
     retrieved_ids: list[str],
+    corpus_rev: int | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
     """단일 턴 라우팅·검색 결과를 SQLite 저장용 멀티턴 슬롯·이력·요약으로 갱신한다."""
     slot_state = dict(slot_in)
@@ -390,6 +411,8 @@ def _update_multiturn_memory(
         slot_state.pop("pending_confirmation", None)
 
     slot_state["last_query"] = question
+    if corpus_rev is not None:
+        slot_state["corpus_rev"] = int(corpus_rev)
     if contexts:
         slot_state["last_contexts"] = contexts
     if retrieved_ids:
@@ -414,6 +437,71 @@ def _update_multiturn_memory(
         }
     )
     return slot_state, turn_history, turn_summaries
+
+
+def _sanitize_slot_state_for_snapshot(
+    slot_in: dict[str, Any],
+    snapshot: OverlaySearchSnapshot,
+) -> dict[str, Any]:
+    """문서 변경(corpus_rev 변화) 또는 사용 중단·삭제 시 기존 스레드의 stale slot_state 오염을 방지한다."""
+    slot_state = dict(slot_in)
+    if not slot_state:
+        return slot_state
+
+    active_ids = snapshot.active_doc_ids
+    active_companies = set(snapshot.catalog.companies)
+    active_doc_types = set(snapshot.catalog.doc_types)
+    prev_rev = slot_state.get("corpus_rev")
+    rev_changed = prev_rev != snapshot.corpus_rev
+
+    if rev_changed:
+        # 코퍼스 리비전이 변경되면 직전 발췌 캐시를 비워 편집 전·중단된 본문 재표시를 차단한다.
+        slot_state.pop("last_contexts", None)
+        slot_state.pop("last_retrieved_ids", None)
+    else:
+        raw_contexts = slot_state.get("last_contexts")
+        if isinstance(raw_contexts, list):
+            filtered_contexts = [
+                ctx
+                for ctx in raw_contexts
+                if isinstance(ctx, dict) and str(ctx.get("document_id", "")) in active_ids
+            ]
+            if filtered_contexts:
+                slot_state["last_contexts"] = filtered_contexts
+            else:
+                slot_state.pop("last_contexts", None)
+
+        raw_ids = slot_state.get("last_retrieved_ids")
+        if isinstance(raw_ids, list):
+            filtered_ids = [str(did) for did in raw_ids if str(did) in active_ids]
+            if filtered_ids:
+                slot_state["last_retrieved_ids"] = filtered_ids
+            else:
+                slot_state.pop("last_retrieved_ids", None)
+
+    raw_plan = slot_state.get("plan")
+    if isinstance(raw_plan, dict):
+        plan_copy = dict(raw_plan)
+        plan_company = plan_copy.get("company")
+        plan_doc_type = plan_copy.get("doc_type")
+        if plan_company and str(plan_company) not in active_companies:
+            slot_state.pop("plan", None)
+            slot_state.pop("awaiting_metric", None)
+            slot_state.pop("pending_confirmation", None)
+        else:
+            if (plan_doc_type and str(plan_doc_type) not in active_doc_types) or (
+                plan_company
+                and plan_doc_type
+                and snapshot.catalog.count_scope(str(plan_company), str(plan_doc_type)) == 0
+            ):
+                plan_copy["doc_type"] = None
+            slot_state["plan"] = plan_copy
+
+    pending = slot_state.get("pending_confirmation")
+    if pending and str(pending) not in active_companies:
+        slot_state.pop("pending_confirmation", None)
+
+    return slot_state
 
 
 def _format_standalone_query(question: str, plan: dict[str, Any]) -> str:
@@ -464,12 +552,14 @@ class FinDartChatOrchestrator:
         self.tracer: ServiceTracer = tracer or ServiceTracer(settings)
         self.llm_client: TutorLLMClient = llm_client or build_tutor_llm(settings)
 
-        self.catalog: StructureCatalog | None = None
+        self.catalog: StructureCatalog | OverlayCatalogView | None = None
         self.sem_db: SemanticStructureDB | None = None
-        self.bm25_assembler: BM25RetrieverAssembler | None = None
-        self.hybrid_retriever: HybridContextualRetriever | None = None
+        self.bm25_assembler: BM25RetrieverAssembler | OverlayBM25Assembler | None = None
+        self.hybrid_retriever: HybridContextualRetriever | OverlayHybridRetriever | None = None
         self.tool_client: PrecisionToolClient | None = None
         self.workflow: PrecisionSpanWorkflow | None = None
+        self._overlay_store: OverlayDocumentStore | None = None
+        self.overlay_engine: OverlayCorpusEngine | None = None
         self._baseline: dict[str, Any] = load_baseline()
 
         self._ready = False
@@ -490,8 +580,17 @@ class FinDartChatOrchestrator:
 
     @property
     def document_count(self) -> int:
-        """색인된 공시 문서 총 건수를 반환한다."""
+        """현재 활성(published) 공시 문서 총 건수를 반환한다."""
+        if self.overlay_engine is not None:
+            return len(self.overlay_engine.snapshot.active_doc_ids)
         return len(self.catalog.docs) if self.catalog is not None else 0
+
+    @property
+    def corpus_rev(self) -> int:
+        """현재 Base+Overlay 코퍼스 단조 증가 리비전(corpus_rev)을 반환한다."""
+        if self.overlay_engine is None:
+            return 0
+        return self.overlay_engine.snapshot.corpus_rev
 
     @property
     def available_profiles(self) -> list[RagProfile]:
@@ -507,9 +606,8 @@ class FinDartChatOrchestrator:
                 self._thread_locks[thread_id] = lock
             return lock
 
-    def _resolve_semantic_db_path(self) -> Path:
-        """runtime_dir 오버라이드 시 상대 경로 시맨틱 DB를 해당 런타임 디렉터리로 격리 해석한다."""
-        raw_path = Path(self.settings.semantic_db_path)
+    def _resolve_runtime_relative_path(self, raw_path: Path) -> Path:
+        """runtime_dir 오버라이드 시 상대 경로 runtime/... 파일을 해당 런타임 디렉터리로 격리 해석한다."""
         if (
             not raw_path.is_absolute()
             and self.settings.runtime_dir != Path("runtime")
@@ -519,8 +617,30 @@ class FinDartChatOrchestrator:
             return self.settings.runtime_dir / Path(*raw_path.parts[1:])
         return raw_path
 
+    def _resolve_semantic_db_path(self) -> Path:
+        """runtime_dir 오버라이드 시 상대 경로 시맨틱 DB를 해당 런타임 디렉터리로 격리 해석한다."""
+        return self._resolve_runtime_relative_path(Path(self.settings.semantic_db_path))
+
+    def _resolve_overlay_db_path(self) -> Path:
+        """runtime_dir 오버라이드 시 상대 경로 Overlay SQLite DB를 해당 런타임 디렉터리로 격리 해석한다."""
+        return self._resolve_runtime_relative_path(Path(self.settings.overlay_db_path))
+
+    def _sync_snapshot_views(self, snapshot: OverlaySearchSnapshot) -> None:
+        """불변 OverlaySearchSnapshot 뷰 참조를 오케스트레이터 공개 속성에 동기화한다."""
+        self.catalog = snapshot.catalog
+        self.sem_db = snapshot.sem_db
+        self.hybrid_retriever = snapshot.hybrid_retriever
+        self.bm25_assembler = snapshot.bm25_assembler
+        self.workflow = snapshot.workflow
+
+    def _require_overlay_engine(self) -> OverlayCorpusEngine:
+        """초기화된 OverlayCorpusEngine 인스턴스를 반환하고 미준비 시 RuntimeError를 발생시킨다."""
+        if self.overlay_engine is None:
+            raise RuntimeError("FinDartChatOrchestrator가 아직 초기화되지 않았습니다.")
+        return self.overlay_engine
+
     def initialize(self) -> None:
-        """공시 코퍼스, 시맨틱 구조 DB, BM25·하이브리드 검색기 및 H5 Precision-Span 워크플로를 초기화한다."""
+        """공시 코퍼스, 시맨틱 구조 DB, BM25·하이브리드 검색기, Overlay 엔진 및 H5 워크플로를 초기화한다."""
         with self._init_lock:
             if self._ready:
                 return
@@ -535,14 +655,14 @@ class FinDartChatOrchestrator:
                     doc_list = _load_prepared_documents(self.settings.data_dir)
 
                 docs_by_id = {doc["document_id"]: doc for doc in doc_list}
-                self.catalog = StructureCatalog(doc_list)
+                base_catalog = StructureCatalog(doc_list)
                 if self._explicit_semantic_db is not None:
-                    self.sem_db = self._explicit_semantic_db
+                    base_sem_db = self._explicit_semantic_db
                 else:
                     sem_db_path = self._resolve_semantic_db_path()
-                    self.sem_db = SemanticStructureDB.load_for_runtime(self.catalog, sem_db_path)
+                    base_sem_db = SemanticStructureDB.load_for_runtime(base_catalog, sem_db_path)
 
-                self.bm25_assembler = BM25RetrieverAssembler(docs_by_id, baseline=self._baseline)
+                base_bm25 = BM25RetrieverAssembler(docs_by_id, baseline=self._baseline)
 
                 use_dense = (
                     self._explicit_use_dense
@@ -556,8 +676,8 @@ class FinDartChatOrchestrator:
                     self.settings.runtime_dir / "vectors"
                 )
                 openai_api_key = self.settings.secrets.get_openai_api_key()
-                self.hybrid_retriever = HybridContextualRetriever(
-                    self.catalog,
+                base_hybrid = HybridContextualRetriever(
+                    base_catalog,
                     self.rag_cfg,
                     chunk_strategy="blocks",
                     vector_cache_dir=vector_cache_dir,
@@ -577,18 +697,28 @@ class FinDartChatOrchestrator:
                 else:
                     self.tool_client = None
 
-                if self.tool_client is not None:
-                    self.workflow = PrecisionSpanWorkflow(
-                        self.sem_db,
-                        self.hybrid_retriever,
-                        self.rag_cfg,
-                        tool_client=self.tool_client,
-                    )
-                else:
-                    self.workflow = None
+                overlay_store = OverlayDocumentStore(self._resolve_overlay_db_path())
+                self._overlay_store = overlay_store
+                self.overlay_engine = OverlayCorpusEngine(
+                    base_catalog=base_catalog,
+                    base_sem_db=base_sem_db,
+                    base_hybrid=base_hybrid,
+                    base_bm25=base_bm25,
+                    store=overlay_store,
+                    rag_cfg=self.rag_cfg,
+                    baseline=self._baseline,
+                    tool_client=self.tool_client,
+                    max_custom_docs=self.settings.documents.max_custom_docs,
+                )
+                self._sync_snapshot_views(self.overlay_engine.snapshot)
                 self._ready = True
                 self._init_error = None
             except Exception as exc:
+                if self._overlay_store is not None:
+                    with suppress(Exception):
+                        self._overlay_store.close()
+                    self._overlay_store = None
+                self.overlay_engine = None
                 self._ready = False
                 self._init_error = str(exc)
                 logger.exception("FinDartChatOrchestrator 초기화 실패")
@@ -599,26 +729,35 @@ class FinDartChatOrchestrator:
         await asyncio.to_thread(self.initialize)
 
     async def shutdown(self) -> None:
-        """LLM 클라이언트, Langfuse 트레이서, SQLite 저장소를 안전하게 종료한다."""
+        """LLM 클라이언트, Langfuse 트레이서, SQLite 및 Overlay 저장소를 안전하게 종료한다."""
         try:
             await self.llm_client.close()
         except Exception as exc:
             logger.debug("LLM 클라이언트 종료 무시: %s", exc)
         self.tracer.shutdown()
+        if self._overlay_store is not None:
+            try:
+                self._overlay_store.close()
+            except Exception as exc:
+                logger.debug("Overlay 저장소 종료 무시: %s", exc)
+            self._overlay_store = None
         self.storage.close()
 
     def _build_sources_from_contexts(
         self,
         contexts: list[dict[str, Any]],
         score_map: dict[str, float],
+        *,
+        catalog: StructureCatalog | OverlayCatalogView | None = None,
     ) -> list[SourceCitation]:
         """조립된 문맥 목록을 API 표준 SourceCitation 목록으로 변환한다."""
-        assert self.catalog is not None
+        active_catalog = catalog or self.catalog
+        assert active_catalog is not None
         sources: list[SourceCitation] = []
         next_rank = 1
         for ctx in contexts:
             doc_id = str(ctx["document_id"])
-            filing = self.catalog.filings_by_id.get(doc_id)
+            filing = active_catalog.filings_by_id.get(doc_id)
             raw_excerpt = (
                 str(ctx["excerpt"])
                 if ctx.get("excerpt") is not None
@@ -684,12 +823,15 @@ class FinDartChatOrchestrator:
         self,
         candidates: list[DocCandidate],
         selected_ids: set[str],
+        *,
+        catalog: StructureCatalog | OverlayCatalogView | None = None,
     ) -> list[CandidateTelemetry]:
         """하이브리드 검색 후보 목록을 디버그 패널용 CandidateTelemetry로 변환한다."""
-        assert self.catalog is not None
+        active_catalog = catalog or self.catalog
+        assert active_catalog is not None
         items: list[CandidateTelemetry] = []
         for rank, cand in enumerate(candidates, 1):
-            filing = self.catalog.filings_by_id.get(cand.document_id)
+            filing = active_catalog.filings_by_id.get(cand.document_id)
             items.append(
                 CandidateTelemetry(
                     rank=rank,
@@ -710,15 +852,18 @@ class FinDartChatOrchestrator:
         *,
         question: str,
         slot_in: dict[str, Any],
+        snapshot: OverlaySearchSnapshot | None = None,
     ) -> dict[str, Any]:
         """외부 LLM 호출 없이 라우팅·하이브리드 RRF 검색·다중 문서 조립을 결정론적으로 실행한다."""
-        assert self.catalog is not None
-        assert self.hybrid_retriever is not None
+        active_catalog = snapshot.catalog if snapshot is not None else self.catalog
+        active_hybrid = snapshot.hybrid_retriever if snapshot is not None else self.hybrid_retriever
+        assert active_catalog is not None
+        assert active_hybrid is not None
 
         plan = route_query(
             question,
             slot_in,
-            self.catalog,
+            active_catalog,
             self.rag_cfg,
             mode="service",
         )
@@ -750,7 +895,7 @@ class FinDartChatOrchestrator:
         raw_shares = asm_cfg.get("top3_shares", (0.48, 0.30, 0.22))
         shares = tuple(float(v) for v in raw_shares)
 
-        sr = self.hybrid_retriever.search(
+        sr = active_hybrid.search(
             question,
             company=plan.get("company"),
             doc_type=plan.get("doc_type"),
@@ -760,13 +905,13 @@ class FinDartChatOrchestrator:
         candidates: list[DocCandidate] = list(sr.get("candidates") or [])
         payload = assemble_multidoc_payload(
             candidates,
-            self.catalog,
+            active_catalog,
             question,
             top_n=int(asm_cfg.get("context_documents", 3)),
             total_budget=total_budget,
             shares=shares,
             max_doc_chars=max_doc_chars,
-            idf_map=self.hybrid_retriever.idf_map,
+            idf_map=active_hybrid.idf_map,
             baseline=self._baseline,
             retrieved_document_ids=sr.get("retrieved_document_ids"),
         )
@@ -791,11 +936,15 @@ class FinDartChatOrchestrator:
         stored_thread: dict[str, Any] | None,
     ) -> _RetrievalStageResult:
         """adaptive_crag(H5 Precision-Span) 또는 hybrid_no_luna 프로필을 동기 실행한다."""
-        assert self.catalog is not None
-        assert self.hybrid_retriever is not None
+        snapshot = self.overlay_engine.snapshot if self.overlay_engine is not None else None
+        active_catalog = snapshot.catalog if snapshot is not None else self.catalog
+        active_hybrid = snapshot.hybrid_retriever if snapshot is not None else self.hybrid_retriever
+        active_workflow = snapshot.workflow if snapshot is not None else self.workflow
+        assert active_catalog is not None
+        assert active_hybrid is not None
 
         t0 = time.perf_counter()
-        use_h5 = profile == "adaptive_crag" and self.workflow is not None
+        use_h5 = profile == "adaptive_crag" and active_workflow is not None
         max_ctx_chars = self.settings.tutor_llm_max_context_chars
         asm_cfg = self.rag_cfg.get("assembly", {})
         crag_cfg = self.rag_cfg.get("crag", {})
@@ -812,16 +961,21 @@ class FinDartChatOrchestrator:
 
         fallback_used = False
         fallback_reason: str | None = None
-        slot_in = dict((stored_thread or {}).get("slot_state") or {})
+        raw_slot_in = dict((stored_thread or {}).get("slot_state") or {})
+        slot_in = (
+            _sanitize_slot_state_for_snapshot(raw_slot_in, snapshot)
+            if snapshot is not None
+            else raw_slot_in
+        )
         hist_in = list((stored_thread or {}).get("turn_history") or [])
         sum_in = list((stored_thread or {}).get("turn_summaries") or [])
 
         thread_lock = self._get_thread_lock(thread_id)
         with thread_lock:
             if use_h5:
-                assert self.workflow is not None
+                assert active_workflow is not None
                 try:
-                    out = self.workflow.run_question(
+                    out = active_workflow.run_question(
                         question,
                         mode="service",
                         run_options=h5_run_options,
@@ -838,11 +992,13 @@ class FinDartChatOrchestrator:
                     out = self._run_hybrid_no_luna_internal(
                         question=question,
                         slot_in=slot_in,
+                        snapshot=snapshot,
                     )
             else:
                 out = self._run_hybrid_no_luna_internal(
                     question=question,
                     slot_in=slot_in,
+                    snapshot=snapshot,
                 )
 
         retrieval_ms = round((time.perf_counter() - t0) * 1000.0, 2)
@@ -869,9 +1025,13 @@ class FinDartChatOrchestrator:
         sr = dict(out.get("search_result") or {})
         candidates: list[DocCandidate] = list(sr.get("candidates") or [])
         score_map = {c.document_id: c.rrf_score for c in candidates}
-        sources = self._build_sources_from_contexts(contexts, score_map)
+        sources = self._build_sources_from_contexts(contexts, score_map, catalog=active_catalog)
         selected_ids = {s.document_id for s in sources}
-        cand_telemetry = self._build_candidates_telemetry(candidates, selected_ids)
+        cand_telemetry = self._build_candidates_telemetry(
+            candidates,
+            selected_ids,
+            catalog=active_catalog,
+        )
 
         standalone_query = _format_standalone_query(question, plan)
         retrieved_ids = list(
@@ -887,6 +1047,7 @@ class FinDartChatOrchestrator:
             raw_status=raw_status,
             contexts=contexts,
             retrieved_ids=retrieved_ids,
+            corpus_rev=(snapshot.corpus_rev if snapshot is not None else None),
         )
 
         tools_used = [str(t) for t in (telem.get("tools_used") or [])]
@@ -1048,13 +1209,16 @@ class FinDartChatOrchestrator:
         question: str,
         stored_thread: dict[str, Any] | None,
     ) -> _RetrievalStageResult:
-        """src/rag/bm25.py BM25RetrieverAssembler.assemble_top3_multidoc 프로필을 동기 실행한다."""
-        assert self.bm25_assembler is not None
-        assert self.catalog is not None
+        """BM25RetrieverAssembler/OverlayBM25Assembler의 assemble_top3_multidoc 프로필을 동기 실행한다."""
+        snapshot = self.overlay_engine.snapshot if self.overlay_engine is not None else None
+        active_bm25 = snapshot.bm25_assembler if snapshot is not None else self.bm25_assembler
+        active_catalog = snapshot.catalog if snapshot is not None else self.catalog
+        assert active_bm25 is not None
+        assert active_catalog is not None
 
         t0 = time.perf_counter()
-        search_out = self.bm25_assembler.search(question, top_k=5, use_company_filter=True)
-        assembled = self.bm25_assembler.assemble_top3_multidoc(
+        search_out = active_bm25.search(question, top_k=5, use_company_filter=True)
+        assembled = active_bm25.assemble_top3_multidoc(
             question,
             max_chars=self.settings.tutor_llm_max_context_chars,
             retrieve_k=5,
@@ -1068,12 +1232,12 @@ class FinDartChatOrchestrator:
 
         contexts = list(assembled.get("contexts") or [])
         messages = list(assembled.get("messages") or [])
-        sources = self._build_sources_from_contexts(contexts, score_map)
+        sources = self._build_sources_from_contexts(contexts, score_map, catalog=active_catalog)
         selected_ids = {s.document_id for s in sources}
 
         cand_telemetry: list[CandidateTelemetry] = []
         for rank, (doc_id, score) in enumerate(ranked_pairs, 1):
-            filing = self.catalog.filings_by_id.get(doc_id)
+            filing = active_catalog.filings_by_id.get(doc_id)
             cand_telemetry.append(
                 CandidateTelemetry(
                     rank=rank,
@@ -1097,12 +1261,19 @@ class FinDartChatOrchestrator:
             "user_confirmed": bool(filter_company),
         }
 
-        slot_state = dict((stored_thread or {}).get("slot_state") or {})
+        raw_slot_state = dict((stored_thread or {}).get("slot_state") or {})
+        slot_state = (
+            _sanitize_slot_state_for_snapshot(raw_slot_state, snapshot)
+            if snapshot is not None
+            else raw_slot_state
+        )
         turn_history = list((stored_thread or {}).get("turn_history") or [])
         turn_summaries = list((stored_thread or {}).get("turn_summaries") or [])
         if filter_company:
             slot_state["plan"] = plan
         slot_state["last_query"] = question
+        if snapshot is not None:
+            slot_state["corpus_rev"] = snapshot.corpus_rev
         slot_state["last_contexts"] = contexts
         slot_state["last_retrieved_ids"] = list(assembled.get("retrieved_document_ids") or [])
 
@@ -1900,8 +2071,182 @@ class FinDartChatOrchestrator:
             raise RuntimeError("스트림이 done 또는 error 이벤트 없이 종료되었습니다.")
         return ChatResponse.model_validate(final_payload)
 
+    def _build_index_meta(self, snapshot: OverlaySearchSnapshot) -> DocumentIndexMeta:
+        """현재 OverlaySearchSnapshot 기준 코퍼스 통계 및 corpus_rev 메타데이터를 구성한다."""
+        latest_updated = max(
+            (m.updated_at for m in snapshot.all_docs_by_id.values() if m.updated_at),
+            default=None,
+        )
+        return DocumentIndexMeta(
+            corpus_rev=snapshot.corpus_rev,
+            total_docs=len(snapshot.all_docs_by_id),
+            published_docs=len(snapshot.active_doc_ids),
+            withdrawn_docs=snapshot.withdrawn_count,
+            base_docs=snapshot.base_doc_count,
+            custom_docs=snapshot.custom_doc_count,
+            modified_base_docs=snapshot.modified_base_count,
+            max_custom_docs=self.settings.documents.max_custom_docs,
+            last_updated_at=latest_updated,
+        )
+
+    @staticmethod
+    def _meta_to_document_response(meta: ResolvedDocumentMeta) -> DocumentResponse:
+        """ResolvedDocumentMeta를 확장된 단건 공시 원문 DocumentResponse로 변환한다."""
+        outline = [
+            DocumentOutlineItem(
+                section_id=sec.section_id,
+                title=sec.title,
+                level=sec.level,
+                start_line=sec.start_line + 1,
+                end_line=sec.end_line,
+            )
+            for sec in meta.filing.sections
+        ]
+        return DocumentResponse(
+            document_id=meta.document_id,
+            company=meta.company,
+            doc_type=meta.doc_type,
+            title=meta.title,
+            text=meta.text,
+            line_count=meta.line_count,
+            outline=outline,
+            source_references=[dict(ref) for ref in meta.source_references],
+            status=meta.status,
+            version=meta.version,
+            updated_at=meta.updated_at,
+            is_custom=meta.is_custom,
+            is_modified=meta.is_modified,
+            summary=meta.summary,
+        )
+
+    @staticmethod
+    def _meta_to_catalog_item(meta: ResolvedDocumentMeta) -> DocumentCatalogItem:
+        """ResolvedDocumentMeta를 목록 조회용 경량 DocumentCatalogItem으로 변환한다."""
+        sections = [sec.title.strip() for sec in meta.filing.sections if sec.title.strip()]
+        return DocumentCatalogItem(
+            document_id=meta.document_id,
+            company=meta.company,
+            doc_type=meta.doc_type,
+            title=meta.title,
+            status=meta.status,
+            version=meta.version,
+            updated_at=meta.updated_at,
+            is_custom=meta.is_custom,
+            is_modified=meta.is_modified,
+            summary=meta.summary,
+            line_count=meta.line_count,
+            section_count=len(meta.filing.sections),
+            sections=sections[:12],
+        )
+
+    def list_documents(
+        self,
+        *,
+        company: str | None = None,
+        doc_type: str | None = None,
+        q: str | None = None,
+        status: DocumentStatus | Literal["all"] | None = None,
+        offset: int = 0,
+        limit: int = 20,
+    ) -> DocumentCatalogResponse:
+        """발행사·공시유형·키워드·상태 필터와 페이지네이션으로 공시 문서 목록을 조회한다."""
+        engine = self._require_overlay_engine()
+        snapshot = engine.snapshot
+        effective_status: Literal["published", "withdrawn", "all"] = status or "published"
+
+        # 필터 드롭다운 선택지는 상태 범위 내 전체 공시 기준으로 집계한다.
+        status_pool: list[ResolvedDocumentMeta] = []
+        companies_set: set[str] = set()
+        doc_types_set: set[str] = set()
+        for meta in snapshot.all_docs_by_id.values():
+            if effective_status != "all" and meta.status != effective_status:
+                continue
+            status_pool.append(meta)
+            if meta.company:
+                companies_set.add(meta.company)
+            if meta.doc_type:
+                doc_types_set.add(meta.doc_type)
+            for ref in meta.source_references:
+                ref_comp = str(ref.get("company", "")).strip()
+                ref_dt = str(ref.get("doc_type", "")).strip()
+                if ref_comp:
+                    companies_set.add(ref_comp)
+                if ref_dt:
+                    doc_types_set.add(ref_dt)
+
+        clean_company = (company or "").strip().lower()
+        clean_doc_type = (doc_type or "").strip().lower()
+        query_terms = [tok.lower() for tok in (q or "").split() if tok.strip()]
+
+        filtered: list[ResolvedDocumentMeta] = []
+        for meta in status_pool:
+            if clean_company:
+                comp_candidates = {meta.company.lower()}
+                for ref in meta.source_references:
+                    rc = str(ref.get("company", "")).strip().lower()
+                    if rc:
+                        comp_candidates.add(rc)
+                if clean_company not in comp_candidates:
+                    continue
+
+            if clean_doc_type:
+                dt_candidates = {meta.doc_type.lower()}
+                for ref in meta.source_references:
+                    rd = str(ref.get("doc_type", "")).strip().lower()
+                    if rd:
+                        dt_candidates.add(rd)
+                if clean_doc_type not in dt_candidates:
+                    continue
+
+            if query_terms:
+                haystack = "\n".join(
+                    (
+                        meta.document_id,
+                        meta.company,
+                        meta.doc_type,
+                        meta.title,
+                        meta.summary,
+                        meta.text,
+                    )
+                ).lower()
+                if not all(term in haystack for term in query_terms):
+                    continue
+
+            filtered.append(meta)
+
+        # 신규·수정 Overlay 문서를 최신순으로 상단에 배치하고, 미수정 Base 공시는 발행사·유형·제목순으로 정렬한다.
+        overlay_docs = [m for m in filtered if m.is_custom or m.is_modified]
+        base_docs = [m for m in filtered if not (m.is_custom or m.is_modified)]
+        overlay_docs.sort(
+            key=lambda m: (m.updated_at or "", m.document_id),
+            reverse=True,
+        )
+        base_docs.sort(key=lambda m: (m.company, m.doc_type, m.title, m.document_id))
+        ordered = overlay_docs + base_docs
+
+        safe_offset = max(0, int(offset))
+        safe_limit = max(1, min(100, int(limit)))
+        page = ordered[safe_offset : safe_offset + safe_limit]
+
+        return DocumentCatalogResponse(
+            items=[self._meta_to_catalog_item(m) for m in page],
+            total=len(ordered),
+            offset=safe_offset,
+            limit=safe_limit,
+            companies=sorted(companies_set),
+            doc_types=sorted(doc_types_set),
+            index_meta=self._build_index_meta(snapshot),
+            write_enabled=self.settings.documents.write_enabled,
+            auth_required=self.settings.pin_required,
+        )
+
     def get_document(self, document_id: str) -> DocumentResponse | None:
-        """온디맨드 공시 원문 조회용 DocumentResponse를 반환한다."""
+        """Overlay 본문·메타를 반영한 단건 공시 원문을 조회한다(withdrawn 상태도 열람 가능)."""
+        if self.overlay_engine is not None:
+            meta = self.overlay_engine.snapshot.all_docs_by_id.get(document_id)
+            if meta is None:
+                return None
+            return self._meta_to_document_response(meta)
         if self.catalog is None:
             return None
         filing = self.catalog.filings_by_id.get(document_id)
@@ -1933,12 +2278,17 @@ class FinDartChatOrchestrator:
         )
 
     def list_companies(self) -> CompaniesResponse:
-        """색인된 발행사별 공시 건수 및 공시유형 요약을 반환한다."""
-        if self.catalog is None:
+        """현재 활성(published) 공시 문서 기준으로 발행사별 공시 건수 및 공시유형 요약을 집계한다."""
+        active_catalog = (
+            self.overlay_engine.snapshot.catalog
+            if self.overlay_engine is not None
+            else self.catalog
+        )
+        if active_catalog is None:
             return CompaniesResponse(total_companies=0, total_documents=0, companies=[])
         doc_sets: dict[str, set[str]] = defaultdict(set)
         type_sets: dict[str, set[str]] = defaultdict(set)
-        for doc in self.catalog.docs:
+        for doc in active_catalog.docs:
             did = doc["document_id"]
             for ref in doc.get("source_references") or []:
                 comp = str(ref.get("company", "")).strip()
@@ -1957,8 +2307,162 @@ class FinDartChatOrchestrator:
         ]
         return CompaniesResponse(
             total_companies=len(summaries),
-            total_documents=len(self.catalog.docs),
+            total_documents=len(active_catalog.docs),
             companies=summaries,
+        )
+
+    def _create_document_sync(self, payload: DocumentCreateRequest) -> DocumentMutationResponse:
+        """신규 공시 문서 단건 증분 색인·저장을 동기 실행한다."""
+        engine = self._require_overlay_engine()
+        meta, new_snapshot = engine.create_document(
+            company=payload.company,
+            doc_type=payload.doc_type,
+            title=payload.title,
+            text=payload.text,
+            status=payload.status,
+            document_id=payload.document_id,
+        )
+        self._sync_snapshot_views(new_snapshot)
+        return DocumentMutationResponse(
+            action="created",
+            document_id=meta.document_id,
+            document=self._meta_to_document_response(meta),
+            index_meta=self._build_index_meta(new_snapshot),
+            message="신규 공시 문서를 등록하고 검색 인덱스에 반영했습니다.",
+        )
+
+    async def create_document(self, payload: DocumentCreateRequest) -> DocumentMutationResponse:
+        """신규 공시 문서 단건 증분 임베딩·저장을 스레드 풀에서 비동기 실행한다."""
+        return await asyncio.to_thread(self._create_document_sync, payload)
+
+    def _update_document_sync(
+        self,
+        document_id: str,
+        payload: DocumentUpdateRequest,
+    ) -> DocumentMutationResponse:
+        """기존 Base(ID 유지) 또는 신규 공시 문서 수정 및 단건 재임베딩을 동기 실행한다."""
+        engine = self._require_overlay_engine()
+        meta, new_snapshot = engine.update_document(
+            document_id,
+            company=payload.company,
+            doc_type=payload.doc_type,
+            title=payload.title,
+            text=payload.text,
+            status=payload.status,
+        )
+        self._sync_snapshot_views(new_snapshot)
+        return DocumentMutationResponse(
+            action="updated",
+            document_id=meta.document_id,
+            document=self._meta_to_document_response(meta),
+            index_meta=self._build_index_meta(new_snapshot),
+            message="공시 문서를 수정하고 검색 인덱스에 즉시 반영했습니다.",
+        )
+
+    async def update_document(
+        self,
+        document_id: str,
+        payload: DocumentUpdateRequest,
+    ) -> DocumentMutationResponse:
+        """공시 문서 수정·단건 재임베딩을 스레드 풀에서 비동기 실행한다."""
+        return await asyncio.to_thread(self._update_document_sync, document_id, payload)
+
+    def _set_document_status_sync(
+        self,
+        document_id: str,
+        status: DocumentStatus,
+    ) -> DocumentMutationResponse:
+        """문서 게시/사용 중단 상태 전환을 동기 실행한다."""
+        engine = self._require_overlay_engine()
+        meta, new_snapshot = engine.set_document_status(document_id, status)
+        self._sync_snapshot_views(new_snapshot)
+        message = (
+            "공시 문서를 다시 게시 상태로 전환했습니다."
+            if status == "published"
+            else "공시 문서를 사용 중단 처리해 검색 대상에서 제외했습니다."
+        )
+        return DocumentMutationResponse(
+            action="status_changed",
+            document_id=meta.document_id,
+            document=self._meta_to_document_response(meta),
+            index_meta=self._build_index_meta(new_snapshot),
+            message=message,
+        )
+
+    async def set_document_status(
+        self,
+        document_id: str,
+        status: DocumentStatus,
+    ) -> DocumentMutationResponse:
+        """문서 게시/사용 중단 상태 전환을 스레드 풀에서 비동기 실행한다."""
+        return await asyncio.to_thread(self._set_document_status_sync, document_id, status)
+
+    def _delete_or_restore_document_sync(self, document_id: str) -> DocumentMutationResponse:
+        """신규 문서는 영구 삭제하고, 수정·중단된 기본 공시는 원본으로 복원한다."""
+        engine = self._require_overlay_engine()
+        action, new_snapshot = engine.delete_or_restore_document(document_id)
+        self._sync_snapshot_views(new_snapshot)
+        restored_doc: DocumentResponse | None = None
+        if action == "restored":
+            restored_meta = new_snapshot.all_docs_by_id.get(document_id)
+            if restored_meta is not None:
+                restored_doc = self._meta_to_document_response(restored_meta)
+        message = (
+            "신규 공시 문서를 삭제했습니다."
+            if action == "deleted"
+            else "기본 공시 원본 상태로 복원했습니다."
+        )
+        return DocumentMutationResponse(
+            action=action,
+            document_id=document_id,
+            document=restored_doc,
+            index_meta=self._build_index_meta(new_snapshot),
+            message=message,
+        )
+
+    async def delete_or_restore_document(self, document_id: str) -> DocumentMutationResponse:
+        """단건 문서 삭제 또는 기본 공시 원본 복원을 스레드 풀에서 비동기 실행한다."""
+        return await asyncio.to_thread(self._delete_or_restore_document_sync, document_id)
+
+    def _reset_documents_sync(self) -> DocumentMutationResponse:
+        """모든 Overlay 변경 내역을 초기화하고 Base 코퍼스 상태로 원복한다."""
+        engine = self._require_overlay_engine()
+        new_snapshot = engine.reset_all()
+        self._sync_snapshot_views(new_snapshot)
+        return DocumentMutationResponse(
+            action="reset",
+            document_id=None,
+            document=None,
+            index_meta=self._build_index_meta(new_snapshot),
+            message="모든 변경 내역을 초기화하고 기본 공시로 복원했습니다.",
+        )
+
+    async def reset_documents(self) -> DocumentMutationResponse:
+        """전체 Overlay 초기화·기본 공시 복원을 스레드 풀에서 비동기 실행한다."""
+        return await asyncio.to_thread(self._reset_documents_sync)
+
+    async def parse_uploaded_document(
+        self,
+        filename: str,
+        raw_bytes: bytes,
+    ) -> DocumentParseResponse:
+        """업로드된 .md/.txt/.pdf 파일 파싱을 스레드 풀에서 비동기 실행한다."""
+        parsed = await asyncio.to_thread(
+            parse_uploaded_document_bytes,
+            filename,
+            raw_bytes,
+            self.settings.documents.max_upload_bytes,
+            self.settings.documents.max_pdf_pages,
+        )
+        return DocumentParseResponse(
+            filename=parsed.filename,
+            format=parsed.format,
+            suggested_title=parsed.suggested_title,
+            text=parsed.text,
+            char_count=parsed.char_count,
+            line_count=parsed.line_count,
+            page_count=parsed.page_count,
+            byte_size=len(raw_bytes),
         )
 
     def list_threads(self, owner_token_hash: str) -> ThreadListResponse:

@@ -23,6 +23,8 @@ service = [
     "langgraph",
     "openai",
     "langfuse",
+    "pypdf",
+    "python-multipart",
 ]
 dense-local = ["sentence-transformers"]
 e2e = ["playwright"]

@@ -273,6 +273,25 @@ class PathsFileConfig(BaseModel):
         return value
 
 
+class DocumentsFileConfig(BaseModel):
+    """YAML `documents` 섹션의 불변 스키마(Overlay 문서 영속·업로드 파싱 상한)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    overlay_db_path: Path = Field(default_factory=lambda: Path("runtime/overlay_docs.sqlite3"))
+    write_enabled: bool = True
+    max_custom_docs: int = Field(default=30, ge=0, le=1000)
+    max_upload_bytes: int = Field(default=5_242_880, ge=1024, le=52_428_800)
+    max_pdf_pages: int = Field(default=100, ge=1, le=2000)
+
+    @field_validator("overlay_db_path", mode="before")
+    @classmethod
+    def _check_overlay_db_path(cls, value: Any) -> Any:
+        if isinstance(value, str) and not value.strip():
+            raise ValueError("overlay_db_path는 비어 있을 수 없습니다.")
+        return value
+
+
 class ServiceFileConfig(BaseModel):
     """2계층 YAML(`base.yaml` + `{env}.yaml`)에서 로드하는 비민감 서비스 설정 모델."""
 
@@ -284,6 +303,7 @@ class ServiceFileConfig(BaseModel):
     observability: ObservabilityFileConfig = Field(default_factory=ObservabilityFileConfig)
     security: SecurityFileConfig = Field(default_factory=SecurityFileConfig)
     paths: PathsFileConfig = Field(default_factory=PathsFileConfig)
+    documents: DocumentsFileConfig = Field(default_factory=DocumentsFileConfig)
 
     @classmethod
     def load_base(
@@ -546,6 +566,9 @@ class ServiceSettings(BaseModel):
     max_buffered_runs: int = Field(default=200, ge=10, le=5000)
     stream_heartbeat_sec: float = Field(default=15.0, ge=1.0, le=120.0)
 
+    # Overlay 공시 문서 라이브러리·편집 및 업로드 파싱 설정
+    documents: DocumentsFileConfig = Field(default_factory=DocumentsFileConfig)
+
     @model_validator(mode="before")
     @classmethod
     def _fold_secret_kwargs(cls, data: Any) -> Any:
@@ -659,6 +682,11 @@ class ServiceSettings(BaseModel):
         return self.runtime_dir / "service.sqlite3"
 
     @property
+    def overlay_db_path(self) -> Path:
+        """Overlay 공시 문서 SQLite DB 경로를 반환한다."""
+        return self.documents.overlay_db_path
+
+    @property
     def runs_jsonl_path(self) -> Path:
         """로컬 폴백 실행 로그(runs.jsonl) 파일 경로를 반환한다."""
         return self.runtime_dir / "runs.jsonl"
@@ -742,6 +770,7 @@ class ServiceSettings(BaseModel):
             run_ttl_sec=file_cfg.service.run_ttl_sec,
             max_buffered_runs=file_cfg.service.max_buffered_runs,
             stream_heartbeat_sec=file_cfg.service.stream_heartbeat_sec,
+            documents=file_cfg.documents,
         )
 
     @classmethod

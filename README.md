@@ -2,6 +2,30 @@
 
 KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트입니다. [FinDartBench](https://huggingface.co/datasets/davidkim205/FinDartBench)를 사용하며, 팀 기본 모델은 [4차 프로젝트 발제문서](https://app.notion.com/p/teamsparta/4-Fine-tuning-4252dc3ef51480dca55ce271fbc903d8)에서 지정한 [Qwen3-14B](https://huggingface.co/Qwen/Qwen3-14B)입니다.
 
+## 발표자료 및 시연 영상
+
+- **발표자료 (16:9 PDF)**: [findart-qa-presentation.pdf](reports/presentation/findart-qa-presentation.pdf) (본편 17장 + 부록 5장) · [20분 발표 대본](reports/presentation/speaker-notes.md) · [종합 자료집](reports/presentation-research.md)
+- **핵심 성과**: 지정 원문 `sft-test-200` **59.0%** (`Base P0 36.5% → v14 2-Stage`, `+22.5%p`) · 실배포 `test-200` **62.5%** (보류 제외 66.5%, `H5_Balanced_v6` + `v14 2-Stage`, 8,192 한도 초과 0건)
+
+https://github.com/user-attachments/assets/e4652772-09a6-4e38-a1e1-5970c8cde8dc
+
+<details>
+<summary>시연 영상 구성 (9개 씬 · 5분 22초 · 1440×900)</summary>
+
+1. **첫 화면 & 핵심 인터페이스** — 905건 공시 기반 채팅, 답변 방식 토글, 일반·점검 모드 분리
+2. **빠른 답변 · 근거 원문 검산 · 멀티턴 문맥 상속** — 원문 패널 자동 스크롤·하이라이트·표 가로 스크롤 및 발행사 슬롯 유지
+3. **지능형 질의 가드레일** — 일상 발화 즉답 단락 · 원클릭 후보 칩 되묻기 · 오타 교정 안내 · 무환각 기권
+4. **정밀 분석(2-Stage Post-Think) · 새로고침 복구 · 응답 중단** — 백그라운드 Run 스트리밍 복구 및 즉시 취소
+5. **피드백 · 프로덕션 PIN 보안 · 온디맨드 진단 & Langfuse** — 지연 분해, Top-k 검색표, `<think>` 조회 및 Trace 딥링크
+6. **공시 문서 라이브러리 탐색 & 원클릭 질문 연동** — 발행사·공시 유형 필터 및 원문 열람
+7. **공시 문서 스튜디오 — 실시간 증분 등록 & 즉시 RAG 반영** — 서버 재기동 없이 신규 공시 반영 및 원복
+8. **서버 DB 스레드 관리 · 리사이즈 · 일반 모드 복귀** — 스레드 영속화·정리 및 패널 폭 조절
+9. **모바일 반응형 UX (`420×880`)** — 모바일 드로어 및 전체 화면 원문 오버레이
+
+상세 촬영 시나리오와 실측 검증 기준은 [시연 영상 촬영 가이드](docs/demo-recording-guide.md)에서 확인할 수 있습니다.
+
+</details>
+
 ## 프로젝트 문서
 
 | 문서 | 역할 | 언제 보는가 |
@@ -15,6 +39,7 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 | [SFT 팀 확정 기준 및 실험 가이드](docs/sft-experiment-guide.md) | `Lock`/`Free` 경계, L4 스모크 실측, SFT Test 200 절차, 일정 | SFT 학습·개인 Dev 선정·최종 평가를 진행할 때 |
 | [SFT 선호쌍 (발제 필수)](experimentals/kokoball-eval/sft-exp1/preference_pairs.md) · [`preference_pairs.jsonl`](experimentals/kokoball-eval/sft-exp1/preference_pairs.jsonl) · [팀원 선호쌍](experimentals/chanyeongg3-design/sft/artifacts/preference_pairs.jsonl) · [Riddlerio 근거](experimentals/Riddlerio/sft/submission/preference_pairs.md) · [Riddlerio JSONL](experimentals/Riddlerio/sft/submission/preference_pairs.jsonl) | 학습(`train`) 전용 Chosen/Rejected 선호쌍과 원문 근거·선호 이유 | 발제 필수 선호쌍(3쌍 이상)과 판정 근거를 확인할 때 |
 | [공통 Test 결과표와 `init` 기준선](reports/test-results.md) · [STEP 5 RAG 채택안](reports/rag-adoption-decision.md) · [발표용 종합 자료집](reports/presentation-research.md) | 팀 공통 200문항 비교 결과, Release 링크, 4인 STEP 5 정량 비교·채택안, 발제·노션·PR·4인 실험·코드 흐름 종합 정리 | 팀 기준선 점수, 최종 RAG 채택 근거, 발표 자료 제작 원천을 확인할 때 |
+| [발표자료 PDF](reports/presentation/findart-qa-presentation.pdf) · [발표 대본](reports/presentation/speaker-notes.md) · [시연 촬영 가이드](docs/demo-recording-guide.md) | 16:9 발표 슬라이드(22장), 20분 구두 대본·Q&A 대응, 실측 9개 씬 시연 대본 | 최종 발표 슬라이드, 발표 스크립트, 시연 시나리오를 확인할 때 |
 | [4차 프로젝트 발제문서 (Notion)](https://app.notion.com/p/teamsparta/4-Fine-tuning-4252dc3ef51480dca55ce271fbc903d8) · [발표회 안내](https://app.notion.com/p/teamsparta/4-4252dc3ef514807fa940c3418852e007) | 프로젝트 필수 과제 4개, 10대 요구사항 평가표, 발표회 구성·제출 기준 | 발제 요구사항과 발표 평가 기준을 대조할 때 |
 | [프로덕션 배포 가이드](deployment/README.md) | `my-cloud` ARM64 단일 컨테이너 빌드, Caddy SSE 프록시, 튜터 14B 전환 체크리스트 | 시연 서버를 배포하거나 14B 엔드포인트를 연결할 때 |
 
@@ -49,6 +74,7 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 ├── README.md
 ├── docs/
 │   ├── architecture.md
+│   ├── demo-recording-guide.md
 │   ├── evaluation.md
 │   ├── judge.md
 │   ├── sft-baseline.md

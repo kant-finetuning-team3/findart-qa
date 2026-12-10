@@ -53,6 +53,142 @@ _KNOWN_DOC_TYPE_PATTERNS = (
     "기업지배구조보고서공시",
 )
 
+# 일반 발화 단락 시 도메인(재무·공시) 질의가 오분류되지 않도록 막는 보수적 가드 패턴
+_PENDING_REPLY_RE = re.compile(
+    r"^(?:응|네|예|그래|맞아|맞아요|맞습니다|아니|아뇨|아니요|아니에요|[, .!?~])+$"
+)
+_SIX_DIGIT_CODE_RE = re.compile(r"(?<!\d)\d{6}(?!\d)")
+_FINANCE_DISCLOSURE_GUARD_RE = re.compile(
+    r"(?:"
+    r"매출|영업이익|영업손실|순이익|순손실|당기순이익|자산|부채|자본|현금흐름|"
+    r"배당|주가|시가총액|지분|주주|최대주주|임원|이사|감사인|감사의견|계열사|"
+    r"종속회사|관계기업|합병|분할|유상증자|무상증자|전환사채|신주인수권|사채|"
+    r"차입금|담보|보증|소송|우발부채|충당부채|수주|계약|생산능력|가동률|원재료|"
+    r"연구개발|투자|설비|실적|손익|재무제표|재무상태표|손익계산서|현금흐름표|"
+    r"포괄손익|자본변동표|주석|연결|별도|종목코드|법인코드|비중|비율|증감|"
+    r"전년|전기|당기|분기|반기|제\d+기|20\d{2}\s*년|사업부문|부문별|매출액|"
+    r"영업활동|투자활동|재무활동|유동자산|비유동|단기차입|장기차입|매출채권|"
+    r"재고자산|유형자산|무형자산|이익잉여금|자본금|발행주식|보통주|우선주"
+    r")"
+)
+_TRAILING_PUNCT_RE = re.compile(r"[\s!?.,~ㅋㅎ^]+$")
+_GREETING_RE = re.compile(
+    r"^(?:"
+    r"안녕(?:하세요|하십니까|하신가요|하세용|히)?|"
+    r"하이(?:요|루)?|하이하이|헬로(?:우)?|"
+    r"반가워(?:요)?|반갑습니다|"
+    r"좋은\s*(?:아침|오후|저녁|하루)(?:이에요|예요|입니다|되세요)?|"
+    r"hi|hello|hey|good\s*(?:morning|afternoon|evening)"
+    r")"
+    r"(?:[\s,!.~]*(?:핀다트|findart|챗봇|봇|도우미|님|야|아|반가워요?|반갑습니다))*$",
+    re.IGNORECASE,
+)
+_THANKS_RE = re.compile(
+    r"^(?:(?:아|오|네|응|예|정말|진짜|너무|많이|매우|잘\s*알겠(?:어요|습니다)|알겠(?:어요|습니다))[\s,!.~]*)*"
+    r"(?:"
+    r"고마워(?:요)?|고맙(?:습니다|다|네|네요)|"
+    r"감사(?:해요|합니다|드립니다|해|요)?|"
+    r"땡큐|thank\s*you|thanks|thx|"
+    r"수고(?:했어|했어요|하셨어요|하셨습니다|하세요|해)|"
+    r"도움(?:이)?\s*(?:됐어|됐어요|되었습니다|많이\s*됐어요|많이\s*되었습니다)"
+    r")"
+    r"(?:[\s,!.~]*(?:정말|진짜|너무|많이|핀다트|findart|봇|도우미))*$",
+    re.IGNORECASE,
+)
+_FAREWELL_RE = re.compile(
+    r"^(?:"
+    r"잘\s*가(?:요)?|바이(?:바이)?|안녕히\s*(?:계세요|가세요)|"
+    r"bye|goodbye|see\s*you"
+    r")$",
+    re.IGNORECASE,
+)
+_HELP_RE = re.compile(
+    r"^(?:"
+    r"(?:도움|도움말|help)(?:\s*(?:줘|주세요|알려줘|알려주세요|부탁해|부탁해요))?|"
+    r"도와(?:줘|주세요)|"
+    r"(?:핀다트|findart)?\s*(?:사용법|사용\s*방법|이용\s*방법|이용법|질문\s*방법|질문\s*예시)"
+    r"(?:\s*(?:알려줘|알려주세요|설명해줘|설명해주세요|좀|뭐야|뭔가요|인가요))?|"
+    r"(?:어떻게|어케)\s*(?:써|써요|쓰나요|쓰면\s*돼|쓰면\s*되나요|사용해|사용해요|사용하나요|"
+    r"질문해|질문해요|질문하나요|물어봐|물어봐요|이용해|이용해요)(?:\s*(?:요|되나요|돼요))?|"
+    r"(?:너|넌|당신|핀다트|findart)?\s*(?:뭐|무엇|뭘|무슨\s*일|어떤\s*일|어떤\s*질문|무슨\s*질문|"
+    r"어떤\s*공시|무슨\s*공시)(?:을|를|이|가)?\s*(?:할\s*수\s*있|알려줄\s*수\s*있|답해줄\s*수\s*있|"
+    r"답변할\s*수\s*있|조회할\s*수\s*있|찾아줄\s*수\s*있|볼\s*수\s*있|지원해|지원하|도와줄\s*수\s*있).*|"
+    r"(?:어떤|무슨)\s*기능(?:이|을|를)?\s*(?:있|지원|제공|알려|설명).*|"
+    r"(?:기능|역할)\s*(?:알려줘|알려주세요|설명해줘|설명해주세요|소개해줘|소개해주세요)|"
+    r"(?:너|넌|당신|여기)(?:는|은)?\s*(?:누구|뭐|무슨\s*(?:봇|서비스|도구|ai))(?:야|예요|이에요|세요|인가요|니)?|"
+    r"(?:자기소개|소개(?:해줘|해주세요|좀))|"
+    r"(?:핀다트|findart)(?:가|는|은)?\s*(?:뭐|무엇|무슨\s*(?:서비스|도구|봇|ai))(?:야|예요|이에요|인가요)?"
+    r")$",
+    re.IGNORECASE,
+)
+
+# 평가 데이터셋 문항을 절대 포함하지 않는 일반화된 공시 도우미 안내 문구
+_GENERAL_REPLIES: dict[str, str] = {
+    "greeting": (
+        "안녕하세요! 한국 기업공시(DART) 분석 도우미 FinDart입니다. "
+        "확인하고 싶은 기업명과 공시 항목(예: 매출액, 영업이익, 배당 현황 등)을 알려주시면 "
+        "공시 원문을 찾아 근거와 함께 답변해 드립니다."
+    ),
+    "thanks": (
+        "도움이 되었다니 다행입니다! 추가로 확인하고 싶은 기업 공시나 재무 항목이 있으면 "
+        "언제든 질문해 주세요."
+    ),
+    "farewell": ("감사합니다. 기업 공시 확인이 필요하실 때 언제든 다시 찾아주세요!"),
+    "help": (
+        "FinDart는 한국 전자공시(DART) 사업보고서·반기보고서·분기보고서·투자설명서 등을 "
+        "기반으로 답변하는 공시 분석 도우미입니다. 기업명, 공시 유형, 확인하려는 항목과 기간을 "
+        "함께 입력해 주시면 원문 근거와 함께 안내해 드립니다."
+    ),
+}
+
+
+def classify_general_utterance(
+    question: str,
+    catalog: StructureCatalog,
+    *,
+    has_pending_confirmation: bool = False,
+) -> tuple[str, str] | None:
+    """서비스 모드 전용으로 순수 인사·감사·작별·도움말 발화를 분류한다.
+
+    발행사명, 검증 약칭, 6자리 종목코드, 공시유형 명칭, 재무·공시 핵심 키워드가
+    포함되어 있거나 직전 후보 확인 응답(pending_confirmation)인 경우에는
+    절대 단락하지 않고 ``None``을 반환한다.
+    """
+    q = (question or "").strip()
+    if not q or len(q) > 80:
+        return None
+
+    # 직전 발행사 확인 대기 상태의 짧은 응답("네", "맞아요" 등)은 확인 경로를 우선한다.
+    if has_pending_confirmation and _PENDING_REPLY_RE.fullmatch(q):
+        return None
+
+    # 발행사명·검증 약칭·6자리 종목코드·공시유형·재무 핵심 키워드가 있으면 정상 검색으로 통과시킨다.
+    if any(_named_in_query(q, company) for company in catalog.companies):
+        return None
+    if any(alias in q for alias in VERIFIED_ALIASES):
+        return None
+    if _SIX_DIGIT_CODE_RE.search(q):
+        return None
+    candidate_types = set(catalog.doc_types) | set(_KNOWN_DOC_TYPE_PATTERNS)
+    if any(doc_type in q for doc_type in candidate_types):
+        return None
+    if _FINANCE_DISCLOSURE_GUARD_RE.search(q):
+        return None
+
+    normalized = _TRAILING_PUNCT_RE.sub("", q).strip()
+    if not normalized:
+        return None
+
+    if _GREETING_RE.fullmatch(normalized):
+        return ("greeting", _GENERAL_REPLIES["greeting"])
+    if _THANKS_RE.fullmatch(normalized):
+        return ("thanks", _GENERAL_REPLIES["thanks"])
+    if _FAREWELL_RE.fullmatch(normalized):
+        return ("farewell", _GENERAL_REPLIES["farewell"])
+    if _HELP_RE.fullmatch(normalized):
+        return ("help", _GENERAL_REPLIES["help"])
+    return None
+
 
 def _detect_explicit_doc_type(
     question: str,
@@ -131,6 +267,21 @@ def route_query(
             raw=exact_matches[0],
             origin="confirmed",
         )
+
+    # 1-b. 서비스 모드 전용 순수 일상 발화(인사·감사·작별·도움말) 1차 단락
+    if mode == "service":
+        general = classify_general_utterance(
+            q,
+            catalog,
+            has_pending_confirmation=bool(pending),
+        )
+        if general is not None:
+            general_intent, reply_message = general
+            return _make_plan(
+                "general",
+                general_intent=general_intent,
+                reason=reply_message,
+            )
 
     # 2. 단순 재표시("방금 답을 표로 다시 보여줘") 처리
     if _REDISPLAY_RE.fullmatch(q) and any(

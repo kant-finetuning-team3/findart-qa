@@ -42,7 +42,137 @@ _PENDING_SELECTION_TAIL_RE = re.compile(
     r"찾아줘|찾아주세요|부탁해|부탁해요|부탁합니다|"
     r"을|를|이|가|야|요|예요|이에요|로|으로|[, .!?~])*$"
 )
+# 직전 대화 문맥이 있을 때 짧은 회사 전환 발화("SK하이닉스는?", "그럼 SK하이닉스도?")를 판별하는 허용 토큰 집합
+_SHORT_SWITCH_SPLIT_RE = re.compile(r"[\s,.!?~·•]+")
+_SHORT_SWITCH_BEFORE_TOKENS: frozenset[str] = frozenset(
+    {
+        "그럼",
+        "그러면",
+        "그렇다면",
+        "그리고",
+        "그다음",
+        "그",
+        "다음",
+        "다음은",
+        "다음으로",
+        "혹시",
+        "대신",
+        "반면",
+        "반면에",
+        "이번엔",
+        "이번에는",
+        "이번에",
+        "또",
+        "또한",
+        "이제",
+        "자",
+        "그럼요",
+    }
+)
+_SHORT_SWITCH_POST_PARTICLE_RE = re.compile(
+    r"^(?:에서는|에서의|으로는|쪽은|쪽도|쪽이|에서|으로|까지|부터|이에요|예요|이요|이야|"
+    r"은|는|도|의|이|가|을|를|에|로|요|야)(?=$|[\s,.!?~·•])"
+)
+_SHORT_SWITCH_AFTER_TOKENS: frozenset[str] = frozenset(
+    {
+        "쪽",
+        "쪽은",
+        "쪽도",
+        "쪽이",
+        "경우",
+        "경우는",
+        "경우도",
+        "기준",
+        "기준은",
+        "기준으로",
+        "것은",
+        "것도",
+        "거는",
+        "거도",
+        "어때",
+        "어때요",
+        "어떨까",
+        "어떨까요",
+        "어떠니",
+        "어떠세요",
+        "어떻습니까",
+        "어떤가",
+        "어떤가요",
+        "어떻지",
+        "어떻죠",
+        "어떤지",
+        "어땠어",
+        "어땠나요",
+        "어떻게",
+        "돼",
+        "돼요",
+        "되나요",
+        "되니",
+        "되죠",
+        "됐어",
+        "됐나요",
+        "나와",
+        "나오나요",
+        "궁금해",
+        "궁금해요",
+        "궁금합니다",
+        "알려줘",
+        "알려주세요",
+        "알려줄래",
+        "알려줄래요",
+        "보여줘",
+        "보여주세요",
+        "조회해줘",
+        "조회해주세요",
+        "찾아줘",
+        "찾아주세요",
+        "봐줘",
+        "봐주세요",
+        "확인해줘",
+        "확인해주세요",
+        "해줘",
+        "해주세요",
+        "부탁해",
+        "부탁해요",
+        "부탁합니다",
+        "좀",
+        "같이",
+        "함께",
+        "말이야",
+        "요",
+        "이요",
+        "예요",
+        "이에요",
+        "야",
+        "이야",
+        "은",
+        "는",
+        "도",
+    }
+)
 _COMPANY_PART_RE = re.compile(r"[A-Za-z0-9]+|[^\sA-Za-z0-9]")
+
+
+def _is_short_company_switch_query(question: str, span: tuple[int, int]) -> bool:
+    """단일 회사명·종목코드·약칭 스팬 외에 접속사·조사·짧은 후속 어미만 남는지 판별한다."""
+    before = question[: span[0]].strip()
+    after = question[span[1] :].strip()
+
+    if before:
+        before_tokens = [tok for tok in _SHORT_SWITCH_SPLIT_RE.split(before) if tok]
+        if any(tok not in _SHORT_SWITCH_BEFORE_TOKENS for tok in before_tokens):
+            return False
+
+    if after:
+        # 회사명 바로 뒤에 공백 없이 붙은 조사·어미 1회는 단어 경계가 지켜질 때만 제거한다.
+        m_particle = _SHORT_SWITCH_POST_PARTICLE_RE.match(after)
+        if m_particle is not None:
+            after = after[m_particle.end() :].strip()
+        after_tokens = [tok for tok in _SHORT_SWITCH_SPLIT_RE.split(after) if tok]
+        if any(tok not in _SHORT_SWITCH_AFTER_TOKENS for tok in after_tokens):
+            return False
+
+    return True
 
 
 def _find_company_match(question: str, company: str) -> re.Match[str] | None:
@@ -334,6 +464,12 @@ def route_query(
     prev_plan = state.get("plan") or {}
     active_company = prev_plan.get("company")
     prev_doc_type = prev_plan.get("doc_type")
+    has_prior_context = bool(
+        active_company
+        or state.get("last_query")
+        or state.get("last_contexts")
+        or state.get("last_retrieved_ids")
+    )
     pending = state.get("pending_confirmation")
     pending_question = (state.get("pending_question") or "").strip() or None
     last_clarify_message = (state.get("last_clarify_message") or "").strip() or None
@@ -499,6 +635,17 @@ def route_query(
                 needs_history_check=needs_history_check,
                 reason="거래상대방·지분대상 등 본문 검색 대상입니다.",
             )
+        # 직전 대화 문맥이 존재할 때 짧은 회사 전환 발화("SK하이닉스는?", "그럼 SK하이닉스도?", "SK하이닉스")는
+        # Layer 1 조기 검색·clarify_metric 대신 전단 Gatekeeper로 위임해 직전 주제를 상속한다.
+        if is_gatekeeper_defer and has_prior_context and _is_short_company_switch_query(q, span):
+            return _make_plan(
+                "needs_gatekeeper",
+                doc_type=_detect_explicit_doc_type(
+                    q, catalog, prev_doc_type if active_company else None
+                ),
+                needs_history_check=needs_history_check,
+                reason="직전 대화 문맥의 짧은 회사 전환 발화를 전단 Gatekeeper로 위임합니다.",
+            )
         if doc_type and catalog.count_scope(comp, doc_type) == 0:
             return _make_plan(
                 "zero_catalog",
@@ -561,6 +708,20 @@ def route_query(
                     needs_history_check=needs_history_check,
                     reason="종목코드 기반 자연어 확인·선택 응답을 전단 Gatekeeper로 위임합니다.",
                 )
+            code_match = re.search(r"(?<!\d)" + re.escape(matched_code) + r"(?!\d)", q)
+            if (
+                has_prior_context
+                and code_match is not None
+                and _is_short_company_switch_query(q, code_match.span())
+            ):
+                return _make_plan(
+                    "needs_gatekeeper",
+                    doc_type=_detect_explicit_doc_type(
+                        q, catalog, prev_doc_type if active_company else None
+                    ),
+                    needs_history_check=needs_history_check,
+                    reason="직전 대화 문맥의 종목코드 기반 짧은 회사 전환 발화를 전단 Gatekeeper로 위임합니다.",
+                )
         elif pending_question and _CONFIRM_TAIL_RE.fullmatch(remainder):
             combined = _combine_company_and_pending_question(comp, pending_question)
             return _make_plan(
@@ -617,6 +778,20 @@ def route_query(
                         ),
                         needs_history_check=needs_history_check,
                         reason="약칭 기반 자연어 확인·선택 응답을 전단 Gatekeeper로 위임합니다.",
+                    )
+                alias_idx = q.find(alias)
+                if (
+                    has_prior_context
+                    and alias_idx != -1
+                    and _is_short_company_switch_query(q, (alias_idx, alias_idx + len(alias)))
+                ):
+                    return _make_plan(
+                        "needs_gatekeeper",
+                        doc_type=_detect_explicit_doc_type(
+                            q, catalog, prev_doc_type if active_company else None
+                        ),
+                        needs_history_check=needs_history_check,
+                        reason="직전 대화 문맥의 약칭 기반 짧은 회사 전환 발화를 전단 Gatekeeper로 위임합니다.",
                     )
             elif pending_question and _CONFIRM_TAIL_RE.fullmatch(remainder):
                 combined = _combine_company_and_pending_question(mapped, pending_question)

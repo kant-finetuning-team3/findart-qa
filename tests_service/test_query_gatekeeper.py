@@ -343,6 +343,116 @@ class Layer1FastPathAndResumeTest(unittest.TestCase):
         self.assertEqual(legacy_sk["action"], "clarify")
         self.assertEqual(sorted(legacy_sk.get("candidates") or []), ["SK텔레콤", "SK하이닉스"])
 
+    def test_short_company_switch_delegates_to_gatekeeper_with_prior_context(self) -> None:
+        """직전 대화 문맥이 있을 때 짧은 회사 전환 발화는 Gatekeeper로 위임하고, 새 지표·첫 턴·batch_eval은 보호한다."""
+        prior_states = [
+            {"plan": {"action": "search", "company": "삼성전자"}},
+            {
+                "plan": {"action": "search", "company": None},
+                "last_query": "HBM3E 매출은?",
+                "last_contexts": [{"document_id": "doc_1"}],
+            },
+        ]
+        short_switch_queries = [
+            "SK하이닉스는?",
+            "그럼 SK하이닉스도?",
+            "SK하이닉스",
+            "SK 하이닉스는?",
+            "SK하이닉스는 어때?",
+            "그럼 SK하이닉스 쪽은?",
+            "000660은?",
+            "그럼 000660도?",
+            "000660",
+            "삼전은?",
+            "현대차는?",
+            "그럼 하닉도?",
+            "현차는?",
+        ]
+        for state in prior_states:
+            for q in short_switch_queries:
+                plan = route_query(
+                    q,
+                    state,
+                    self.catalog,
+                    self.cfg,
+                    mode="service",
+                    defer_unresolved=True,
+                )
+                self.assertEqual(
+                    plan["action"],
+                    "needs_gatekeeper",
+                    f"짧은 회사 전환 위임 실패: {q} ({state}) -> {plan}",
+                )
+
+        # 새 구체 지표·기간·공시유형이 명시된 질의는 직전 문맥이 있어도 0ms Layer 1 Fast-Path 유지
+        fast_path_cases = [
+            ("SK하이닉스 영업이익은?", "SK하이닉스"),
+            ("SK하이닉스 2023년 매출은?", "SK하이닉스"),
+            ("그럼 SK하이닉스 영업이익은?", "SK하이닉스"),
+            ("000660 매출 알려줘", "SK하이닉스"),
+            ("현대차 배당 알려줘", "현대자동차"),
+            ("SK하이닉스 사업보고서", "SK하이닉스"),
+            ("삼성전자 어음 현황은?", "삼성전자"),
+        ]
+        active_state = {"plan": {"action": "search", "company": "삼성전자"}}
+        for q, expected_comp in fast_path_cases:
+            plan = route_query(
+                q,
+                active_state,
+                self.catalog,
+                self.cfg,
+                mode="service",
+                defer_unresolved=True,
+            )
+            self.assertEqual(plan["action"], "search", f"0ms Fast-Path 깨짐: {q} -> {plan}")
+            self.assertEqual(plan["company"], expected_comp, q)
+
+        # 직전 대화 문맥이 없는 첫 턴의 회사 단독 입력은 clarify_metric 유지
+        for solo, expected_comp in (("SK하이닉스", "SK하이닉스"), ("삼성전자", "삼성전자")):
+            first_turn = route_query(
+                solo,
+                {},
+                self.catalog,
+                self.cfg,
+                mode="service",
+                defer_unresolved=True,
+            )
+            self.assertEqual(first_turn["action"], "clarify_metric", solo)
+            self.assertEqual(first_turn["company"], expected_comp, solo)
+
+        # batch_eval 및 defer_unresolved=False 경로는 짧은 전환 발화에도 절대 needs_gatekeeper를 반환하지 않는다.
+        for q in ("SK하이닉스는?", "그럼 SK하이닉스도?", "SK하이닉스", "000660은?", "현대차는?"):
+            batch_plan = route_query(
+                q,
+                active_state,
+                self.catalog,
+                self.cfg,
+                mode="batch_eval",
+                defer_unresolved=True,
+            )
+            self.assertNotEqual(batch_plan["action"], "needs_gatekeeper", q)
+
+            legacy_plan = route_query(
+                q,
+                active_state,
+                self.catalog,
+                self.cfg,
+                mode="service",
+                defer_unresolved=False,
+            )
+            self.assertNotEqual(legacy_plan["action"], "needs_gatekeeper", q)
+        self.assertEqual(
+            route_query(
+                "SK하이닉스",
+                active_state,
+                self.catalog,
+                self.cfg,
+                mode="service",
+                defer_unresolved=False,
+            )["action"],
+            "clarify_metric",
+        )
+
 
 class QueryGatekeeperClientTest(unittest.TestCase):
     """전단 Luna Gatekeeper 6종 판정, 결정론적 안전장치, 캐시 무효화 및 루프백 위생 검증."""
@@ -1020,6 +1130,313 @@ class QueryGatekeeperClientTest(unittest.TestCase):
         http_client = captured_kwargs.get("http_client")
         self.assertIsNotNone(http_client)
         self.assertFalse(getattr(http_client, "_trust_env", True))
+
+    def test_inherit_active_contextual_rewrite_same_company_switch_and_no_contamination(
+        self,
+    ) -> None:
+        """inherit_active가 동일 회사 후속 복원, 타사 전환 상속, 새 지표 비오염을 구분 처리함을 검증한다."""
+        captured_payloads: list[dict[str, Any]] = []
+        responses: dict[str, dict[str, Any]] = {
+            "전년도는?": {
+                "decision": "inherit_active",
+                "confidence": "high",
+                "company": "삼성전자",
+                "candidates": [],
+                "matched_span": None,
+                "unsupported_company_name": None,
+                "normalized_query": "삼성전자 전년도(2023년) 매출은?",
+                "pending_question": None,
+                "user_message": None,
+                "reason": "직전 매출 주제와 기준 연도(2024년)를 반영해 전년도(2023년) 매출로 복원",
+            },
+            "그럼 SK하이닉스는?": {
+                "decision": "inherit_active",
+                "confidence": "high",
+                "company": "SK하이닉스",
+                "candidates": [],
+                "matched_span": "SK하이닉스",
+                "unsupported_company_name": None,
+                "normalized_query": "SK하이닉스 매출은?",
+                "pending_question": None,
+                "user_message": None,
+                "reason": "타사 전환 발화에 직전 매출 주제를 결합",
+            },
+            "영업이익은?": {
+                "decision": "inherit_active",
+                "confidence": "high",
+                "company": "삼성전자",
+                "candidates": [],
+                "matched_span": None,
+                "unsupported_company_name": None,
+                "normalized_query": "삼성전자 영업이익은?",
+                "pending_question": None,
+                "user_message": None,
+                "reason": "새 지표 명시 후속이므로 회사명만 상속",
+            },
+        }
+
+        def _capturing_transport(
+            *,
+            model: str,
+            reasoning_effort: str,
+            instructions: str,
+            input_text: str,
+            schema_name: str,
+            schema: dict[str, Any],
+        ) -> tuple[str, dict[str, int]]:
+            payload = json.loads(input_text)
+            captured_payloads.append(payload)
+            return (
+                json.dumps(responses[payload["question"]], ensure_ascii=False),
+                {"input_tokens": 140, "output_tokens": 50, "reasoning_tokens": 0},
+            )
+
+        client = QueryGatekeeperClient(transport=_capturing_transport)
+        turn_summaries = [
+            {
+                "turn": 1,
+                "question": "삼성전자 매출은?",
+                "standalone_query": "삼성전자 매출은?",
+                "company": "삼성전자",
+                "action": "search",
+                "doc_ids": ["doc_1"],
+                "answer_preview": "삼성전자 2024년 매출은 300조 8,709억원입니다.",
+            }
+        ]
+
+        # 1) 동일 회사 지표 생략 후속: 주제(매출) + 확인된 기준 연도(2023년) 복원
+        d_prev, _ = client.evaluate(
+            question="전년도는?",
+            available_companies=self.companies,
+            active_company="삼성전자",
+            recent_turn_summaries=turn_summaries,
+        )
+        self.assertEqual(d_prev.decision, "inherit_active")
+        self.assertEqual(d_prev.company, "삼성전자")
+        self.assertEqual(d_prev.normalized_query, "삼성전자 전년도(2023년) 매출은?")
+        self.assertEqual(
+            captured_payloads[0]["recent_turn_summaries"][0]["answer_preview"],
+            "삼성전자 2024년 매출은 300조 8,709억원입니다.",
+        )
+
+        # 2) 타사 전환 지표 생략 후속: 새 회사(SK하이닉스) + 직전 주제(매출) 결합
+        d_switch, _ = client.evaluate(
+            question="그럼 SK하이닉스는?",
+            available_companies=self.companies,
+            active_company="삼성전자",
+            recent_turn_summaries=turn_summaries,
+        )
+        self.assertEqual(d_switch.decision, "inherit_active")
+        self.assertEqual(d_switch.company, "SK하이닉스")
+        self.assertEqual(d_switch.normalized_query, "SK하이닉스 매출은?")
+
+        # 3) 새 지표 명시 후속: 회사명만 상속하고 직전 지표("매출") 비혼합
+        d_new_metric, _ = client.evaluate(
+            question="영업이익은?",
+            available_companies=self.companies,
+            active_company="삼성전자",
+            recent_turn_summaries=turn_summaries,
+        )
+        self.assertEqual(d_new_metric.decision, "inherit_active")
+        self.assertEqual(d_new_metric.company, "삼성전자")
+        self.assertEqual(d_new_metric.normalized_query, "삼성전자 영업이익은?")
+        self.assertNotIn("매출", d_new_metric.normalized_query or "")
+
+    def test_inherit_active_guardrails_switch_expansion_numbers_and_hallucination(self) -> None:
+        """inherit_active 가드레일의 타사 전환·문맥 확장·숫자 보존·장문/오염 차단 안전장치를 검증한다."""
+        prior_summaries = [
+            {
+                "turn": 1,
+                "question": "삼성전자 2024년 3분기 연결 기준 DS부문 매출액과 영업이익은?",
+                "standalone_query": "삼성전자 2024년 3분기 연결 기준 DS부문 매출액과 영업이익은?",
+                "company": "삼성전자",
+                "action": "search",
+                "doc_ids": ["doc_1"],
+            }
+        ]
+
+        # 1) 종목코드 기반 타사 전환("000660은?")은 6자리 코드를 기간 숫자로 오인하지 않고 통과
+        guarded_code_switch = enforce_gatekeeper_guardrails(
+            GatekeeperDecision(
+                decision="inherit_active",
+                confidence="high",
+                company="SK하이닉스",
+                normalized_query="SK하이닉스 매출은?",
+                reason="종목코드 타사 전환 상속",
+            ),
+            question="000660은?",
+            available_companies=self.companies,
+            active_company="삼성전자",
+            recent_turn_summaries=prior_summaries,
+        )
+        self.assertEqual(guarded_code_switch.decision, "inherit_active")
+        self.assertEqual(guarded_code_switch.company, "SK하이닉스")
+        self.assertEqual(guarded_code_switch.normalized_query, "SK하이닉스 매출은?")
+
+        # 2) 긴 자연어 전환 발화("그러면 이번에는 SK하이닉스 쪽은 어때요?")도 핵심 재작성 길이로 통과
+        guarded_long_switch = enforce_gatekeeper_guardrails(
+            GatekeeperDecision(
+                decision="inherit_active",
+                confidence="high",
+                company="SK하이닉스",
+                normalized_query="SK하이닉스 매출은?",
+                reason="자연어 타사 전환 상속",
+            ),
+            question="그러면 이번에는 SK하이닉스 쪽은 어때요?",
+            available_companies=self.companies,
+            active_company="삼성전자",
+            recent_turn_summaries=prior_summaries,
+        )
+        self.assertEqual(guarded_long_switch.normalized_query, "SK하이닉스 매출은?")
+
+        # 3) 직전 긴 주제를 복원한 문맥 확장 길이 허용
+        expanded_q = "삼성전자 전년도(2023년) 3분기 연결 기준 DS부문 매출액과 영업이익은?"
+        guarded_expanded = enforce_gatekeeper_guardrails(
+            GatekeeperDecision(
+                decision="inherit_active",
+                confidence="high",
+                company="삼성전자",
+                normalized_query=expanded_q,
+                reason="문맥 주제 복원",
+            ),
+            question="전년도는?",
+            available_companies=self.companies,
+            active_company="삼성전자",
+            recent_turn_summaries=prior_summaries,
+        )
+        self.assertEqual(guarded_expanded.normalized_query, expanded_q)
+
+        # 4) 원문 숫자·기간 토큰 유실 시 결정론적 폴백
+        guarded_num_loss = enforce_gatekeeper_guardrails(
+            GatekeeperDecision(
+                decision="inherit_active",
+                confidence="high",
+                company="삼성전자",
+                normalized_query="삼성전자 매출은?",
+                reason="숫자 누락 오류",
+            ),
+            question="2023년 3분기는?",
+            available_companies=self.companies,
+            active_company="삼성전자",
+            recent_turn_summaries=prior_summaries,
+        )
+        self.assertEqual(guarded_num_loss.normalized_query, "삼성전자 2023년 3분기는?")
+
+        # 5) 과도한 장문/개행 환각 차단 -> 폴백
+        guarded_long_hallucination = enforce_gatekeeper_guardrails(
+            GatekeeperDecision(
+                decision="inherit_active",
+                confidence="high",
+                company="삼성전자",
+                normalized_query="삼성전자 전년도는? " + ("설명문장 " * 50),
+                reason="장문 환각",
+            ),
+            question="전년도는?",
+            available_companies=self.companies,
+            active_company="삼성전자",
+            recent_turn_summaries=prior_summaries,
+        )
+        self.assertEqual(guarded_long_hallucination.normalized_query, "삼성전자 전년도는?")
+
+        guarded_multiline = enforce_gatekeeper_guardrails(
+            GatekeeperDecision(
+                decision="inherit_active",
+                confidence="high",
+                company="삼성전자",
+                normalized_query="삼성전자 전년도 매출은?\n참고: 2023년 실적입니다.",
+                reason="개행 환각",
+            ),
+            question="전년도는?",
+            available_companies=self.companies,
+            active_company="삼성전자",
+            recent_turn_summaries=prior_summaries,
+        )
+        self.assertEqual(guarded_multiline.normalized_query, "삼성전자 전년도는?")
+
+        # 6) 타사 전환 시 카탈로그 미보유 기업 -> clarify 강등
+        guarded_unlisted_switch = enforce_gatekeeper_guardrails(
+            GatekeeperDecision(
+                decision="inherit_active",
+                confidence="high",
+                company="네이버",
+                normalized_query="네이버 매출은?",
+                reason="미보유 기업 전환 오판",
+            ),
+            question="그럼 네이버는?",
+            available_companies=self.companies,
+            active_company="삼성전자",
+            recent_turn_summaries=prior_summaries,
+        )
+        self.assertEqual(guarded_unlisted_switch.decision, "clarify")
+        self.assertIsNone(guarded_unlisted_switch.company)
+
+        # 7) 타사 전환 시 직전 회사명이 환각으로 잔존하면 폴백, 회사명 단독 반환도 폴백
+        guarded_prev_comp_leak = enforce_gatekeeper_guardrails(
+            GatekeeperDecision(
+                decision="inherit_active",
+                confidence="high",
+                company="SK하이닉스",
+                normalized_query="SK하이닉스 삼성전자 매출은?",
+                reason="직전 회사 잔존 오류",
+            ),
+            question="그럼 SK하이닉스는?",
+            available_companies=self.companies,
+            active_company="삼성전자",
+            recent_turn_summaries=prior_summaries,
+        )
+        self.assertEqual(guarded_prev_comp_leak.normalized_query, "그럼 SK하이닉스는?")
+
+        guarded_empty_metric = enforce_gatekeeper_guardrails(
+            GatekeeperDecision(
+                decision="inherit_active",
+                confidence="high",
+                company="SK하이닉스",
+                normalized_query="SK하이닉스",
+                reason="지표 누락",
+            ),
+            question="그럼 SK하이닉스는?",
+            available_companies=self.companies,
+            active_company="삼성전자",
+            recent_turn_summaries=prior_summaries,
+        )
+        self.assertEqual(guarded_empty_metric.normalized_query, "그럼 SK하이닉스는?")
+
+        # 8) active_company=None이어도 직전 검색 이력(search_all 등)이 있으면 타사 전환 허용, general뿐이면 강등
+        guarded_after_search_all = enforce_gatekeeper_guardrails(
+            GatekeeperDecision(
+                decision="inherit_active",
+                confidence="high",
+                company="SK하이닉스",
+                normalized_query="SK하이닉스 HBM3E 양산 현황은?",
+                reason="직전 전체검색 주제 상속",
+            ),
+            question="그럼 SK하이닉스는?",
+            available_companies=self.companies,
+            active_company=None,
+            recent_turn_summaries=[
+                {"turn": 1, "question": "HBM3E 양산 현황은?", "action": "search", "company": None}
+            ],
+        )
+        self.assertEqual(guarded_after_search_all.decision, "inherit_active")
+        self.assertEqual(guarded_after_search_all.company, "SK하이닉스")
+
+        guarded_after_general_only = enforce_gatekeeper_guardrails(
+            GatekeeperDecision(
+                decision="inherit_active",
+                confidence="high",
+                company="SK하이닉스",
+                normalized_query="SK하이닉스 매출은?",
+                reason="일상 발화 후 잘못된 상속",
+            ),
+            question="SK하이닉스는?",
+            available_companies=self.companies,
+            active_company=None,
+            recent_turn_summaries=[
+                {"turn": 1, "question": "안녕하세요", "action": "general", "company": None}
+            ],
+        )
+        self.assertEqual(guarded_after_general_only.decision, "clarify")
+        self.assertIsNone(guarded_after_general_only.company)
 
 
 class GatekeeperConfigContractTest(unittest.TestCase):

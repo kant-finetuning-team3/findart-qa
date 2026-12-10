@@ -130,7 +130,43 @@ _FILLER_TOKENS: frozenset[str] = frozenset(
         "을",
         "를",
         "도",
+        "그럼",
+        "그러면",
+        "그렇다면",
+        "그리고",
+        "그다음",
+        "혹시",
+        "대신",
+        "반면",
+        "반면에",
+        "이번엔",
+        "이번에",
+        "이번에는",
+        "또",
+        "또한",
+        "경우",
+        "어때",
+        "어때요",
+        "어떨까",
+        "어떨까요",
+        "어떠니",
+        "어떠세요",
+        "어떻습니까",
+        "어떤가",
+        "어떤가요",
+        "어떻지",
+        "어떻죠",
+        "어떻게",
+        "궁금해",
+        "궁금해요",
+        "궁금합니다",
+        "좀",
+        "같이",
+        "함께",
     }
+)
+_NON_SEARCH_TURN_ACTIONS: frozenset[str] = frozenset(
+    {"general", "clarify", "clarify_metric", "unsupported_company", "confirm"}
 )
 _TRAILING_FILLER_PARTICLES = (
     "으로는",
@@ -187,7 +223,8 @@ class GatekeeperDecision(BaseModel):
         description=(
             "질의 가드레일 판정: resume_pending(보류·되묻기 문맥에서 긍정 확인·순번 선택·대상 정정으로 보류 질문 재개), "
             "resolve(명백한 오타·별칭 자동 교정), "
-            "inherit_active(직전 활성 회사 상속), search_all(고유 키워드 전체 코퍼스 검색), "
+            "inherit_active(직전 대화 문맥 기반 동일 회사 주제·시점 복원, 타사 전환 주제 상속, 또는 새 지표 회사명 상속), "
+            "search_all(고유 키워드 전체 코퍼스 검색), "
             "clarify(회사 누락·복수 경합·애매한 오타·부정 재확인 되묻기), "
             "unsupported_company(카탈로그 미보유 실존 기업 안내), "
             "out_of_scope(기업 공시·재무와 무관한 일반 잡담 또는 명시적 질의 취소)"
@@ -198,7 +235,10 @@ class GatekeeperDecision(BaseModel):
     )
     company: str | None = Field(
         default=None,
-        description="resume_pending·resolve·inherit_active 시 available_companies 중 정확히 일치하는 정식 회사명",
+        description=(
+            "resume_pending·resolve·inherit_active 시 available_companies 중 정확히 일치하는 정식 회사명"
+            "(inherit_active의 타사 전환 시 전환된 새 정식 회사명)"
+        ),
     )
     candidates: list[str] = Field(
         default_factory=list,
@@ -215,8 +255,9 @@ class GatekeeperDecision(BaseModel):
     normalized_query: str | None = Field(
         default=None,
         description=(
-            "resume_pending·resolve·inherit_active 시 검색·H5·14B에 전달할 최소 정규화 질의문. "
-            "보류 질문이나 원문의 연도·기수·숫자·지표를 절대 생략·의역하지 말 것(사용자가 현재 턴에서 기간·지표를 명시 정정한 경우 정정 값 우선 반영)"
+            "resume_pending·resolve·inherit_active 시 검색·H5·14B에 전달할 독립 질의문. "
+            "보류 질문이나 원문의 연도·기수·숫자·지표를 절대 생략·의역하지 말 것"
+            "(inherit_active에서는 직전 대화에서 생략된 핵심 주제·확인된 기준 연도를 보강 가능)"
         ),
     )
     pending_question: str | None = Field(
@@ -264,9 +305,20 @@ _GATEKEEPER_INSTRUCTIONS = (
     "확실할 때만 confidence='high', 애매하면 confidence='medium' 또는 decision='clarify'. "
     "matched_span에 원문의 오타 기업명을 그대로 기재하고, normalized_query는 오타 기업명만 정식 회사명으로 최소 치환해 "
     "모든 연도·기수·숫자·지표·조건을 100% 보존하세요.\n"
-    "   - inherit_active: 질문에 기업명이 생략되었지만 active_company가 존재하고 직전 대화의 자연스러운 후속 질의"
-    "(예: '영업이익은?', '그럼 전기는?', '배당 현황도 알려줘')일 때. company=active_company, "
-    "normalized_query='{active_company} {question}' 형태로 숫자·표현을 보존하세요.\n"
+    "   - inherit_active: 직전 대화 문맥(active_company 또는 recent_turn_summaries의 직전 검색 이력)이 존재하는 후속 질의일 때 아래 3가지를 엄격히 구분해 재작성하세요.\n"
+    "     (a) 동일 회사 + 지표 생략 후속('전년도는?', '그 전 해는?', '2023년은?', '부문별로는?' 등): "
+    "company=active_company로 유지하고, recent_turn_summaries의 직전 standalone_query·question·answer_preview를 참고해 "
+    "생략된 핵심 주제·지표와 확인된 기준 연도까지 복원한 완전한 독립 질의를 normalized_query에 작성하세요"
+    "(예: 직전 standalone_query='삼성전자 매출은?', answer_preview='삼성전자 2024년 매출은 300조...' -> normalized_query='삼성전자 전년도(2023년) 매출은?'). "
+    "단, recent_turn_summaries에서 확인되지 않은 연도·수치는 추측하지 말고 원문의 숫자·연도·기수 토큰은 100% 보존하세요.\n"
+    "     (b) 타사 전환 + 지표 생략 후속('그럼 SK하이닉스는?', 'SK하이닉스도?', 'SK하이닉스', '000660은?', '현대차는?' 등): "
+    "현재 발화가 available_companies 내 다른 기업(또는 그 종목코드·약칭)과 짧은 전환 어미만으로 구성되고 직전 대화에 이어갈 주제가 있으면, "
+    "company를 전환된 새 정식 회사명으로 지정하고 직전 주제를 결합한 독립 질의를 normalized_query에 작성하세요(예: company='SK하이닉스', normalized_query='SK하이닉스 매출은?'). "
+    "전환 대상이 available_companies에 없는 실존 기업(예: '그럼 네이버는?')이면 반드시 decision='unsupported_company'로 판정하고, "
+    "직전 대화에 상속할 구체 주제가 없으면 decision='clarify'로 판정하세요.\n"
+    "     (c) 동일 회사 + 새 지표 명시 후속('영업이익은?', '배당 정책은?', '부채비율은?' 등): "
+    "사용자가 새 구체 지표·항목을 명시한 경우 company=active_company로 회사명만 상속하고 직전 턴의 지표(예: '매출')를 절대 혼합·덮어쓰지 마세요"
+    "(예: normalized_query='삼성전자 영업이익은?').\n"
     "   - search_all: 기업명은 없지만 특정 고유 제품·기술·브랜드·사건(예: 'HBM3E', '업비트', '해운 운임', 'LPDDR5X') 등 "
     "전체 코퍼스 검색으로 답을 찾을 수 있는 구체적 공시 질의일 때.\n"
     "   - clarify: (a) active_company가 없는 첫 턴의 회사 누락 광범위 재무·공시 질의('매출 알려줘', '영업이익은?'), "
@@ -347,6 +399,40 @@ def _has_concrete_query_content(text: str | None, company: str | None = None) ->
     return False
 
 
+def _has_prior_search_turns(recent_turn_summaries: Sequence[dict[str, Any]] | None) -> bool:
+    """recent_turn_summaries에 일상/되묻기 외 직전 검색 이력이 있는지 판별한다."""
+    if not recent_turn_summaries:
+        return False
+    for item in recent_turn_summaries:
+        if not isinstance(item, dict):
+            continue
+        action = str(item.get("action") or "").strip()
+        if action in _NON_SEARCH_TURN_ACTIONS:
+            continue
+        topic = str(item.get("standalone_query") or item.get("question") or "").strip()
+        if topic:
+            return True
+    return False
+
+
+def _max_prior_topic_len(recent_turn_summaries: Sequence[dict[str, Any]] | None) -> int:
+    """직전 검색 턴 요약의 standalone_query/question 최대 길이(상한 120자)를 반환한다."""
+    if not recent_turn_summaries:
+        return 0
+    best = 0
+    for item in recent_turn_summaries:
+        if not isinstance(item, dict):
+            continue
+        action = str(item.get("action") or "").strip()
+        if action in _NON_SEARCH_TURN_ACTIONS:
+            continue
+        for key in ("standalone_query", "question"):
+            val = str(item.get(key) or "").strip()
+            if len(val) > best:
+                best = len(val)
+    return min(best, 120)
+
+
 def _build_safe_normalized_query(
     *,
     decision_type: Literal["resume_pending", "resolve", "inherit_active"],
@@ -355,6 +441,8 @@ def _build_safe_normalized_query(
     candidate_query: str | None,
     matched_span: str | None,
     pending_question: str | None = None,
+    active_company: str | None = None,
+    prev_topic_len: int = 0,
 ) -> str:
     """숫자·연도·기수 토큰 유실 및 과도한 의역을 막고 안전한 normalized_query를 산출한다."""
     q = question.strip()
@@ -397,10 +485,46 @@ def _build_safe_normalized_query(
             return fallback
         return cand
 
-    if decision_type == "resolve":
-        fallback = _replace_span_once(q, matched_span, company) or f"{company} {q}"
-    else:
+    if decision_type == "inherit_active":
         fallback = q if company in q else f"{company} {q}"
+        cand = (candidate_query or "").strip()
+        if not cand or company not in cand or "\n" in cand or "\r" in cand:
+            return fallback
+        # 회사명만 단독 반환하거나 조회할 구체 내용이 없으면 폴백한다.
+        if not _has_concrete_query_content(cand, company):
+            return fallback
+        # 타사 전환 시 원문에 없던 직전 활성 회사명이 환각으로 잔존하면 폴백한다.
+        if (
+            active_company
+            and active_company != company
+            and active_company not in q
+            and active_company in cand
+        ):
+            return fallback
+
+        # 6자리 종목코드·순번 선택을 제외한 원문의 의미 있는 숫자·연도·기수 토큰은 100% 보존한다.
+        expected_nums = _extract_meaningful_numbers(q)
+        actual_nums = Counter(_NUMBER_TOKEN_RE.findall(cand))
+        for num_tok, count in expected_nums.items():
+            if actual_nums.get(num_tok, 0) < count:
+                return fallback
+
+        # 짧은 전환 발화는 새 회사명+상속 주제의 간결한 재작성을 허용하고,
+        # 구체 지표·기간이 있는 원문은 과도한 축약을 차단한다.
+        if _has_concrete_query_content(q, company):
+            min_len = max(len(company) + 2, int(len(fallback) * 0.55))
+        else:
+            min_len = len(company) + 2
+
+        # 직전 주제·기준 연도 복원에 필요한 문맥 확장을 허용하되 과도한 장문·환각은 차단한다.
+        bounded_prev = min(max(int(prev_topic_len), 0), 120)
+        raw_max = max(len(fallback) + len(company) + 60, len(fallback) + bounded_prev + 30)
+        max_len = min(raw_max, max(160, len(fallback) + 60))
+        if len(cand) < min_len or len(cand) > max_len:
+            return fallback
+        return cand
+
+    fallback = _replace_span_once(q, matched_span, company) or f"{company} {q}"
 
     cand = (candidate_query or "").strip()
     if not cand:
@@ -456,6 +580,7 @@ def enforce_gatekeeper_guardrails(
     active_company: str | None = None,
     pending_question: str | None = None,
     pending_candidates: Sequence[str] | None = None,
+    recent_turn_summaries: Sequence[dict[str, Any]] | None = None,
 ) -> GatekeeperDecision:
     """Gatekeeper LLM 출력에 화이트리스트·확신도·숫자 보존·보류 질의 정제 안전장치를 강제한다."""
     q = (question or "").strip()
@@ -603,16 +728,13 @@ def enforce_gatekeeper_guardrails(
             }
         )
 
-    # 2) inherit_active: 활성 회사 존재 및 화이트리스트 검증, 미달 시 clarify 강등
+    # 2) inherit_active: 직전 대화 문맥(활성 회사 또는 직전 검색 이력) 및 화이트리스트 검증, 미달 시 clarify 강등
     if decision == "inherit_active":
         active_clean = (active_company or "").strip() or None
         target = (raw_decision.company or active_clean or "").strip() or None
-        if (
-            active_clean is None
-            or active_clean not in allowed_set
-            or target is None
-            or target not in allowed_set
-        ):
+        has_valid_active = bool(active_clean and active_clean in allowed_set)
+        has_prior_turns = _has_prior_search_turns(recent_turn_summaries)
+        if not (has_valid_active or has_prior_turns) or target is None or target not in allowed_set:
             return GatekeeperDecision(
                 decision="clarify",
                 confidence="low",
@@ -627,7 +749,7 @@ def enforce_gatekeeper_guardrails(
                 user_message=(
                     raw_decision.user_message or "어느 기업의 공시를 조회할지 먼저 선택해 주세요."
                 ),
-                reason="상속할 활성 회사가 카탈로그에 없어 clarify로 강등했습니다.",
+                reason="상속할 직전 대화 문맥 또는 카탈로그 발행사가 없어 clarify로 강등했습니다.",
             )
         safe_query = _build_safe_normalized_query(
             decision_type="inherit_active",
@@ -635,6 +757,8 @@ def enforce_gatekeeper_guardrails(
             company=target,
             candidate_query=raw_decision.normalized_query,
             matched_span=None,
+            active_company=active_clean,
+            prev_topic_len=_max_prior_topic_len(recent_turn_summaries),
         )
         return raw_decision.model_copy(
             update={
@@ -885,6 +1009,7 @@ class QueryGatekeeperClient:
                 active_company=clean_active,
                 pending_question=clean_pending_question,
                 pending_candidates=clean_pending_candidates,
+                recent_turn_summaries=compact_summaries,
             )
             meta = {
                 **cached["meta"],
@@ -982,6 +1107,7 @@ class QueryGatekeeperClient:
             active_company=clean_active,
             pending_question=clean_pending_question,
             pending_candidates=clean_pending_candidates,
+            recent_turn_summaries=compact_summaries,
         )
         meta = {
             "model": self.model,

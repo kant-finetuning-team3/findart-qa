@@ -231,7 +231,7 @@ export function RagChatWorkspace({
     documentNavLabel ?? (resolvedDocumentMode === "manage" ? "문서 관리" : "문서");
 
   useEffect(() => {
-    if (initialDocumentId !== undefined && initialDocumentId !== null) {
+    if (initialDocumentId !== undefined) {
       setStudioInitialDocId(initialDocumentId);
     }
   }, [initialDocumentId]);
@@ -911,9 +911,13 @@ export function RagChatWorkspace({
               onResetChat();
               queueMicrotask(() => inputRef.current?.focus());
             }}
-            className={`inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-950 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-9 ${
-              sidebarOpen && mode === "chat" ? "lg:hidden" : ""
-            }`}
+            className={`${
+              mode === "documents"
+                ? "hidden sm:inline-flex"
+                : sidebarOpen
+                  ? "inline-flex lg:hidden"
+                  : "inline-flex"
+            } min-h-10 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-950 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-9`}
           >
             <SquarePen className="size-3.5" aria-hidden="true" />
             <span>새 대화</span>
@@ -934,7 +938,7 @@ export function RagChatWorkspace({
         </nav>
       </header>
 
-      {headerSubBar ? (
+      {mode === "chat" && headerSubBar ? (
         <div className="flex-none border-b border-slate-200/80 bg-slate-50/90 px-4 py-1.5 sm:px-5">
           {headerSubBar}
         </div>

@@ -23,6 +23,7 @@ from src.rag.crag.semantic_indexer import SemanticStructureDB
 from src.rag.crag.structure_db import StructureCatalog
 from src.service.chat.attribution import finalize_answer_attribution
 from src.service.chat.events import RunTerminalInfo, SSEEvent, SSEEventName
+from src.service.chat.memory import format_answer_preview
 from src.service.chat.retrieval import (
     EVIDENCE_INSUFFICIENT_MSG,
     RetrievalStageResult,
@@ -394,6 +395,14 @@ class FinDartChatOrchestrator:
     ) -> None:
         """정규화 thread_turns 턴을 마감 저장하고 로컬 runs.jsonl 폴백 로그를 남긴다."""
         assert ctx.turn_id is not None
+        turn_summaries_to_save: list[dict[str, Any]] | None = None
+        if error_code is None:
+            turn_summaries_to_save = [dict(item) for item in stage.updated_turn_summaries]
+            # 최종 sufficient 답변이 확정된 턴에만 PII 마스킹된 answer_preview를 부착해 다음 턴 문맥 오염을 방지한다.
+            if status == "sufficient" and answer.strip() and turn_summaries_to_save:
+                preview = format_answer_preview(answer, max_chars=160)
+                if preview:
+                    turn_summaries_to_save[-1]["answer_preview"] = preview
         self.storage.finalize_turn(
             ctx.thread_id,
             ctx.turn_id,
@@ -410,7 +419,7 @@ class FinDartChatOrchestrator:
             cancelled=False,
             slot_state=stage.updated_slot_state if error_code is None else None,
             turn_history=stage.updated_turn_history if error_code is None else None,
-            turn_summaries=stage.updated_turn_summaries if error_code is None else None,
+            turn_summaries=turn_summaries_to_save,
             diagnostics=diagnostics.model_dump(),
             query_notice=(
                 stage.query_notice.model_dump()

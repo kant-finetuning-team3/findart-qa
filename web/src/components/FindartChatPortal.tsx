@@ -1806,6 +1806,8 @@ export function FindartChatPortal() {
                         ? () => handleRetryDiagnosticsFetch(currentThreadId, turn.traceId!)
                         : undefined
                     }
+                    answerStatus={turn.status}
+                    statusLabel={turn.statusLabel}
                     thinkingText={turn.thinking}
                     traceId={turn.traceId}
                     langfuseTraceUrl={turn.langfuseTraceUrl}

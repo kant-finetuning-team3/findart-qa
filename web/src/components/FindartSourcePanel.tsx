@@ -118,21 +118,21 @@ export function FindartSourcePanel({
       }}
       className="flex h-full w-full flex-col border-l border-slate-200 bg-[#f4f7f9] dark:border-[#243242] dark:bg-[#0b1117]"
     >
-      <header className="flex flex-none flex-col gap-2.5 border-b border-slate-200 bg-white px-5 py-3.5 dark:border-[#243242] dark:bg-[#111922]">
-        <div className="flex items-start justify-between gap-3">
+      <header className="flex flex-none flex-col gap-2 border-b border-slate-200 bg-white px-4 py-2.5 dark:border-[#243242] dark:bg-[#111922]">
+        <div className="flex items-start justify-between gap-2.5">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
               {companyLabel ? (
                 <span
                   style={{ backgroundColor: "var(--rag-accent-soft)", color: "var(--rag-accent)" }}
-                  className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-bold"
+                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-bold"
                 >
                   <Building2 className="size-3" aria-hidden="true" />
                   <span>{companyLabel}</span>
                 </span>
               ) : null}
               {docTypeLabel ? (
-                <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700 dark:bg-[#16202b] dark:text-[#cbd5e1]">
+                <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700 dark:bg-[#16202b] dark:text-[#cbd5e1]">
                   <FileText className="size-3" aria-hidden="true" />
                   <span>{docTypeLabel}</span>
                 </span>
@@ -145,7 +145,7 @@ export function FindartSourcePanel({
                 <span>{shortDocId}</span>
               </span>
             </div>
-            <h2 className="mt-1.5 truncate text-sm font-bold text-slate-900 dark:text-[#e6edf3]" title={titleLabel}>
+            <h2 className="mt-1 truncate text-[13.5px] font-bold leading-snug text-slate-900 dark:text-[#e6edf3]" title={titleLabel}>
               {titleLabel}
             </h2>
           </div>
@@ -155,7 +155,7 @@ export function FindartSourcePanel({
             type="button"
             onClick={onClose}
             aria-label="원문 보기 닫기"
-            className="inline-flex min-h-10 min-w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2 lg:min-h-8 lg:min-w-8 dark:text-[#94a3b8] dark:hover:bg-[#16202b] dark:hover:text-[#e6edf3]"
+            className="inline-flex min-h-8 min-w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2 lg:min-h-7 lg:min-w-7 dark:text-[#94a3b8] dark:hover:bg-[#16202b] dark:hover:text-[#e6edf3]"
           >
             <X className="size-4" aria-hidden="true" />
           </button>
@@ -173,7 +173,7 @@ export function FindartSourcePanel({
               role="tab"
               aria-selected={viewTab === "full"}
               onClick={() => setViewTab("full")}
-              className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 lg:min-h-7 ${
+              className={`inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-md px-2 text-[11.5px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 lg:min-h-7 ${
                 viewTab === "full"
                   ? "bg-white text-slate-950 shadow-2xs dark:bg-[#213040] dark:text-[#e6edf3]"
                   : "text-slate-600 hover:text-slate-900 dark:text-[#94a3b8] dark:hover:text-[#e6edf3]"
@@ -187,7 +187,7 @@ export function FindartSourcePanel({
               role="tab"
               aria-selected={viewTab === "excerpt"}
               onClick={() => setViewTab("excerpt")}
-              className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 lg:min-h-7 ${
+              className={`inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-md px-2 text-[11.5px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 lg:min-h-7 ${
                 viewTab === "excerpt"
                   ? "bg-white text-slate-950 shadow-2xs dark:bg-[#213040] dark:text-[#e6edf3]"
                   : "text-slate-600 hover:text-slate-900 dark:text-[#94a3b8] dark:hover:text-[#e6edf3]"
@@ -198,7 +198,7 @@ export function FindartSourcePanel({
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             {normalizedSpan ? (
               <span className="font-mono text-[11px] font-medium text-slate-500 tabular-nums dark:text-[#94a3b8]">
                 {normalizedSpan[0]}~{normalizedSpan[1]}행
@@ -209,7 +209,7 @@ export function FindartSourcePanel({
                 type="button"
                 onClick={scrollToHighlighted}
                 style={{ color: "var(--rag-accent)" }}
-                className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-md px-2 text-[11px] font-semibold transition-colors hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 lg:min-h-7 dark:hover:bg-[#16202b]"
+                className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-md px-2 text-[11px] font-semibold transition-colors hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 lg:min-h-7 dark:hover:bg-[#16202b]"
               >
                 <LocateFixed className="size-3" aria-hidden="true" />
                 <span>근거 위치</span>
@@ -222,7 +222,7 @@ export function FindartSourcePanel({
       {siblingCitations.length >= 2 && onSelectCitation ? (
         <nav
           aria-label="같은 공시의 다른 발췌로 이동"
-          className="flex flex-none flex-wrap items-center gap-1.5 border-b border-slate-200 bg-slate-50/90 px-5 py-2 dark:border-[#243242] dark:bg-[#111922]/90"
+          className="flex flex-none flex-wrap items-center gap-1.5 border-b border-slate-200 bg-slate-50/90 px-4 py-1.5 dark:border-[#243242] dark:bg-[#111922]/90"
         >
           {siblingCitations.map((item) => {
             const isSelected = item.citation.sectionId === citation.sectionId;
@@ -250,7 +250,7 @@ export function FindartSourcePanel({
                       }
                     : undefined
                 }
-                className={`inline-flex min-h-9 max-w-full cursor-pointer items-center gap-1 rounded-md border px-2 text-[11px] font-semibold tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 lg:min-h-7 ${
+                className={`inline-flex min-h-7 max-w-full cursor-pointer items-center gap-1 rounded-md border px-2 text-[11px] font-semibold tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 ${
                   isSelected
                     ? ""
                     : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-100 dark:border-[#243242] dark:bg-[#16202b] dark:text-[#cbd5e1] dark:hover:border-[#334457] dark:hover:bg-[#1e2b3a] dark:hover:text-[#e6edf3]"
@@ -264,11 +264,11 @@ export function FindartSourcePanel({
         </nav>
       ) : null}
 
-      <div ref={viewportRef} className="flex-1 overflow-y-auto px-5 py-5">
+      <div ref={viewportRef} className="flex-1 overflow-y-auto px-4 py-3.5">
         {viewTab === "excerpt" ? (
-          <div className="grid min-w-0 gap-3">
-            <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-4 dark:border-[#243242] dark:bg-[#111922]">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5 dark:border-[#243242]">
+          <div className="grid min-w-0 gap-2.5">
+            <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3.5 dark:border-[#243242] dark:bg-[#111922]">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2 dark:border-[#243242]">
                 <p className="text-xs font-bold text-slate-900 dark:text-[#e6edf3]">{sectionHeadingLabel}</p>
                 {docQuery.data ? (
                   <span className="font-mono text-[11px] text-slate-500 tabular-nums dark:text-[#94a3b8]">
@@ -276,7 +276,7 @@ export function FindartSourcePanel({
                   </span>
                 ) : null}
               </div>
-              <div className="mt-3">
+              <div className="mt-2.5">
                 <RagMarkdown
                   text={citation.snippet || "발췌 내용이 없습니다."}
                   baseTextSize="text-[13.5px]"
@@ -287,7 +287,7 @@ export function FindartSourcePanel({
               </div>
             </div>
 
-            <div className="flex items-center justify-between rounded-xl border border-slate-200/80 bg-white/80 px-3.5 py-2.5 text-xs text-slate-600 dark:border-[#243242] dark:bg-[#111922] dark:text-[#94a3b8]">
+            <div className="flex items-center justify-between rounded-xl border border-slate-200/80 bg-white/80 px-3 py-2 text-[11.5px] text-slate-600 dark:border-[#243242] dark:bg-[#111922] dark:text-[#94a3b8]">
               <span>앞뒤 문맥과 전체 표를 확인하려면 공시 원문을 열어 보세요.</span>
               <button
                 type="button"
@@ -349,8 +349,8 @@ export function FindartSourcePanel({
             </div>
           </div>
         ) : docQuery.data ? (
-          <div className="grid min-w-0 gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-600 dark:border-[#243242] dark:bg-[#111922] dark:text-[#94a3b8]">
+          <div className="grid min-w-0 gap-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11.5px] text-slate-600 dark:border-[#243242] dark:bg-[#111922] dark:text-[#94a3b8]">
               <span>
                 {normalizedSpan
                   ? `근거 구간(${normalizedSpan[0]}~${normalizedSpan[1]}행)이 강조 표시됩니다.`
@@ -361,9 +361,10 @@ export function FindartSourcePanel({
               </span>
             </div>
 
-            <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-4 dark:border-[#243242] dark:bg-[#111922]">
+            <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3.5 dark:border-[#243242] dark:bg-[#111922]">
               <RagMarkdown
                 text={docQuery.data.text}
+                baseTextSize="text-[13.5px]"
                 highlightTargets={highlightTargets}
                 highlightEdgeBleed
                 accentColor="var(--rag-accent)"

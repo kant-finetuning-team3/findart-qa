@@ -44,7 +44,7 @@ FinDart QA 기업 공시 질의응답 챗봇(`web/`)의 시각·인터랙션·�
 - **Sans Font:** `"Pretendard Variable", Pretendard, "Noto Sans KR", system-ui, -apple-system, sans-serif`
 - **Mono Font (수치 · 코드 · Trace ID):** `"JetBrains Mono", ui-monospace, SFMono-Regular, monospace`
 - **Numeric Tabular Rule:** 재무제표 표(`table td`, `table th`), 지연 시간(`ms`), 점수·토큰 수치에는 `tabular-nums`를 적용해 자리수 정렬을 보장한다.
-- **Scale:** `xs 12px` / `sm 13.5~14px` / `base 15px` (채팅 본문) / `lg 18px` / `xl 20px`
+- **Scale:** `xs 12px` / `sm 13px` / `base 14px` (채팅 본문) / `lg 18px` / `xl 20px`
 - **Line Height & Measure:** 채팅 본문 `1.7~1.75`, 원문 패널 `1.65`, 헤딩 `1.25~1.35`, 본문 폭 `max-w-3xl`
 
 ## 3. Spacing, Radius & Elevation Tokens
@@ -55,7 +55,7 @@ FinDart QA 기업 공시 질의응답 챗봇(`web/`)의 시각·인터랙션·�
 
 ## 4. Component & Layout Rules
 - `oraeweb-kit`의 검증된 프리미티브(`RagChatWorkspace`, `RagMarkdown`, `RagSourcePanel`, `registry/ui/*`)를 우선 재사용하고 일회성 중복 컴포넌트를 만들지 않는다.
-- **일반 모드 / 점검 모드 UX 분리:** 일반 방문자 화면에는 `BM25`, `RRF`, `CRAG`, `trace_id`, `프로파일` 등 개발자 용어를 노출하지 않는다. 상단 `점검 모드` 토글 활성화 시에만 프로파일 전환·진단 드로어·`<think>` 접이식 보기·Langfuse 딥링크를 표시한다.
+- **일반 모드 / 점검 모드 UX 분리:** 일반 방문자 화면에는 `BM25`, `RRF`, `CRAG`, `trace_id`, `프로파일` 등 개발자 용어와 파이프라인 판정 상태 배지(`근거 충족`, `근거 부족`, `안내`, `추가 확인 필요` 등)를 노출하지 않는다. 상단 `점검 모드` 토글 활성화 시에만 프로파일 전환·`DiagnosticsDrawer` 요약 헤더 상태 배지 및 상세 진단·`<think>` 접이식 보기·Langfuse 딥링크를 표시한다.
 - **공시 표 & 원문 가독성:** 마크다운 파이프 표는 항상 `overflow-x-auto` 래퍼로 감싸 모바일(`390px`)·사이드 패널(`440~480px`)에서 수평 오버플로가 페이지 전체로 새지 않게 한다.
 - **접근성 · 포커스 · 인터랙션:** 모든 활성 `<button>`, `<select>`, `<a href>`에 `cursor-pointer`와 가시적 `focus-visible:outline-2` 및 키보드(`Escape` 닫기, `Enter` 전송 / `Shift+Enter` 줄바꿈) 지원을 보장한다.
 - **상태 완결성:** 모든 비동기 영역(스트리밍 생성 중, 원문 온디맨드 로딩, 빈 스레드, `evidence_insufficient`, `model_call_failed`, Rate Limit `429`)에 명시적인 UI 상태와 복구 액션(재시도/새 대화)을 구현한다.

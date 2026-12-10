@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterable
+from typing import Any
 
 from src.service.chat.schemas import ChatDiagnostics
 from src.service.threads.repository import ThreadRepository
@@ -91,6 +92,38 @@ class ThreadService:
     ) -> bool:
         """SQLite에서 소유권이 일치하는 지정 스레드를 삭제한다."""
         return self._thread_repo.delete_thread(thread_id, owner_token_hash=owner_token_hash)
+
+    def is_owned_by(self, thread_id: str, owner_token_hash: str) -> bool:
+        """만료되지 않은 지정 스레드가 주어진 세션 해시 소유인지 확인한다."""
+        return self._thread_repo.is_thread_owned_by(thread_id, owner_token_hash)
+
+    def start_turn(
+        self,
+        thread_id: str,
+        *,
+        owner_token_hash: str,
+        question: str,
+        turn_id: str | None = None,
+        retry_turn_id: str | None = None,
+        run_id: str | None = None,
+        profile: str = "adaptive_crag",
+        trace_id: str = "",
+        is_running: bool = True,
+        title: str | None = None,
+    ) -> dict[str, Any]:
+        """신규 실행 중 턴 생성 또는 retry_turn_id 제자리 UPSERT를 수행한다."""
+        return self._thread_repo.start_turn(
+            thread_id,
+            owner_token_hash=owner_token_hash,
+            question=question,
+            turn_id=turn_id,
+            retry_turn_id=retry_turn_id,
+            run_id=run_id,
+            profile=profile,
+            trace_id=trace_id,
+            is_running=is_running,
+            title=title,
+        )
 
     def assert_write_access(
         self,

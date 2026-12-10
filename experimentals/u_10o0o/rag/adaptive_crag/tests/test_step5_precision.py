@@ -10,27 +10,27 @@ import unittest
 
 import numpy as np
 
-from experimentals.u_10o0o.rag.adaptive_crag.hybrid_retriever import (
-    HybridContextualRetriever,
-)
-from experimentals.u_10o0o.rag.adaptive_crag.precision_graph import (
-    PrecisionSpanWorkflow,
-    PrecisionToolClient,
-)
 from experimentals.u_10o0o.rag.adaptive_crag.run_sft_endpoint_eval import (
     call_chat_endpoint,
 )
-from experimentals.u_10o0o.rag.adaptive_crag.semantic_indexer import (
+from src.rag.crag.hybrid_retriever import (
+    HybridContextualRetriever,
+)
+from src.rag.crag.precision_graph import (
+    PrecisionSpanWorkflow,
+    PrecisionToolClient,
+)
+from src.rag.crag.semantic_indexer import (
     DocumentSemanticTag,
     SemanticStructureDB,
     TableSemanticTag,
     deterministic_fallback_tag,
 )
-from experimentals.u_10o0o.rag.adaptive_crag.span_assembler import (
+from src.rag.crag.span_assembler import (
     assemble_line_span_excerpt,
     assemble_precision_payload,
 )
-from experimentals.u_10o0o.rag.adaptive_crag.structure_db import StructureCatalog
+from src.rag.crag.structure_db import StructureCatalog
 
 
 def _docs() -> list[dict]:
@@ -497,7 +497,7 @@ class PrecisionSpanTest(unittest.TestCase):
 
     def test_digit_prefixed_process_term_is_not_misrouted_as_company_typo(self):
         # 1bnm 같은 숫자 접두 공정명이 'bnm'->HMM 오타로 오분류되지 않아야 한다.
-        from experimentals.u_10o0o.rag.adaptive_crag.routing_v2 import route_query
+        from src.rag.crag.routing_v2 import route_query
 
         catalog, _, _, cfg = self._build_env()
         plan = route_query(
@@ -511,11 +511,11 @@ class PrecisionSpanTest(unittest.TestCase):
 
     def test_h3_multidoc_rollover_and_scattered_table_row_harvest(self):
         # 1~2문서로 축소 시 7,000자까지 캡이 열리고, 대형 표에서 멀리 떨어진 질의 일치 행이 확보되어야 한다.
-        from experimentals.u_10o0o.rag.adaptive_crag.assembler import (
+        from src.rag.crag.assembler import (
             assemble_multidoc_payload,
             assemble_small_to_big_excerpt,
         )
-        from experimentals.u_10o0o.rag.adaptive_crag.hybrid_retriever import (
+        from src.rag.crag.hybrid_retriever import (
             DocCandidate,
         )
 

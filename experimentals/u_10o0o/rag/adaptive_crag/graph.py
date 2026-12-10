@@ -8,12 +8,12 @@ from typing import Any, TypedDict
 
 from langgraph.graph import END, StateGraph
 
-from experimentals.u_10o0o.rag.adaptive_crag.assembler import (
+from src.rag.crag.assembler import (
     assemble_multidoc_payload,
     assemble_small_to_big_excerpt,
     expand_document_context,
 )
-from experimentals.u_10o0o.rag.adaptive_crag.hybrid_retriever import (
+from src.rag.crag.hybrid_retriever import (
     DocCandidate,
     HybridContextualRetriever,
 )
@@ -21,8 +21,8 @@ from src.rag.crag.luna_client import (
     LunaClient,
     StageBSelection,
 )
-from experimentals.u_10o0o.rag.adaptive_crag.routing_v2 import route_query
-from experimentals.u_10o0o.rag.adaptive_crag.structure_db import StructureCatalog
+from src.rag.crag.routing_v2 import route_query
+from src.rag.crag.structure_db import StructureCatalog
 
 _COMPLEX_QUERY_RE = re.compile(
     r"(?:비중|비율|증감|차이|대비|비교|원인|이유|모두|각각|연결.*별도|별도.*연결)"

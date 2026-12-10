@@ -57,6 +57,7 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 │   ├── evaluate.py
 │   ├── prepare_findart.py
 │   ├── prepare_rag_eval.py
+│   ├── prepare_semantic_catalog.py # H5 시맨틱 DB(catalog_v2.sqlite3) 준비 CLI (deterministic/llm/copy-from)
 │   └── verify_live_hf_endpoint.py # HF vLLM 14B 엔드포인트 4대 검증 CLI (모델 탐색·p0lock·postthink_b512g·8192 클램핑)
 ├── src/
 │   ├── AGENTS.md
@@ -64,7 +65,7 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 │   ├── baseline.py
 │   ├── corpus.py
 │   ├── postthink.py
-│   ├── rag/                     # 통합 공용 RAG 패키지 (parsing.py·bm25.py + 승격된 Bounded H3 Adaptive-CRAG 코어 crag/)
+│   ├── rag/                     # 통합 공용 RAG 패키지 (parsing.py·bm25.py + 승격된 H5 Precision-Span Tool-RAG 코어 crag/)
 │   ├── service/                 # FastAPI HTTP/SSE 서버, SQLite 스레드/예산/레이트리밋, PII 마스킹, Langfuse 트레이서
 │   ├── evaluation/              # 계층형 평가 패키지 (io, constants, catalog, packet, numeric, grading, calibration, reporting)
 │   └── evaluation_reports.py    # 하위 호환 리포팅 파사드

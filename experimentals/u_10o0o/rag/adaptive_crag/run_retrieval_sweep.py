@@ -10,20 +10,20 @@ import statistics
 import time
 from typing import Any
 
-from experimentals.u_10o0o.rag.adaptive_crag.assembler import (
-    assemble_multidoc_payload,
-)
-from experimentals.u_10o0o.rag.adaptive_crag.hybrid_retriever import (
-    HybridContextualRetriever,
-)
-from experimentals.u_10o0o.rag.adaptive_crag.structure_db import (
-    StructureCatalog,
-)
 from src.evaluation import build_run_metadata
 from src.evaluation.catalog import corpus, select_key
 from src.evaluation.constants import CATALOG
 from src.evaluation.io import load
 from src.rag import BM25RetrieverAssembler
+from src.rag.crag.assembler import (
+    assemble_multidoc_payload,
+)
+from src.rag.crag.hybrid_retriever import (
+    HybridContextualRetriever,
+)
+from src.rag.crag.structure_db import (
+    StructureCatalog,
+)
 
 ROOT = Path(__file__).resolve().parents[4]
 

@@ -6,14 +6,14 @@ import unittest
 
 import numpy as np
 
-from experimentals.u_10o0o.rag.adaptive_crag.assembler import (
+from src.rag.crag.assembler import (
     assemble_multidoc_payload,
     assemble_small_to_big_excerpt,
     expand_document_context,
 )
 from src.rag.crag.chunking import build_chunks
-from experimentals.u_10o0o.rag.adaptive_crag.hybrid_retriever import HybridContextualRetriever
-from experimentals.u_10o0o.rag.adaptive_crag.structure_db import (
+from src.rag.crag.hybrid_retriever import HybridContextualRetriever
+from src.rag.crag.structure_db import (
     FilingStructure,
     StructureCatalog,
     normalize_line_for_search,

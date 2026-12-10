@@ -6,7 +6,7 @@
 
 - **단일 컨테이너**: `deployment/Dockerfile.api`가 Stage 1(`node:22-alpine`)에서 `web/dist`를 빌드한 뒤 Stage 2(`python:3.12-slim`)에서 `uv.lock` 기반(`uv sync --locked --no-dev --extra service`, `INSTALL_DENSE_LOCAL=true` 시 `--extra dense-local` 추가)으로 Python 의존성을 설치하고 `configs/service` YAML 프로파일과 FastAPI + 정적 SPA를 함께 패키징·서빙한다.
 - **설정(YAML) · 비밀(`.env`) 완전 분리 및 기동 시 Fail-Fast**:
-  - 모든 비민감 설정(엔드포인트 URL, 명시 모델 ID `v14_a1_postthink_dual`, 베이스 모델 `qwen3-14b-base`, 8192 예산, `/opt/findart-qa` 경로, `docs_enabled=false`, `langfuse_enabled=true`, `require_debug_pin=true`, 재개 가능 Run 버퍼 `run_ttl_sec=600`·`max_buffered_runs=200`·`stream_heartbeat_sec=15.0`)은 2계층 YAML([`configs/service/base.yaml`](../configs/service/base.yaml) + [`configs/service/production.yaml`](../configs/service/production.yaml))로 이미지에 포함된다.
+  - 모든 비민감 설정(엔드포인트 URL, 명시 모델 ID `v14_a1_postthink_dual`, 베이스 모델 `qwen3-14b-base`, 기본 추론 모드 `postthink_b512g`, 8192 예산, `/opt/findart-qa` 경로·`paths.semantic_db_path=/opt/findart-qa/runtime/catalog_v2.sqlite3`, `rag.h5_effort=low`, `docs_enabled=false`, `langfuse_enabled=true`, `require_debug_pin=true`, 재개 가능 Run 버퍼 `run_ttl_sec=600`·`max_buffered_runs=200`·`stream_heartbeat_sec=15.0`)은 2계층 YAML([`configs/service/base.yaml`](../configs/service/base.yaml) + [`configs/service/production.yaml`](../configs/service/production.yaml))로 이미지에 포함된다.
   - `deployment/.env`([`deployment/.env.example`](.env.example))는 `FINDART_ENV=production`과 5종 표준 비밀(`HF_CALL_TOKEN`, `OPENAI_API_KEY`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `DEBUG_PIN`) 총 6키만 관리한다.
   - `compose.production.yaml`은 `FINDART_ENV: production`, `HF_HOME: /opt/findart-qa/runtime/hf-cache`, `env_file: [.env]`만 주입하며, 5종 비밀 중 어느 하나라도 누락되거나 YAML 오타가 있으면 기동 시 `ConfigValidationError`로 즉시 중단(Fail-Fast)된다.
 - **비공개 네트워크**: 호스트 포트를 열지 않고 기존 외부 네트워크 `my-cloud_default`에만 연결하며, `oraeweb-caddy`가 `deployment/Caddyfile.findart.snippet`으로 TLS 종료 및 SSE 무버퍼링(`flush_interval -1`) 역방향 프록시를 담당한다.
@@ -64,7 +64,7 @@ docker exec oraeweb-caddy caddy reload --config /etc/caddy/Caddyfile
 
 ### 핵심 추론·안정성 계약
 - **단일 인증 키 (`HF_CALL_TOKEN`) 및 무폴백 계약**: 튜터 14B 엔드포인트 인증은 오직 `HF_CALL_TOKEN`만 사용한다(레거시 별칭 폴백·`model="auto"`·더미 토큰 금지). 누락 시 기동 단계에서 `ConfigValidationError`로 즉시 실패한다.
-- **기본 추론 모드 (`adaptive_postthink`) 및 자동 폴백**: `/v1/models` 탐색 결과 `qwen3-14b-base`(`llm.base_model`)가 존재하면 Stage-1 Base `<think>`(`max_tokens=512`) → Stage-2 LoRA(`continue_final_message=true`, `max_tokens=768`) 2-Stage Post-Think 스트리밍을 수행하고, 단일 모델만 노출된 경우 단일 모델 thinking(`effective_thinking_mode=b512g_fallback`, `thinking_fallback_reason=base_model_unavailable`)으로 자동 폴백한다.
+- **기본 추론 모드 (`postthink_b512g`) 및 자동 폴백**: `/v1/models` 탐색 결과 `qwen3-14b-base`(`llm.base_model`)가 존재하면 Stage-1 Base `<think>`(`max_tokens=512`) → Stage-2 LoRA(`continue_final_message=true`, `max_tokens=768`) 2-Stage Post-Think 스트리밍을 수행하고, 단일 모델만 노출된 경우 단일 모델 thinking(`effective_thinking_mode=b512g_fallback`, `thinking_fallback_reason=base_model_unavailable`)으로 자동 폴백한다. 일반 사용자는 `X-Debug-Pin` 없이 `postthink_b512g`(정밀 분석)와 `p0lock`(빠른 답변)을 전환할 수 있다.
 - **vLLM 8192 컨텍스트 가드 & HTTP 400 자동 클램핑**: 오케스트레이터가 `llm.max_context_chars=7200` 선제 문맥 상한을 적용하며, 8192 초과 HTTP 400 발생 시 `max_tokens`를 `min(req, max_ctx - in_toks - 32)`로 클램핑해 재시도한다(가용 토큰이 128 미만이면 말미 문맥을 안전 축약 후 1회 재시도).
 - **Cold-Start 재시도**: HF 엔드포인트 절전 기동 시 HTTP 502/503/504 또는 일시 연결 오류에 대해 최대 `llm.cold_start_retries=3`회 지수 백오프 재시도와 `warming_up` SSE 상태를 전송한다.
 
@@ -81,16 +81,32 @@ make verify-hf-mock
 uv run python scripts/verify_live_hf_endpoint.py --env-file deployment/.env
 ```
 
-### 4-2. `my-cloud` ARM64 원격 배포 스크립트 (`deployment/deploy_my_cloud.sh`)
+### 4-2. H5 시맨틱 DB 준비 (`scripts/prepare_semantic_catalog.py`) 및 원격 동기화 (`--sync-semantic-db`)
 
-원격 `deployment/.env`를 덮어쓰지 않고 코드 동기화 → ARM64 Docker Compose 빌드/기동 → 선택적 Caddy 리로드 → `/api/health/ready` 확인을 자동화한다.
+H5 Precision-Span은 `paths.semantic_db_path`(프로덕션 `/opt/findart-qa/runtime/catalog_v2.sqlite3`)를 외부 API 호출 없이 즉시 로드한다. 파일이 없으면 기동 시 `runtime/`에 결정론적 폴백(`use_llm=False`)으로 자동 생성되어 과금·타임아웃을 방지하지만, LLM 태깅 품질을 운영에 반영하려면 로컬에서 미리 준비해 배포 시 동기화한다.
 
 ```bash
-# 실행 예정 명령 사전 확인 (원격 변경 없음)
-./deployment/deploy_my_cloud.sh --host my-cloud --remote-dir /opt/findart-qa/app --dry-run
+# 1) 로컬 시맨틱 DB 준비 (3가지 모드 중 택 1)
+# - 무과금·API 호출 0회 결정론적 빌드
+uv run python scripts/prepare_semantic_catalog.py --deterministic-only --out runtime/catalog_v2.sqlite3
+# - 기존 검증 완료 SQLite를 무과금 복사 및 스키마 검증
+uv run python scripts/prepare_semantic_catalog.py --copy-from <existing_catalog_v2.sqlite3> --out runtime/catalog_v2.sqlite3
+# - OpenAI 태깅(905건, 중단 시 자동 재개)
+uv run python scripts/prepare_semantic_catalog.py --llm --out runtime/catalog_v2.sqlite3
+```
 
-# 실제 배포 (+ 필요 시 --reload-caddy 추가)
-./deployment/deploy_my_cloud.sh --host my-cloud --remote-dir /opt/findart-qa/app
+### 4-3. `my-cloud` ARM64 원격 배포 스크립트 (`deployment/deploy_my_cloud.sh`)
+
+원격 `deployment/.env`를 덮어쓰지 않고 코드 동기화 → (선택) 시맨틱 DB 동기화 → ARM64 Docker Compose 빌드/기동 → 선택적 Caddy 리로드 → `/api/health/ready` 확인을 자동화한다.
+
+```bash
+# 실행 예정 명령 사전 확인 (원격 변경 없음, 시맨틱 DB 동기화 포함)
+./deployment/deploy_my_cloud.sh --host my-cloud --remote-dir /opt/findart-qa/app \
+  --sync-semantic-db runtime/catalog_v2.sqlite3 --dry-run
+
+# 실제 배포 (+ 필요 시 --sync-semantic-db, --reload-caddy 추가)
+./deployment/deploy_my_cloud.sh --host my-cloud --remote-dir /opt/findart-qa/app \
+  --sync-semantic-db runtime/catalog_v2.sqlite3
 ```
 
 수동으로 엔드포인트 URL이나 모델 ID를 교체할 때는 [`configs/service/base.yaml`](../configs/service/base.yaml)(또는 `production.yaml`)의 `llm` 섹션을 갱신해 재빌드하고, 토큰 교체 시에만 `deployment/.env`의 `HF_CALL_TOKEN`을 갱신한 뒤 재기동한다.

@@ -17,20 +17,20 @@ from urllib.request import ProxyHandler, Request, build_opener, urlopen
 from dotenv import load_dotenv
 
 from experimentals.u_10o0o.rag.adaptive_crag.graph import AdaptiveCRAGWorkflow
-from experimentals.u_10o0o.rag.adaptive_crag.hybrid_retriever import (
-    HybridContextualRetriever,
-)
-from experimentals.u_10o0o.rag.adaptive_crag.precision_graph import (
-    PrecisionSpanWorkflow,
-    PrecisionToolClient,
-)
 from experimentals.u_10o0o.rag.adaptive_crag.run_retrieval_sweep import (
     write_run_metadata,
 )
-from experimentals.u_10o0o.rag.adaptive_crag.semantic_indexer import (
+from src.rag.crag.hybrid_retriever import (
+    HybridContextualRetriever,
+)
+from src.rag.crag.precision_graph import (
+    PrecisionSpanWorkflow,
+    PrecisionToolClient,
+)
+from src.rag.crag.semantic_indexer import (
     load_or_build_semantic_db,
 )
-from experimentals.u_10o0o.rag.adaptive_crag.structure_db import (
+from src.rag.crag.structure_db import (
     StructureCatalog,
 )
 from src.evaluation import is_loopback_url

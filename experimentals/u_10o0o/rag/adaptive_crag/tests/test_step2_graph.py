@@ -8,9 +8,9 @@ import unittest
 import numpy as np
 
 from experimentals.u_10o0o.rag.adaptive_crag.graph import AdaptiveCRAGWorkflow
-from experimentals.u_10o0o.rag.adaptive_crag.hybrid_retriever import HybridContextualRetriever
+from src.rag.crag.hybrid_retriever import HybridContextualRetriever
 from src.rag.crag.luna_client import LunaClient
-from experimentals.u_10o0o.rag.adaptive_crag.structure_db import StructureCatalog
+from src.rag.crag.structure_db import StructureCatalog
 
 
 def _build_fixture_docs() -> list[dict]:

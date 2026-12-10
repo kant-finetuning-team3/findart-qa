@@ -1,6 +1,6 @@
 # 공통 Test 평가 결과
 
-프롬프트·생성 설정 및 RAG 후보는 Train/Dev에서 확정한 뒤 기존 200문항에서 한 번 평가하고 아래 표에 기록합니다. SFT 후보는 [SFT 전용 Test 200](#sft-공통-test-200-선정-검수)을 사용합니다. 프롬프트나 생성 설정을 바꾼 Oracle 후보는 지정 공시 지문을 제공한 `init`과 비교합니다. RAG 후보는 검색을 거친 RAG 기준선과 비교합니다. [공통 Test 200문항 ID](../configs/evaluation/v1/sets/test-200.json) · [평가 규약](../docs/evaluation.md)
+프롬프트·생성 설정 및 RAG 후보는 Train/Dev에서 확정한 뒤 기존 200문항에서 한 번 평가하고 아래 표에 기록합니다. SFT 후보는 [SFT 전용 Test 200](#sft-공통-test-200-선정-검수)을 사용합니다. 프롬프트나 생성 설정을 바꾼 Oracle 후보는 지정 공시 지문을 제공한 `init`과 비교합니다. RAG 후보는 검색을 거친 RAG 기준선과 비교합니다. [공통 Test 200문항 ID](../configs/evaluation/v1/sets/test-200.json) · [평가 규약](../docs/evaluation.md) · [**STEP 5 팀 RAG 4인 비교 및 채택안**](rag-adoption-decision.md)
 
 | 평가일 | 실행 | 모델에 제공한 입력 | 평가 범위 | 완전 충족 | 부분 충족 | 미흡 | 판정 보류 | 완전 충족률 |
 | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -12,6 +12,11 @@
 | 2026-12-10 | `test200_h5_v6_p0lock` (u_10o0o) | `H5_Balanced_v6` 정밀발췌 + `v14` `p0lock` (RAG) | 팀 공통 200문항 | 114 | 19 | 55 | 12 | 57.0% *(보류 제외 60.6%)* |
 | 2026-12-10 | **`test200_h5_v6_b512g` (u_10o0o)** | **`H5_Balanced_v6` + `v14` 2-Stage `b512g` (RAG, 실서비스 추천)** | **팀 공통 200문항** | **125** | 16 | 47 | 12 | **62.5%** *(보류 제외 66.5%)* |
 | 2026-12-10 | `test200_h5_v6_b896_chk` (u_10o0o) | `H5_Balanced_v6` + `v14` 2-Stage `b896`+체크리스트 (RAG) | 팀 공통 200문항 | 124 | 21 | 41 | 14 | 62.0% *(보류 제외 66.7%)* |
+| 2026-12-09 | `fw_top2_off_b6000_v14_p0lock` (kokoball-eval) | BM25 bigram Top-2 (`b6000`) + `v14` `p0lock` (RAG) | 팀 공통 200문항 | 88 | 23 | 82 | 7 | 44.0% |
+| 2026-12-09 | `fw_top2_off_b6000_v14_b512g` (kokoball-eval) | BM25 bigram Top-2 (`b6000`) + `v14` 2-Stage `b512g` (RAG) | 팀 공통 200문항 | 95 | 22 | 70 | 13 | 47.5% |
+| 2026-12-09 | `m1_wide_top3_v14_p0lock` (chanyeongg3-design) | BM25+bge-m3+reranker Top-3 (10,800자, 52건 정답 회사 주입 상한) + `v14` `p0lock` | 팀 공통 200문항 | 107 | 23 | 65 | 4 | 53.5% *(보류 제외 53.8%)* |
+| 2026-12-09 | `m1_wide_top3_v14_b512g` (chanyeongg3-design) | BM25+bge-m3+reranker Top-3 (10,800자, 52건 정답 회사 주입 상한) + `v14` `b512g` | 팀 공통 200문항 | 125 | 18 | 53 | 3 | 62.5% *(보류 제외 62.8%)* |
+| 2026-12-10 | `a_wide_v14_b512g_chk` (Riddlerio) | BM25+BGE-M3+reranker Top-3 넓은 발췌 + `v14` `b512g` + Stage-1 점검 (순수 1턴) | 팀 공통 200문항 | 102 | 26 | 71 | 1 | 51.0% *(Clean 51.3%)* |
 
 완전 충족률은 완전 충족 건수를 보류까지 포함한 전체 문항 수로 나눈 값입니다. `init`은 1,299문항 모두 답변 생성과 자동 채점을 마쳤습니다. 원문과 채점 기준의 불일치 등으로 결론을 유보한 문항은 판정 보류에 포함합니다. 공통 200개 등급은 전수 판정에서 같은 `question_id`로 추출했습니다.
 
@@ -134,3 +139,7 @@ f9f2c28d9168fee5f139b07680b2f26f1469f6f716689123a6b6c20bbcbab042  qwen3-14b-best
 - **1차 `gpt-6-luna (low)` 채점 대비 교차 검증 (`N=794` 유효 문항)**: 1차 경량 Judge(`gpt-6-luna low`: `H0` 79 / `H5 p0lock` 100 / `H5 b512g` 117 / `H5 b896_chk` 119)와 `gemini-4-neon (high)` 간 4범주 완전 일치는 **83.8% (665/794, κ=0.729)**, 보류 제외 3등급 일치는 **88.4% (662/749, κ=0.796)**, 완전 충족 이진 일치는 **90.4% (718/794)**였다. 주요 불일치는 ① `Luna`가 동치 표현을 과도하게 `부분 충족` 처리한 45건, ② `Q6297`·`Q7556`·`Q7562`·`Q9331`·`Q9381`·`Q9388`·`Q9451` 등 채점표-원문 충돌 문항을 `Luna`가 `미흡` 처리하고 `Neon`이 `판정 보류(null)`로 분류한 25건이다.
 - **실서비스 파레토 채택 의견**: **`H5_Balanced_v6 + 2-Stage b512g (순수 P0)`**(`125/200, 62.5%`, 보류 제외 `66.5%`, 핵심 환각 `-43.5%`, 근거 부족 시 무환각 기권율 `80.0%`, 8,192 초과 `0건`)가 정확도·안정성·지연의 최적 균형점이며(`b896+체크리스트`와 정확도 동률·지연 절반), 빠른 응답 모드는 **`H5_Balanced_v6 + p0lock`**(`114/200, 57.0%`, `P95` 절반)을 병행 권장합니다.
 - **상세 분석 및 재현 코드**: [`experimentals/u_10o0o/rag/adaptive_crag/report.md`](../experimentals/u_10o0o/rag/adaptive_crag/report.md) · [`experimentals/u_10o0o/rag/adaptive_crag/run_sft_endpoint_eval.py`](../experimentals/u_10o0o/rag/adaptive_crag/run_sft_endpoint_eval.py)
+
+## 팀원 4인 STEP 5 RAG 종합 비교 및 채택안
+
+`kokoball-eval`(PR #36), `chanyeongg3-design`(PR #38), `u_10o0o`(PR #32·#35·`f880e50`), `Riddlerio`(PR #41) 4인 전원의 `v14_a1_postthink_dual` 기반 `test-200` 정량 비교, 평가 조건 차이(순수 1턴 vs 52건 정답 회사 주입 상한, `8,192` vs `12,288`, Judge 차이), 6축 실서비스 매트릭스 및 최종 채택 권고안은 [**STEP 5 팀 RAG 최종 비교 및 채택안**](rag-adoption-decision.md)에 정리했습니다.

@@ -13,7 +13,7 @@ KANT LLM 1기 4차 프로젝트 3팀의 기업 공시 질의응답 프로젝트�
 | [공통 채점 CLI 안내](docs/train-dev-grading.md) | `scripts/evaluate.py` 단계별 실행 명령과 `predictions.jsonl` 형식 | 저장한 모델 답변을 채점·비교할 때 |
 | [SFT 공식 베이스라인](docs/sft-baseline.md) · [`v1.json`](configs/sft-baseline/v1.json) · [Post-Think `v14.json`](configs/sft-postthink/v14.json) | 고정 기준선(`P0 + greedy`) 스펙, 팀 합의 Post-Think(`v14`) 설정, 4대 약점 표적 | SFT 기준선과 팀 합의 Post-Think 설정을 확인할 때 |
 | [SFT 팀 확정 기준 및 실험 가이드](docs/sft-experiment-guide.md) | `Lock`/`Free` 경계, L4 스모크 실측, SFT Test 200 절차, 일정 | SFT 학습·개인 Dev 선정·최종 평가를 진행할 때 |
-| [공통 Test 결과표와 `init` 기준선](reports/test-results.md) | 팀 공통 200문항 비교 결과 및 Release 파일 링크 | 팀 기준선 점수와 산출물을 내려받을 때 |
+| [공통 Test 결과표와 `init` 기준선](reports/test-results.md) · [STEP 5 RAG 채택안](reports/rag-adoption-decision.md) | 팀 공통 200문항 비교 결과, Release 링크, 4인 STEP 5 정량 비교·채택안 | 팀 기준선 점수와 최종 RAG 채택 근거를 확인할 때 |
 | [프로덕션 배포 가이드](deployment/README.md) | `my-cloud` ARM64 단일 컨테이너 빌드, Caddy SSE 프록시, 튜터 14B 전환 체크리스트 | 시연 서버를 배포하거나 14B 엔드포인트를 연결할 때 |
 
 첫 실험을 시작할 때는 [개인 실험 폴더 규약](docs/team-rules.md#개인-실험-폴더와-src-승격-기준)에서 작업 위치와 템플릿을 확인하고, [공통 기준선과 실험 비교](docs/evaluation.md#공통-기준선과-실험-비교)에서 비교 조건을 맞춥니다.

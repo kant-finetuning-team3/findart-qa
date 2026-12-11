@@ -24,3 +24,6 @@ tasks/handoff-*.md
 web/node_modules
 web/dist
 *.tsbuildinfo
+
+# Local-only presentation script
+reports/presentation/speaker-notes.md
